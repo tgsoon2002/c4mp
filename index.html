@@ -35,7 +35,9 @@ a { color: var(--accent); }
 .hero img { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); display: block; margin-top: 28px; }
 pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 0.9rem; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-ul.links { padding-left: 20px; }
+p code, li code { overflow-wrap: anywhere; }
+ul.links, ul.list { padding-left: 20px; }
+ul.list li { margin-bottom: 6px; }
 footer { margin-top: 40px; color: var(--muted); font-size: 0.9rem; }
 </style>
 </head>
@@ -47,17 +49,52 @@ footer { margin-top: 40px; color: var(--muted); font-size: 0.9rem; }
 <p><a class="cta" href="demo/">Try the demo</a></p>
 <p class="about">The demo is a made-up online shop, running in your browser with no install.</p>
 <div class="hero"><picture><source srcset="assets/hero-dark.gif" media="(prefers-color-scheme: dark)"><img src="assets/hero.gif" alt="A short tour of the C4MP map, board and views" width="1280" height="720"></picture></div>
+<h2>What you get</h2>
+<ul class="list">
+<li><strong>The map:</strong> zoom from the whole system down to one function, and see where the code drifts from your plan.</li>
+<li><strong>The board:</strong> tasks, features, issues and bugs, linked to the part of the plan they change.</li>
+<li><strong>Simulations:</strong> walk through a flow step by step on the map.</li>
+<li><strong>Input/output and storage views:</strong> your screens, commands and routes, and your tables and fields.</li>
+<li><strong>For AI agents too:</strong> they read the same map and plan over MCP, and work on the plan and the board with the same commands as you.</li>
+</ul>
 <h2>Install</h2>
-<p>With Homebrew:</p>
+<p>macOS or Linux, with Homebrew:</p>
 <pre><code>brew install tgsoon2002/c4mp/c4mp</code></pre>
-<p>Or with the install script:</p>
+<p>macOS or Linux, with the install script:</p>
 <pre><code>curl -fsSL https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.sh | sh</code></pre>
+<p>Windows, in PowerShell:</p>
+<pre><code>irm https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.ps1 | iex</code></pre>
+<p>Windows, with Scoop:</p>
+<pre><code>scoop bucket add c4mp https://github.com/tgsoon2002/scoop-c4mp
+scoop install c4mp</code></pre>
+<p>Then, in your project folder, run <code>c4mp init</code> and <code>c4mp serve</code>: the live map opens in your browser.</p>
+<p class="about">C4MP reads TypeScript, JavaScript, Python, Rust, C#, PHP, C++ and Swift. Go, Java and Ruby need a language pack: see <a href="https://github.com/tgsoon2002/c4mp#languages">Languages</a>.</p>
+<h2>VS Code extension</h2>
+<p>Your plan, board and map inside VS Code, with the plan checks in the Problems list. It uses the <code>c4mp</code> program you installed above.</p>
+<p>It is not on the Marketplace. Download <code>c4mp-vscode-0.13.0.vsix</code> from the <a href="https://github.com/tgsoon2002/c4mp-releases/releases">releases page</a>, then run:</p>
+<pre><code>code --install-extension c4mp-vscode-0.13.0.vsix</code></pre>
+<h2>What is new in 0.13.0</h2>
+<p>Since 0.11.0:</p>
+<ul class="list">
+<li>The VS Code extension, with a setting to keep it from starting by itself.</li>
+<li>Big projects are much faster to check and draw, and the page of a big map is smaller.</li>
+<li>The live page keeps its layout when you open it again.</li>
+<li>Several systems of your own stand side by side on the top level of the map.</li>
+<li>Change many plan or board items in one step, and get suggestions for links between plan and code.</li>
+</ul>
+<h2>Help C4MP grow</h2>
+<p>C4MP is open source, and two parts are a good place to start:</p>
+<ul class="list">
+<li><strong>Languages:</strong> is yours missing? Each language can be a pack in its own folder, so you can add one without changing the core. Better support for a language C4MP already reads is welcome too. Start with <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-language">Adding a language</a>.</li>
+<li><strong>Theme colors:</strong> C4MP has a light and a dark theme today. Make your own color theme and share it: see <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-color-theme">Adding a color theme</a>.</li>
+</ul>
+<p>Not a programmer? <a href="https://github.com/tgsoon2002/c4mp/issues">Open an issue</a> and tell us which language or colors you want.</p>
 <h2>Links</h2>
 <ul class="links">
 <li><a href="https://github.com/tgsoon2002/c4mp">Source code</a></li>
 <li><a href="https://github.com/tgsoon2002/c4mp-releases/releases">Releases and downloads</a></li>
 </ul>
-<footer>C4MP 0.11.0</footer>
+<footer>C4MP 0.13.0</footer>
 </main>
 </body>
 </html>

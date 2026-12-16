@@ -131,6 +131,20 @@ describe('evaluatePlanEdit', () => {
     expect(r.newFindings.every(f => f.severity === 'info')).toBe(true);
     expect(r.refused).toBe(false);
   });
+
+  // b727: relation-target-missing / extend-target-missing name `file:line`; a line shift is not a new warning.
+  it('full mode: an old unknown relation end or extend stays old when an edit inserts above; a new one refuses', () => {
+    const emptySnapshot = { system: { id: 'app' }, files: [], fileEdges: [], componentEdges: [], containers: [], components: [] } as unknown as Snapshot;
+    const scan = () => emptySnapshot;
+    const bad = PLAN.replace(/}\n$/, "  app.api -> app.nope\n  extend app.gone { }\n}\n");
+    const before = run(PLAN, bad, scan);
+    expect(before.newFindings.map(f => f.rule).sort()).toEqual(['extend-target-missing', 'relation-target-missing']);
+    expect(before.refused).toBe(true);
+    const shifted = run(bad, '// header\n' + bad, scan);
+    expect(shifted.findingsAfter.map(f => f.message)).toContain("app.api: relation to 'app.nope' (plan/a.c4:13) matches no plan element");
+    expect(shifted.newFindings).toEqual([]);
+    expect(shifted.refused).toBe(false);
+  });
 });
 
 // b304 (S9): a title edit of an element that already carries an invalid-metadata finding is never refused, one case per head.

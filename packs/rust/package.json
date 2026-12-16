@@ -1,0 +1,22 @@
+{
+  "name": "@c4mp/lang-rust",
+  "version": "0.1.0",
+  "description": "Rust language pack for c4mp: outline, imports, resolver, calls, tests and the cargo runner",
+  "license": "Apache-2.0",
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "grammars",
+    "c4mp-pack.json",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-pack.js .",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

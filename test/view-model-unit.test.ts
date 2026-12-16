@@ -1,22 +1,10 @@
 import path from 'path';
-import * as fs from 'fs';
-import * as os from 'os';
-import { execFileSync } from 'child_process';
 import { runSnapshot } from '../src/index';
 import { buildViewModel, parseSavedLayout } from '../src/view/model';
-import { buildSnapshot } from '../src/snapshot/build';
-import {
-  ViewModel,
-  ViewNode,
-  Plan,
-  PlanElement,
-  Snapshot,
-  BuildInput,
-  Container,
-  FileOutline,
-  FileEdge,
-  SnapshotMeta,
-} from '../src/types';
+import { ViewModel, ViewNode, Plan, PlanElement, Snapshot, FileOutline } from '../src/types';
+import { makeTree, tmpDir } from './helpers/tmp';
+import { gitCommit, gitInit } from './helpers/gitRepo';
+import { allNodes, container, findNode, fn, outline, snapshotFor } from './helpers/viewModelBuild';
 
 describe('buildViewModel', () => {
   let model: ViewModel;
@@ -214,16 +202,7 @@ describe('buildViewModel', () => {
 
     it('file detail uses singular "line" for 1-line files', () => {
       const webContainer = model.root.children.find((c) => c.id === 'web')!;
-      const filesWithOneLineCount = (function findFilesWithOneLineCount(node: ViewNode): ViewNode[] {
-        const results: ViewNode[] = [];
-        if (node.kind === 'file' && node.weight === 1) {
-          results.push(node);
-        }
-        for (const child of node.children) {
-          results.push(...findFilesWithOneLineCount(child));
-        }
-        return results;
-      })(webContainer);
+      const filesWithOneLineCount = allNodes(webContainer).filter((node) => node.kind === 'file' && node.weight === 1);
 
       // We should find files with 1 line somewhere in the model
       // For this fixture, if there are none, this test just verifies the logic is in place
@@ -452,54 +431,19 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
       return { files: ['src/auth.c4', 'src/orders.c4', 'src/payments.c4'], elements, relations: [], issues: [] };
     }
 
-    function buildInput(): BuildInput {
-      const meta: SnapshotMeta = {
-        tool: 'c4pm@0.1.0',
-        repoPath: '/test/repo',
-        repoName: 'claim-app',
-        createdAt: '2026-01-01T00:00:00.000Z',
-        git: null,
-      };
-      const containers: Container[] = [
-        { id: 'app', name: 'App', path: '.', tech: 'Node.js', manifest: 'package.json' },
-      ];
-      const outlines: FileOutline[] = [
-        {
-          file: 'src/orders/order.ts',
-          lineCount: 20,
-          parseError: false,
-          elements: [
-            { name: 'createOrder', kind: 'function', startLine: 1, endLine: 7, lineCount: 7 },
-            { name: 'listOrders', kind: 'function', startLine: 8, endLine: 14, lineCount: 7 },
-            { name: 'cancelOrder', kind: 'function', startLine: 15, endLine: 20, lineCount: 6 },
-          ],
-        },
-        {
-          file: 'src/payments.ts',
-          lineCount: 20,
-          parseError: false,
-          elements: [
-            { name: 'createPayment', kind: 'function', startLine: 1, endLine: 10, lineCount: 10 },
-            { name: 'refundPayment', kind: 'function', startLine: 11, endLine: 20, lineCount: 10 },
-          ],
-        },
-        {
-          file: 'src/util.ts',
-          lineCount: 10,
-          parseError: false,
-          elements: [
-            { name: 'formatDate', kind: 'function', startLine: 1, endLine: 5, lineCount: 5 },
-            { name: 'parseConfig', kind: 'function', startLine: 6, endLine: 10, lineCount: 5 },
-          ],
-        },
-      ];
-      const fileEdges: FileEdge[] = [{ from: 'src/orders/order.ts', to: 'src/payments.ts' }];
-      return { meta, containers, components: [], outlines, imports: [], componentEdges: [], fileEdges };
-    }
+    const scan = (plan: Plan): Snapshot => snapshotFor(plan, {
+      meta: { repoName: 'claim-app' }, containers: [container('app', 'App')],
+      outlines: [
+        outline('src/orders/order.ts', [fn('createOrder', 1, 7), fn('listOrders', 8, 14), fn('cancelOrder', 15, 20)]),
+        outline('src/payments.ts', [fn('createPayment', 1, 10), fn('refundPayment', 11, 20)]),
+        outline('src/util.ts', [fn('formatDate', 1, 5), fn('parseConfig', 6, 10)]),
+      ],
+      fileEdges: [{ from: 'src/orders/order.ts', to: 'src/payments.ts' }],
+    });
 
     it('produces slice nodes under each component matching Ownership.owner', () => {
       const plan = buildPlan();
-      const snapshot = buildSnapshot(buildInput(), plan);
+      const snapshot = scan(plan);
       const model = buildViewModel(snapshot, 'summary', plan);
 
       const container = model.root.children.find((c) => c.kind === 'container');
@@ -532,7 +476,7 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
 
     it('produces shared/unassigned sibling nodes under the system matching Ownership.shared/unassigned', () => {
       const plan = buildPlan();
-      const snapshot = buildSnapshot(buildInput(), plan);
+      const snapshot = scan(plan);
       const model = buildViewModel(snapshot, 'summary', plan);
 
       const shared = model.root.children.find((c) => c.kind === 'shared');
@@ -548,7 +492,7 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
 
     it('shared/unassigned sit as siblings of the container directly under the system root', () => {
       const plan = buildPlan();
-      const snapshot = buildSnapshot(buildInput(), plan);
+      const snapshot = scan(plan);
       const model = buildViewModel(snapshot, 'summary', plan);
 
       const kinds = model.root.children.map((c) => c.kind).sort();
@@ -560,14 +504,14 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
 
       it('claim-mode plan relation yields an edge between the two component nodes (plan-only weight 1)', () => {
         const plan = { ...buildPlan(), relations: [rel('app.auth', 'app.orders')] };
-        const snapshot = buildSnapshot(buildInput(), plan);
+        const snapshot = scan(plan);
         const model = buildViewModel(snapshot, 'summary', plan);
         expect(model.edges).toContainEqual({ from: 'app.auth', to: 'app.orders', weight: 1 });
       });
 
       it('relation duplicating a scanned edge keeps one edge and sums weights; unresolved endpoints skipped', () => {
         const base = buildPlan();
-        const snapshot = buildSnapshot(buildInput(), base);
+        const snapshot = scan(base);
         const scanned = snapshot.componentEdges.find((e) => e.from === 'app.orders' && e.to === 'app.payments')!;
         expect(scanned).toBeDefined();
         const plan = { ...base, relations: [rel('app.orders', 'app.payments'), rel('app.orders', 'app.ghost')] };
@@ -579,7 +523,7 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
 
       it("a plan's relations are drawn without function claims too (Q3)", () => {
         const plan = buildPlan();
-        const snapshot = buildSnapshot(buildInput(), plan);
+        const snapshot = scan(plan);
         const noClaims: Plan = {
           ...plan,
           elements: plan.elements.map((e) => ({ ...e, links: e.links.map((l) => ({ ...l, name: null })) })),
@@ -591,7 +535,7 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
 
       it('scanned edge pointing at a missing node id is dropped', () => {
         const plan = buildPlan();
-        const snapshot = buildSnapshot(buildInput(), plan);
+        const snapshot = scan(plan);
         const withBad = {
           ...snapshot,
           componentEdges: [
@@ -622,7 +566,7 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
       const plan = parsePlan(path.join(__dirname, 'fixtures/phofast'), c4Files);
       const modelWithPlan = buildViewModel(snapshot, 'summary', plan);
 
-      // The 14 plan-only nodes (measured on this fixture): 2 persons, the other system (b837), plan containers and components with no scanned match.
+      // The 14 plan-only nodes (measured on this fixture): 2 persons, the external Stripe, plan containers and components with no scanned match.
       const planOnlyIds = (n: ViewNode, out: string[] = []): string[] => {
         if (n.planOnly === true) out.push(n.id);
         n.children.forEach((c) => planOnlyIds(c, out));
@@ -642,7 +586,7 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
         'phofast.web.checkout',
         'phofast.web.menupage',
         'phofast.web.reviews',
-        'stripe',     // b837: the plan's second system (not ours) is an outside node beside ours
+        'stripe',     // the plan's external (p42 Q1: written as `external`, not `system`) is an outside node beside ours
       ]);
       expect(planOnlyIds(modelNoPlan.root)).toEqual([]);
 
@@ -654,8 +598,9 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
       });
       // C1-CTX: the two persons put the system under a 'context' root, beside it; the system subtree is the no-plan tree.
       expect(modelWithPlan.root).toMatchObject({ kind: 'context', name: modelNoPlan.root.name });
-      // C1 A1 (b828): the persons first (plan order), then the system; b837: then the other plan system
-      expect(modelWithPlan.root.children.map((c) => `${c.kind}:${c.id}`)).toEqual(['person:customer', 'person:kitchen', `system:${modelNoPlan.root.id}`, 'system:stripe']);
+      // C1 A1 (b828): the persons first (plan order), then the system; then the externals (p42 Q1: Stripe is someone else's
+      // system, so the fixture writes it as `external`; a plan `system` is an own system)
+      expect(modelWithPlan.root.children.map((c) => `${c.kind}:${c.id}`)).toEqual(['person:customer', 'person:kitchen', `system:${modelNoPlan.root.id}`, 'external:stripe']);
       expect(withoutPlanOnly(modelWithPlan.root.children[2])).toEqual(modelNoPlan.root);
 
       // Other root-level fields: identical, except `files` (plan .c4 files appear as kind 'plan'), `relations`
@@ -697,12 +642,7 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
     });
 
     it('every function/method node has callsAvailable === false, no exceptions', () => {
-      const walk = (node: ViewNode, out: ViewNode[]): void => {
-        if (node.kind === 'function' || node.kind === 'method') out.push(node);
-        for (const child of node.children) walk(child, out);
-      };
-      const fnNodes: ViewNode[] = [];
-      walk(model.root, fnNodes);
+      const fnNodes = allNodes(model.root).filter((node) => node.kind === 'function' || node.kind === 'method');
       expect(fnNodes.length).toBeGreaterThan(0);
       expect(fnNodes.every((n) => n.callsAvailable === false)).toBe(true);
     });
@@ -753,22 +693,11 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
 
     describe('claim-mode component: claims/source/history (real temp git repo)', () => {
       function makeTempClaimRepo(): string {
-        const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-t4-claimrepo-'));
-        fs.mkdirSync(path.join(tempRepo, 'src', 'orders'), { recursive: true });
-        fs.writeFileSync(
-          path.join(tempRepo, 'src', 'orders', 'order.ts'),
-          "export function createOrder(id: string): string {\n  return id;\n}\n"
-        );
-        fs.writeFileSync(path.join(tempRepo, 'src', 'orders.c4'), "// claim declaration\n");
-
-        execFileSync('git', ['-C', tempRepo, 'init'], { stdio: 'ignore' });
-        execFileSync('git', ['-C', tempRepo, 'config', 'user.email', 't@t'], { stdio: 'ignore' });
-        execFileSync('git', ['-C', tempRepo, 'config', 'user.name', 't'], { stdio: 'ignore' });
-        execFileSync('git', ['-C', tempRepo, 'add', '.'], { stdio: 'ignore' });
-        execFileSync('git', ['-C', tempRepo, 'commit', '-m', 'declare orders claim'], {
-          stdio: 'ignore',
-          env: { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T10:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T10:00:00Z' },
-        });
+        const tempRepo = gitInit(makeTree(tmpDir('c4pm-t4-claimrepo-'), {
+          'src/orders/order.ts': 'export function createOrder(id: string): string {\n  return id;\n}\n',
+          'src/orders.c4': '// claim declaration\n',
+        }));
+        gitCommit(tempRepo, 'declare orders claim', { date: '2026-01-01T10:00:00Z' });
         return tempRepo;
       }
 
@@ -793,50 +722,38 @@ describe('buildViewModel plan-aware rendering (P6-T9)', () => {
 
       it("component node's claims matches its Component.claims exactly, source is the .c4 path, history has a real commit", () => {
         const tempRepo = makeTempClaimRepo();
-        try {
-          const plan = makePlan();
-          const snapshot = runSnapshot({ repo: tempRepo, plan, write: false, quiet: true });
-          const claimModel = buildViewModel(snapshot, 'summary', plan);
+        const plan = makePlan();
+        const snapshot = runSnapshot({ repo: tempRepo, plan, write: false, quiet: true });
+        const claimModel = buildViewModel(snapshot, 'summary', plan);
 
-          const ordersComponent = snapshot.components.find((c) => c.id === 'app.orders')!;
-          expect(ordersComponent).toBeDefined();
-          expect(ordersComponent.mode).toBe('claim');
+        const ordersComponent = snapshot.components.find((c) => c.id === 'app.orders')!;
+        expect(ordersComponent).toBeDefined();
+        expect(ordersComponent.mode).toBe('claim');
 
-          const findNode = (node: ViewNode, id: string): ViewNode | null => {
-            if (node.id === id) return node;
-            for (const child of node.children) {
-              const found = findNode(child, id);
-              if (found) return found;
-            }
-            return null;
-          };
-          const ordersNode = findNode(claimModel.root, 'app.orders')!;
-          expect(ordersNode).toBeDefined();
-          expect(ordersNode.kind).toBe('component');
+        const ordersNode = findNode(claimModel.root, 'app.orders')!;
+        expect(ordersNode).toBeDefined();
+        expect(ordersNode.kind).toBe('component');
 
-          // P13-T2c: entries gain ownedCount on top of the mirrored Component.claims fields
-          expect(ordersNode.claims!.map(({ ownedCount, ...c }) => c)).toEqual(ordersComponent.claims);
-          expect(ordersNode.claims!.every((c) => typeof c.ownedCount === 'number')).toBe(true);
-          expect(ordersNode.source).toBe('src/orders.c4');
-          expect(ordersNode.source).toBe(ordersComponent.source);
+        // P13-T2c: entries gain ownedCount on top of the mirrored Component.claims fields
+        expect(ordersNode.claims!.map(({ ownedCount, ...c }) => c)).toEqual(ordersComponent.claims);
+        expect(ordersNode.claims!.every((c) => typeof c.ownedCount === 'number')).toBe(true);
+        expect(ordersNode.source).toBe('src/orders.c4');
+        expect(ordersNode.source).toBe(ordersComponent.source);
 
-          expect(ordersNode.history).toBeDefined();
-          expect(ordersNode.history!.length).toBeGreaterThanOrEqual(1);
-          expect(ordersNode.history![0].message).toBe('declare orders claim');
-          expect(ordersNode.history![0].commit).toMatch(/^[0-9a-f]{40}$/);
+        expect(ordersNode.history).toBeDefined();
+        expect(ordersNode.history!.length).toBeGreaterThanOrEqual(1);
+        expect(ordersNode.history![0].message).toBe('declare orders claim');
+        expect(ordersNode.history![0].commit).toMatch(/^[0-9a-f]{40}$/);
 
-          // the slice's real function child gets `code` from the real on-disk file + callsAvailable false
-          const createOrderNode = findNode(claimModel.root, 'src/orders/order.ts#createOrder')!;
-          expect(createOrderNode).toBeDefined();
-          expect(createOrderNode.callsAvailable).toBe(false);
-          expect(createOrderNode.code).toEqual([
-            'export function createOrder(id: string): string {',
-            '  return id;',
-            '}',
-          ]);
-        } finally {
-          fs.rmSync(tempRepo, { recursive: true, force: true });
-        }
+        // the slice's real function child gets `code` from the real on-disk file + callsAvailable false
+        const createOrderNode = findNode(claimModel.root, 'src/orders/order.ts#createOrder')!;
+        expect(createOrderNode).toBeDefined();
+        expect(createOrderNode.callsAvailable).toBe(false);
+        expect(createOrderNode.code).toEqual([
+          'export function createOrder(id: string): string {',
+          '  return id;',
+          '}',
+        ]);
       });
     });
   });
@@ -875,20 +792,12 @@ describe('P10-T3 savedLayout parsing from plan metadata', () => {
         relations: [],
         issues: [],
       };
-      const input: BuildInput = {
-        meta: { tool: 'c4pm@0.1.0', repoPath: '/test/repo', repoName: 'claim-app', createdAt: '2026-01-01T00:00:00.000Z', git: null },
-        containers: [{ id: 'app', name: 'App', path: '.', tech: 'Node.js', manifest: 'package.json' }],
-        components: [],
-        outlines: [{
-          file: 'src/orders/order.ts', lineCount: 7, parseError: false,
-          elements: [{ name: 'createOrder', kind: 'function', startLine: 1, endLine: 7, lineCount: 7 }],
-        }],
-        imports: [], componentEdges: [], fileEdges: [],
-      };
-      return buildViewModel(buildSnapshot(input, plan), 'summary', plan);
+      const snap = snapshotFor(plan, {
+        meta: { repoName: 'claim-app' }, containers: [container('app', 'App')], outlines: [outline('src/orders/order.ts', [fn('createOrder', 1, 7)])],
+      });
+      return buildViewModel(snap, 'summary', plan);
     };
-    const find = (n: ViewNode, kind: string): ViewNode | undefined =>
-      n.kind === kind ? n : n.children.map((c) => find(c, kind)).find(Boolean);
+    const find = (n: ViewNode, kind: string): ViewNode | undefined => allNodes(n).find((x) => x.kind === kind);
 
     it('component, container and system nodes get savedLayout; bad values are ignored', () => {
       const m = build({ layout: '1,2;3,4,5,6' }, { layout: ';7,8,9,10' }, { layout: ';0,0,100,100' });
@@ -911,17 +820,15 @@ describe('P10-T3 savedLayout parsing from plan metadata', () => {
       }],
       relations: [], issues: [],
     };
-    const walk = (n: ViewNode): boolean => n.savedLayout !== undefined || n.children.some(walk);
-    expect(walk(buildViewModel(snapshot, 's', plan).root)).toBe(false);
+    expect(allNodes(buildViewModel(snapshot, 's', plan).root).some((n) => n.savedLayout !== undefined)).toBe(false);
   });
 });
 
 // P14-I5d-i: a method is listed only under its class (never also under the slice).
 describe('P14-I5d-i: a method is listed only under its class (claim mode)', () => {
-  const meta: SnapshotMeta = {
-    tool: 'c4pm@0.1.0', repoPath: '/test/repo', repoName: 'mc-app', createdAt: '2026-01-01T00:00:00.000Z', git: null,
-  };
-  const containers = [{ id: 'app', name: 'App', path: '.', tech: 'Java', manifest: null }];
+  const scan = (plan: Plan, outlines: FileOutline[]) => snapshotFor(plan, {
+    meta: { repoName: 'mc-app' }, containers: [{ id: 'app', name: 'App', path: '.', tech: 'Java', manifest: null }], outlines,
+  });
   const el = (id: string, links: { path: string; name: string | null }[]): PlanElement => ({
     id,
     kind: 'component',
@@ -933,7 +840,6 @@ describe('P14-I5d-i: a method is listed only under its class (claim mode)', () =
     parent: null,
     source: { file: 'a.c4', line: 1 },
   });
-  const walk = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(walk)];
 
   it('slice lists the class and the function; the class lists its methods; no node has two parents', () => {
     const plan: Plan = {
@@ -943,25 +849,11 @@ describe('P14-I5d-i: a method is listed only under its class (claim mode)', () =
       relations: [],
       issues: [],
     };
-    const outlines: FileOutline[] = [{
-      file: 'src/c.ts',
-      lineCount: 30,
-      parseError: false,
-      elements: [
-        { name: 'C', kind: 'class', startLine: 1, endLine: 20, lineCount: 20 },
-        { name: 'C.a', kind: 'method', startLine: 2, endLine: 8, lineCount: 7 },
-        { name: 'C.b', kind: 'method', startLine: 10, endLine: 18, lineCount: 9 },
-        { name: 'f', kind: 'function', startLine: 22, endLine: 30, lineCount: 9 },
-      ],
-    }, {
-      file: 'src/x.ts',
-      lineCount: 5,
-      parseError: false,
-      elements: [{ name: 'g', kind: 'function', startLine: 1, endLine: 5, lineCount: 5 }],
-    }];
-    const input: BuildInput = { meta, containers, components: [], outlines, imports: [], componentEdges: [], fileEdges: [] };
-    const m = buildViewModel(buildSnapshot(input, plan), 's', plan);
-    const nodes = walk(m.root);
+    const outlines = [outline('src/c.ts', [
+      { ...fn('C', 1, 20), kind: 'class' }, { ...fn('C.a', 2, 8), kind: 'method' }, { ...fn('C.b', 10, 18), kind: 'method' }, fn('f', 22, 30),
+    ]), outline('src/x.ts', [fn('g', 1, 5)])];
+    const m = buildViewModel(scan(plan, outlines), 's', plan);
+    const nodes = allNodes(m.root);
     expect(nodes.filter((n, i) => nodes.indexOf(n) !== i).map((n) => n.id)).toEqual([]);
 
     const slice = nodes.find((n) => n.id === 'app.c')!.children.find((c) => c.id === 'app.c::slice::src/c.ts')!;
@@ -979,31 +871,12 @@ describe('P14-I5d-i: a method is listed only under its class (claim mode)', () =
       relations: [],
       issues: [],
     };
-    const cOutline: FileOutline = {
-      file: 'src/c.ts',
-      lineCount: 30,
-      parseError: false,
-      elements: [
-        { name: 'C', kind: 'class', startLine: 1, endLine: 20, lineCount: 20 },
-        { name: 'C.a', kind: 'method', startLine: 2, endLine: 8, lineCount: 7 },
-        { name: 'C.b', kind: 'method', startLine: 10, endLine: 18, lineCount: 9 },
-      ],
-    };
-    const looseOutline: FileOutline = {
-      file: 'loose/x.ts',
-      lineCount: 4,
-      parseError: false,
-      elements: [{ name: 'stray', kind: 'function', startLine: 1, endLine: 4, lineCount: 4 }],
-    };
-    const build = (outlines: FileOutline[]) =>
-      buildViewModel(
-        buildSnapshot({ meta, containers, components: [], outlines, imports: [], componentEdges: [], fileEdges: [] }, plan),
-        's',
-        plan
-      );
+    const cOutline = outline('src/c.ts', [{ ...fn('C', 1, 20), kind: 'class' }, { ...fn('C.a', 2, 8), kind: 'method' }, { ...fn('C.b', 10, 18), kind: 'method' }], 30);
+    const looseOutline = outline('loose/x.ts', [fn('stray', 1, 4)]);
+    const build = (outlines: FileOutline[]) => buildViewModel(scan(plan, outlines), 's', plan);
 
     const m = build([cOutline, looseOutline]);
-    const nodes = walk(m.root);
+    const nodes = allNodes(m.root);
     expect(new Set(nodes).size).toBe(nodes.length);
 
     // C.a and C.b are unowned (the class claim does not cover methods), so they count as unassigned
@@ -1018,6 +891,6 @@ describe('P14-I5d-i: a method is listed only under its class (claim mode)', () =
 
     // without the loose file, every unassigned id is a method under a listed class: no Unassigned node
     const m2 = build([cOutline]);
-    expect(walk(m2.root).some((n) => n.kind === 'unassigned')).toBe(false);
+    expect(allNodes(m2.root).some((n) => n.kind === 'unassigned')).toBe(false);
   });
 });

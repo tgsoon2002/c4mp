@@ -2,19 +2,23 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Plan, ResolvedLink, FileOutline, Snapshot } from '../types';
 import { log } from '../log';
-import { PYTHON_EXTENSIONS, PHP_EXTENSIONS } from '../languages/registry';
+import { hashCommentExtensions } from '../languages/registry';
 import { elementsNamed } from '../languages/treesitter';
 
 const TAG = 'resolve-links';
 
-// Extensions whose line comments start with `#` (beside `//` and `/* */`, which every outline language uses).
-const HASH_COMMENT_EXTENSIONS = [...PYTHON_EXTENSIONS, ...PHP_EXTENSIONS];
+/** A link written as a URL (`https://...`): it names no repository path, so its `exists` is always false. */
+export const URL_LINK = /^[a-z][a-z0-9+.-]*:\/\//;
 
-/** Text of a source file with its comments removed. Only emptiness is read from it, so a string holding `//` is harmless. */
+/**
+ * Text of a source file with its comments removed: block comments and `//` in every file, `#` too in the files of a language
+ * whose descriptor `lineComment` lists it (registry `hashCommentExtensions`). Only emptiness is read from it, so a
+ * string holding `//` is harmless.
+ */
 function stripComments(text: string, file: string): string {
   const noBlock = text.replace(/\/\*[\s\S]*?\*\//g, '');
   const noLine = noBlock.replace(/\/\/.*$/gm, '');
-  return HASH_COMMENT_EXTENSIONS.includes(path.extname(file)) ? noLine.replace(/#.*$/gm, '') : noLine;
+  return hashCommentExtensions().includes(path.extname(file)) ? noLine.replace(/#.*$/gm, '') : noLine;
 }
 
 /** Text with the empty-module statements `export {}` (optional semicolon) and stray semicolons removed. Holds no code. */

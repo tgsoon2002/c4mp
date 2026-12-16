@@ -1,6 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { fakeLocation, type HarnessResult, loadViewer, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import { simModel } from './helpers/sim-view';
 import { makeBus } from './helpers/link-bus';
@@ -10,9 +8,8 @@ import { makeBus } from './helpers/link-bus';
 
 const IDS = ['btn-gear', 'settings-pop'];
 function page(globals: Record<string, unknown>, model = loadSample(), ids: string[] = []): HarnessResult {
-  return runViewerScripts(renderViewHtml(model), { extraIds: [...IDS, ...ids], globals });
+  return loadViewer(model, { extraIds: [...IDS, ...ids], globals });
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const lit = (h: HarnessResult) => win(h).C4PM_MAP.highlightInfo().lit;
 
 describe('window link (b262)', () => {
@@ -267,7 +264,7 @@ describe('window link: generic messages and the s-item (UI3)', () => {
     const { bus, BroadcastChannel } = makeBus();
     const a = page({ BroadcastChannel }, simModel());
     const hash = '#arch&seqonly&sim=s-1';
-    const b = page({ BroadcastChannel, location: { href: 'file:///x.html' + hash, hash } }, simModel(),
+    const b = page({ BroadcastChannel, location: fakeLocation(hash) }, simModel(),
       ['seq-drawer', 'seq-drawer-edge', 'seq-bar', 'seq-body', 'center']);
     b.flushTimers();   // sim.js applies the hash after a timeout
     expect([SIM(a).selected(), SIM(b).selected()]).toEqual(['s-1', 's-1']);

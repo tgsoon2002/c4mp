@@ -2,8 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { toId } from './names';
 import { log } from './log';
-import { CMD_NAME, DATA_DIR, LEGACY_DATA_DIR } from './constants';
-import { noteOnce } from './env';
+import { CMD_NAME, DATA_DIR, ENV_PREFIX, LEGACY_DATA_DIR, LEGACY_ENV_PREFIX } from './constants';
+import { noteOnce, readEnv } from './env';
 import type { ProjectPaths } from './types';
 
 /** b513 (row N8): the type lives in Foundation (src/types.ts); re-exported for the Workspace files that import it here. */
@@ -88,6 +88,30 @@ export function soleProjectId(anchorDir: string): string | null {
  */
 export function defaultRepoRoot(from: string = process.cwd()): string {
   return nearestAnchor(from) ?? path.resolve(from);
+}
+
+/**
+ * b1164: where a command's --repo default came from when the user gave none. `env` when C4MP_REPO (or the legacy
+ * C4PM_REPO) is set and not empty: `repo` is that path resolved against the working folder, used exactly as an
+ * explicit --repo would be (no walk-up of its own; findAnchor still walks up from it), and `name` is the variable
+ * that was read. Else `walk`: defaultRepoRoot of the working folder. Pure: pass env and the working folder in tests.
+ */
+export function repoDefault(
+  env: NodeJS.ProcessEnv = process.env,
+  from: string = process.cwd(),
+): { repo: string; source: 'env' | 'walk'; name?: string } {
+  const value = readEnv('REPO', env);
+  if (value) {
+    const name = env[ENV_PREFIX + 'REPO'] !== undefined ? ENV_PREFIX + 'REPO' : LEGACY_ENV_PREFIX + 'REPO';
+    return { repo: path.resolve(from, value), source: 'env', name };
+  }
+  return { repo: defaultRepoRoot(from), source: 'walk' };
+}
+
+/** b1164: true when `child` is `parent` or a folder inside it (both resolved; no file system access). */
+export function isSameOrInside(parent: string, child: string): boolean {
+  const rel = path.relative(path.resolve(parent), path.resolve(child));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 /** Pure: computes locations only, never creates or writes anything. */

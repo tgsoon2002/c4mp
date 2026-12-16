@@ -1,0 +1,49 @@
+--- a/grammar.js
++++ b/grammar.js
+@@ -709,13 +709,45 @@
+     special_argument_list: $ => seq(
+       '(',
+       optional(seq(
+-        $._type,
++        choice($._type, $._special_argument_expression),
+         repeat(seq(',', $._expression)),
+         optional(','),
+       )),
+       ')',
++    ),
++
++    // c4mp patch (b1190): Go 1.26 lets new(expr) take any expression, e.g. new("x"), new(int64(600)), new(x + 1).
++    // Every expression but a bare name, `*x` and `(x)`: those stay a type as before (type_identifier, pointer_type,
++    // parenthesized_type), so every tree 0.25.0 parsed without error stays the same (new(T), new(*T), make(T, n) ...).
++    // Not covered: a parenthesized non-type expression, new((a + b)).
++    _special_argument_expression: $ => choice(
++      alias($._special_unary_expression, $.unary_expression),
++      $.binary_expression,
++      $.selector_expression,
++      $.index_expression,
++      $.slice_expression,
++      $.call_expression,
++      $.type_assertion_expression,
++      $.type_conversion_expression,
++      $.type_instantiation_expression,
++      $.composite_literal,
++      $.func_literal,
++      $._string_literal,
++      $.int_literal,
++      $.float_literal,
++      $.imaginary_literal,
++      $.rune_literal,
++      $.nil,
++      $.true,
++      $.false,
++      $.iota,
+     ),
+ 
++    _special_unary_expression: $ => prec(PREC.unary, seq(
++      field('operator', choice('+', '-', '!', '^', '&', '<-')),
++      field('operand', $._expression),
++    )),
++
+     argument_list: $ => seq(
+       '(',
+       optional(seq(

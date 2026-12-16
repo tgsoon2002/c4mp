@@ -1,6 +1,7 @@
 import { log } from '../log';
-import { childIndentation, insertChildBlock, textCursor, type BlockSpans, type TextCursor } from './textEdit';
+import { childIndentation, insertChildBlock, nextLineBreak, textCursor, type BlockSpans, type TextCursor } from './textEdit';
 import type { PlanTest } from '../types';
+import { lineBreakCount } from '../util/text';
 
 /**
  * In-place editor for one `key 'value'` entry in an element's `metadata { }` block.
@@ -27,6 +28,7 @@ function scan(text: string): { toks: Tok[]; unterminated: boolean } {
   let pos = 0;
   let line = 1;
   const ws = (c: string) => c === ' ' || c === '\t' || c === '\r' || c === '\n';
+  const eol = (at: number) => text[at] === '\n' || (text[at] === '\r' && text[at + 1] !== '\n');   // b1105: as lexer.ts (lone CR)
   const id1 = (c: string) => /[A-Za-z_]/.test(c);
   const idc = (c: string) => /[A-Za-z0-9_-]/.test(c);
   const push = (type: TType, value: string, ln: number, start: number, end: number) =>
@@ -34,18 +36,18 @@ function scan(text: string): { toks: Tok[]; unterminated: boolean } {
 
   while (pos < text.length) {
     const ch = text[pos];
-    if (ws(ch)) { if (ch === '\n') line++; pos++; continue; }
+    if (ws(ch)) { if (eol(pos)) line++; pos++; continue; }
 
     if (ch === '/' && pos + 1 < text.length) {
       if (text[pos + 1] === '/') {
-        while (pos < text.length && text[pos] !== '\n') pos++;
+        while (pos < text.length && text[pos] !== '\n' && text[pos] !== '\r') pos++;
         continue;
       }
       if (text[pos + 1] === '*') {
         pos += 2;
         while (pos + 1 < text.length) {
           if (text[pos] === '*' && text[pos + 1] === '/') { pos += 2; break; }
-          if (text[pos] === '\n') line++;
+          if (eol(pos)) line++;
           pos++;
         }
         continue;
@@ -65,7 +67,7 @@ function scan(text: string): { toks: Tok[]; unterminated: boolean } {
           const n = text[pos + 1];
           if (n === quote || n === '\\') { value += n; pos += 2; } else { value += c; pos++; }
         } else if (c === quote) { closed = true; pos++; break; }
-        else { if (c === '\n') line++; value += c; pos++; }
+        else { if (eol(pos)) line++; value += c; pos++; }
       }
       if (!closed) unterminated = true;
       push('string', value, startLine, start, pos);
@@ -127,7 +129,7 @@ interface ElemInfo {
   testLines: TestLine[];        // body `test 'name' { [case 'x'] }` blocks (Phase 26, D16)
 }
 /** One `test` block: its keyword, name string and last token (the `}`, or the name when the block has no braces). */
-interface TestLine { kw: Tok; name: Tok; last: Tok }
+interface TestLine { kw: Tok; name: Tok; last: Tok; caseTok: Tok | null }
 /** One simple body line: keyword token and the value token span (for link: first value token .. last token). */
 interface BodyLine { kw: Tok; value: Tok; end: number }
 /** One `extend <fqn> { }` block: keyword, target, braces and the first token of its body. */
@@ -145,9 +147,26 @@ function walk(toks: Tok[], out?: WalkExtras): ElemInfo[] {
   let p = 0;
   const cur = () => toks[Math.min(p, toks.length - 1)];
   const next = () => { const t = cur(); if (t.type !== 'eof') p++; return t; };
-  const skipLine = () => { const ln = cur().line; while (cur().type !== 'eof' && cur().line === ln) next(); };
-  const skipBalanced = () => {
-    let d = 1;
+  // b1213: as parser.ts skipLine: a line that opens more { than it closes takes its block with it, to the balanced }.
+  const skipLine = () => {
+    const ln = cur().line;
+    let d = 0;
+    while (cur().type !== 'eof' && cur().line === ln) {
+      const t = next();
+      if (t.type === 'lbrace') d++;
+      else if (t.type === 'rbrace' && d > 0) d--;
+    }
+    if (d > 0) skipBalanced(d);
+  };
+  // The rest of a line that starts with a word the walker cannot use (parser.ts skipOddLine): a lone `model {` inside a
+  // block skips only its { (its elements are read into the enclosing block), any other line goes with its block (b1213).
+  const oddLine = (idTok: Tok) => {
+    const after = toks[p + 1];
+    if (idTok.value === 'model' && cur().type === 'lbrace' && (!after || after.type === 'eof' || after.line !== idTok.line)) { next(); return; }
+    skipLine();
+  };
+  const skipBalanced = (depth = 1) => {
+    let d = depth;
     while (cur().type !== 'eof' && d > 0) {
       if (cur().type === 'lbrace') d++;
       else if (cur().type === 'rbrace') d--;
@@ -217,7 +236,7 @@ function walk(toks: Tok[], out?: WalkExtras): ElemInfo[] {
         if (cur().type !== 'ident') { skipLine(); continue; }
         ref('from', idTok);
         ref('to', relTail());
-      } else if (cur().line === idTok.line) skipLine(); // b178: a lone word skips only itself, as parser.ts does
+      } else if (cur().line === idTok.line) oddLine(idTok); // b178: a lone word skips only itself, as parser.ts does
     }
     return cur().type === 'rbrace' ? next() : null;
   };
@@ -281,14 +300,20 @@ function walk(toks: Tok[], out?: WalkExtras): ElemInfo[] {
         const kwTok = next();
         const name = next();
         let last = name;
+        let caseTok: Tok | null = null;
         if (cur().type === 'lbrace') {
           next();
           while (cur().type !== 'rbrace' && cur().type !== 'eof') {
-            if (cur().type === 'lbrace') { next(); skipBalanced(); } else next();
+            if (cur().type === 'lbrace') { next(); skipBalanced(); }
+            else if (cur().type === 'ident' && cur().value === 'case' && toks[p + 1]?.type === 'string') {
+              next();
+              const v = next();
+              if (caseTok === null) caseTok = v;   // a second case is a parse issue; only the first is the case
+            } else next();
           }
           if (cur().type === 'rbrace') last = next();
         }
-        info.testLines.push({ kw: kwTok, name, last });
+        info.testLines.push({ kw: kwTok, name, last, caseTok });
         continue;
       }
       const idTok = next();
@@ -301,7 +326,7 @@ function walk(toks: Tok[], out?: WalkExtras): ElemInfo[] {
         if (cur().type !== 'ident') { skipLine(); continue; }
         ref('from', idTok);
         ref('to', relTail());
-      } else if (cur().line === idTok.line) skipLine(); // b178: as in top()
+      } else if (cur().line === idTok.line) oddLine(idTok); // b178: as in top()
     }
   };
 
@@ -327,6 +352,25 @@ function walk(toks: Tok[], out?: WalkExtras): ElemInfo[] {
 /** Quote for the lexer: single quotes, \' and \\ are the only escapes it understands. */
 export function quoteC4String(value: string): string {
   return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+}
+
+/**
+ * The text after `link` for a link path: as is, or quoted when it holds whitespace, a brace or a quote, because a bare
+ * link ends at whitespace or a brace and a quote starts a string (c4.md section 4). One rule for every writer of a
+ * link line: plan link (addLinkText) and plan generate (b1102: a folder `has space/` or `it's/` was written bare).
+ */
+export function c4LinkToken(link: string): string {
+  return /[\s{}'"]/.test(link) ? quoteC4String(link) : link;
+}
+
+/**
+ * The value of a .c4 token as written in the text (inverse of quoteC4String): a quoted token loses its quotes and
+ * the lexer's escapes (a backslash escapes only its own quote and a backslash); a bare token is returned as is.
+ */
+export function unquoteC4Token(tok: string): string {
+  const q = tok[0];
+  if (tok.length < 2 || (q !== "'" && q !== '"')) return tok;
+  return tok.slice(1, -1).replace(/\\(.)/gs, (m, c) => (c === q || c === '\\' ? c : m));
 }
 
 /** Why a metadata edit is refused (the text the single edits throw), null when `key` and `value` are fine. `value` null = remove. */
@@ -401,11 +445,11 @@ function planSetSplice(fileText: string, cur: TextCursor, info: ElemInfo, key: s
  * tokens plus the blanks before them. One helper for removeTestText, planRemoveSplices and removeLinkText.
  */
 export function wholeLineSplice(fileText: string, cur: TextCursor, start: number, end: number): Splice {
-  const nl = fileText.indexOf('\n', end);
-  const rest = fileText.slice(end, nl < 0 ? fileText.length : nl);
-  if (cur.startsLine(start) && /^[ \t\r]*$/.test(rest)) {
+  const br = nextLineBreak(fileText, end);   // b1212: LF, CRLF or a lone CR ends the line (reader's rule)
+  const rest = fileText.slice(end, br === null ? fileText.length : br.start);
+  if (cur.startsLine(start) && /^[ \t]*$/.test(rest)) {
     const from = cur.lineStart(start);
-    return { at: from, del: (nl < 0 ? fileText.length : nl + 1) - from, ins: '' };
+    return { at: from, del: (br === null ? fileText.length : br.end) - from, ins: '' };
   }
   let from = start;
   while (from > 0 && (fileText[from - 1] === ' ' || fileText[from - 1] === '\t')) from--;
@@ -603,7 +647,7 @@ export interface ElementSpans {
   technologyLines: BodyLineSpans[];
   linkLines: BodyLineSpans[];
   /** `test` blocks (Phase 26): name, offsets [start, end) from the keyword to the last token, first and last line. */
-  tests: { name: string; start: number; end: number; line: number; endLine: number }[];
+  tests: { name: string; start: number; end: number; line: number; endLine: number; case: Span | null }[];
 }
 
 const lineSpans = (ls: BodyLine[]): BodyLineSpans[] =>
@@ -645,7 +689,7 @@ export function locateElement(fileText: string, fqn: string): ElementSpans | nul
     descriptionLines: lineSpans(info.descriptionLines),
     technologyLines: lineSpans(info.technologyLines),
     linkLines: lineSpans(info.linkLines),
-    tests: info.testLines.map(t => ({ name: t.name.value, start: t.kw.start, end: t.last.end, line: t.kw.line, endLine: t.last.line })),
+    tests: info.testLines.map(t => ({ name: t.name.value, start: t.kw.start, end: t.last.end, line: t.kw.line, endLine: t.last.line, case: t.caseTok ? { start: t.caseTok.start, end: t.caseTok.end } : null })),
   };
 }
 
@@ -763,7 +807,7 @@ export function linesInsideStrings(fileText: string): Set<number> | null {
   const lines = new Set<number>();
   for (const t of toks) {
     if (t.type !== 'string') continue;
-    const breaks = (fileText.slice(t.start, t.end).match(/\n/g) ?? []).length;
+    const breaks = lineBreakCount(fileText.slice(t.start, t.end));   // b1212: a lone CR too
     for (let i = 1; i <= breaks; i++) lines.add(t.line + i);
   }
   return lines;

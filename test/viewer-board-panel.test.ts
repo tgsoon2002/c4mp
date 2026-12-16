@@ -1,7 +1,6 @@
 import { boardPage, sampleBoard, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
-import { serializeText } from './helpers/viewer-harness';
-import type { FakeEl } from './helpers/viewer-harness';
+import { byClass as all, type FakeEl, serializeText } from './helpers/viewer-harness';
 
 // P16-B23: the detail of a selected b-item in the right panel (fake DOM).
 
@@ -11,12 +10,6 @@ let M: any;
 
 const panel = () => p.h.panel;
 const text = () => serializeText(panel());
-const all = (root: FakeEl, cls: string): FakeEl[] => {
-  const out: FakeEl[] = [];
-  const walk = (n: FakeEl) => (n.children || []).forEach(c => { if (c.classList && c.classList.contains(cls)) out.push(c); walk(c); });   // text nodes have no children
-  walk(root);
-  return out;
-};
 const chipTexts = (root: FakeEl) => all(root, 'pn-dep-chip').map(c => serializeText(c).trim());
 const sectionOf = (label: string): FakeEl => all(panel(), 'pn-section').find(s => serializeText(s.children[0]).trim() === label || serializeText(s.children[0]).startsWith(label))!;
 

@@ -32,7 +32,7 @@ export interface ImportEdge {
   typeOnly: boolean;
 }
 
-export const SOURCE_DIRS = ['src', 'bin'];
+export const SOURCE_DIRS = ['src', 'bin', 'editors'];
 
 // ---------------------------------------------------------------- reading one file
 

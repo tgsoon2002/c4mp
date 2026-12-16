@@ -1,7 +1,7 @@
 import { ViewNode, ViewModel } from '../types';
 import { timed } from '../log';
 import { layoutTree } from './layoutTree';
-import { holderSystem } from './arrangeOutside';
+import { holderSystem, holderSystems } from './arrangeOutside';
 import { SLOT } from './arrange';
 import { forEachNode } from './tree';
 
@@ -35,6 +35,12 @@ export interface LocalLayout {
 // SR3 (b693): the boxes that get an auto rect (the viewer's exported kinds, without the subregion: an auto frame is
 // derived from its boxes by the viewer's placeFrames).
 const AUTO_KINDS = new Set(['system', 'container', 'component']);
+
+/** The frame a saved slot is relative to: the parent region's top-left and scale. */
+type Frame = Pick<ViewNode, 'x' | 'y' | 'scale'>;
+// p42 L5b (b1238): the holder frame of the other own systems of the C1 row (layoutTree.ts moveToSavedSlot): world units
+// from the C1 origin, scale 1 (viewer/edit.js ROW_FRAME is its twin).
+const ROW_FRAME: Frame = { x: 0, y: 0, scale: 1 };
 
 /**
  * Layout a ViewModel tree, assigning x/y/w/h, bubble, headerH and scale to all nodes, applying the
@@ -71,7 +77,7 @@ export function layoutView(
  * of the SLOT centred on the region, in the parent's local units; rw,rh = the region in its own local units. The TS twin
  * of viewer/edit.js localOf (the viewer test checks that fromLocal of it gives the layout's rect).
  */
-export function localLayoutOf(n: ViewNode, parent: ViewNode): LocalLayout {
+export function localLayoutOf(n: ViewNode, parent: Frame): LocalLayout {
   const Kp = parent.scale ?? 1;
   const s = n.scale ?? 1;
   return {
@@ -82,12 +88,17 @@ export function localLayoutOf(n: ViewNode, parent: ViewNode): LocalLayout {
   };
 }
 
-// Every system/container/component node that has a parent, with its parent (subregions are not children: not visited).
-function eachBox(root: ViewNode, fn: (n: ViewNode, parent: ViewNode) => void): void {
-  const walk = (p: ViewNode): void => p.children.forEach((c) => {
-    if (AUTO_KINDS.has(c.kind) && !holderSystem(p)) fn(c, p);   // C1 B1 (b831): a C1 holder's children are placed by rule, not boxes
-    walk(c);
-  });
+// Every system/container/component node that has a parent, with its parent (subregions are not children: not visited);
+// p42 L5b: another own system of a C1 holder with ROW_FRAME (ours and the outside items are not boxes).
+function eachBox(root: ViewNode, fn: (n: ViewNode, parent: Frame) => void): void {
+  const walk = (p: ViewNode): void => {
+    const others = holderSystems(p).slice(1);
+    p.children.forEach((c) => {
+      if (AUTO_KINDS.has(c.kind) && !holderSystem(p)) fn(c, p);   // C1 B1 (b831): a C1 holder's children are placed by rule, not boxes
+      else if (others.includes(c)) fn(c, ROW_FRAME);   // p42 L5b (b1238): another own system, movable in the holder frame
+      walk(c);
+    });
+  };
   walk(root);
 }
 

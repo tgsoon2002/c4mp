@@ -1,11 +1,11 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { runCli } from './helpers/runCli';
 import { parsePlan } from '../src/plan/parser';
 import { runPlanCli, makeRepo } from './helpers/planEditHarness';
 import { KIND_TABLE, ENTRY_KINDS, PART_KINDS, addRuleOf, addableKinds, parentKindsOf, owningEntry, isElementKind, isFrontendKind, isStorageKind, levelOf, needsCode, isArchBox, isMapActor, viewOfKind, kindsOfView } from '../src/plan/kinds';
 import { buildKindWords } from '../src/view/kindWords';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 // P20-T1: the one kind table; plan/element/tree/ids/remove find and treat screen, flow, journey, ..., person, external.
 const PLAN = [
@@ -29,18 +29,12 @@ const PLAN = [
   '',
 ].join('\n');
 
-let tmp: string;
 let repo: string;
 
 beforeEach(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-kinds-')));
-  repo = path.join(tmp, 'repo');
-  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
-  fs.mkdirSync(path.join(repo, 'c4'), { recursive: true });
-  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'kinds' }));
-  fs.writeFileSync(path.join(repo, 'c4', 'arch.c4'), PLAN);
+  repo = makeTree(path.join(tmpDir('c4pm-kinds-'), 'repo'), { 'package.json': JSON.stringify({ name: 'kinds' }), 'c4/arch.c4': PLAN });
+  fs.mkdirSync(path.join(repo, '.git'));
 });
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
 
 const cli = (...args: string[]) => runCli([...args, '--repo', repo]);
 
@@ -155,14 +149,10 @@ describe('b266 command, options, flag, arg, route, body, param, tool', () => {
 
   it('plan add rejects a parent outside the rule for each kind', async () => {
     const r = makeRepo('c4pm-kinds-add-', { 'a.c4': "model {\n  app = system 'App' {\n    cli = container 'Cli'\n  }\n}\n" });
-    try {
-      for (const [kind, parent] of [['flag', 'cli'], ['arg', 'cli'], ['options', 'cli'], ['body', 'cli'], ['param', 'cli'], ['command', 'app'], ['route', 'app'], ['tool', 'app']]) {
-        const res = await runPlanCli(['plan', 'add', kind, 'x', '--parent', parent, '--yes', '--repo', r.root]);
-        expect([kind, parent, res.code]).toEqual([kind, parent, 1]);
-        expect(res.stderr).toContain(`a ${kind} goes under`);
-      }
-    } finally {
-      fs.rmSync(r.root, { recursive: true, force: true });
+    for (const [kind, parent] of [['flag', 'cli'], ['arg', 'cli'], ['options', 'cli'], ['body', 'cli'], ['param', 'cli'], ['command', 'app'], ['route', 'app'], ['tool', 'app']]) {
+      const res = await runPlanCli(['plan', 'add', kind, 'x', '--parent', parent, '--yes', '--repo', r.root]);
+      expect([kind, parent, res.code]).toEqual([kind, parent, 1]);
+      expect(res.stderr).toContain(`a ${kind} goes under`);
     }
   });
 });

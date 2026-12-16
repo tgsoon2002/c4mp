@@ -1,5 +1,6 @@
 import { boardPage, sampleBoard, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
+import { all, byClass as classIn } from './helpers/viewer-harness';
 
 // P16-B32a: Kanban card drag and the pending-commands bar (fake DOM). Drag events are dispatched by hand.
 
@@ -7,13 +8,8 @@ let p: BoardPage;
 let B: any;
 
 const body = () => (p.sandbox.document as any).getElementById('board-drawer-body');
-const find = (root: any, pred: (n: any) => boolean): any[] => {
-  const out: any[] = [];
-  const walk = (n: any) => (n.children || []).forEach((c: any) => { if (c.tagName && pred(c)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
-const byClass = (root: any, cls: string) => find(root, n => n.classList.contains(cls));
+const find = (root: any, pred: (n: any) => boolean): any[] => all(root, pred);
+const byClass = (root: any, cls: string): any[] => classIn(root, cls);
 const col = (gid: string) => byClass(body(), 'kb-col').find((c: any) => c.dataset.gid === gid);
 const cardIds = (gid: string) => byClass(col(gid), 'kb-card').map((c: any) => c.dataset.id);
 const card = (id: string) => byClass(body(), 'kb-card').find((c: any) => c.dataset.id === id);

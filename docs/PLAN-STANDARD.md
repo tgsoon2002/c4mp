@@ -1,6 +1,6 @@
 # C4PM Plan Standard
 
-Version 1.12 (2026-11-23)
+Version 1.14 (2026-12-08)
 
 Copyright (c) 2026 Kien Nguyen
 
@@ -84,10 +84,32 @@ A conformance corpus (files and expected results) is in `Document/plan-standard-
       plan/                     the .c4 files (committed)
       board/board.json          the board file (committed)
       sim/s-<N>.json            one simulation file per s-item (committed, since 1.10)
+      acknowledged.json         acknowledged findings (committed; optional; since 1.14, PS-2.3a)
       data/                     rebuilt scan results (not committed, not part of this standard)
       history/                  rebuilt snapshots (not committed, not part of this standard)
   C4PM/                         generated map page, ignores itself (not part of this standard)
 ```
+
+**PS-2.3a** The ack file (since 1.14, optional). `projects/<id>/acknowledged.json` lists findings a team accepts on purpose. It is committed like the board file. It is UTF-8 JSON:
+
+```json
+{
+  "schemaVersion": 1,
+  "entries": [
+    { "rule": "shared-auto", "glob": "src/shared/**", "reason": "shared on purpose", "added": "2026-12-08" },
+    { "rule": "invalid-metadata", "id": "shop.api.billing", "reason": "set by the other team", "added": "2026-12-08" }
+  ]
+}
+```
+
+- The file has exactly the keys `schemaVersion` (MUST be `1`) and `entries` (an array). An entry has exactly the keys `rule` (a non-empty string), one of `id` or `glob` (a non-empty string; never both, never neither), `reason` (a non-empty string) and `added` (a date `YYYY-MM-DD`). Any other key, a missing key or a wrong type makes the whole file invalid. A writer writes the keys in this order (`rule`, `id` or `glob`, `reason`, `added`), two-space indent, one newline at the end.
+- An entry covers a finding (PS-6.1) of the same `rule` (an old rule name such as `layer-misplaced` matches its new name, PS-6.3) whose `id` equals the entry's `id`, or, for a `glob`, whose `id` or whose file matches the glob. The file of an id `<file>#<name>` is the part before the first `#`; other ids have no file. The glob syntax is the one of the `ignore` settings (PS-2.8): a folder prefix, a file path, or a pattern with `*`, `**` and `?`.
+- Acks are presentation only. A checker computes every rule of chapter 6 as if the file did not exist; the ack file only decides how a finding is shown. A writer's gate (chapter 7) MUST NOT read it: an acknowledged finding still refuses an edit that makes it new. The reference tool hides an acknowledged finding from its text output (one line counts them), from its CI output and from its exit code (`--fail-on`), and keeps it in its JSON output with the extra key `"acknowledged": true`; without an ack file its JSON output is unchanged.
+- Two findings are about the file itself (reference tool): `stale-ack` (info, `id` `acknowledged.json#<rule>:<id or glob>`) for an entry that covers no finding of the plan, board and simulation checks, computed on all findings of that run before any severity filter; and `ack-file-invalid` (warning, `id` `acknowledged.json`) for a file that is not valid JSON or breaks the rules above. An invalid file covers nothing. A missing file is no finding.
+- An entry for an opt-in rule (one a checker computes only when asked: `no-tests`, `layer-skip`, `link-drift`, PS-6.4) in a run that does not compute that rule is not checked in that run: it is neither stale nor covering anything, and gives no `stale-ack`. The reference tool says so on its ack line (`1 not checked in this run (link-drift: check --link-drift)`); in a run that computes the rule (for `link-drift` with a usable history, PS-6.4d) the entry is stale as usual when it covers nothing. The reference writer counts a `link-drift` entry with that rule computed (`c4mp ack add`, `c4mp ack list`).
+- A reader that does not know the file MUST ignore it. The reference writer (`c4mp ack add`) refuses an entry that covers a `critical` finding unless the person asks for it (`--force`), and writes the file with the checks of PS-7.7 and PS-7.8.
+
+**PS-2.3b** Caches stay outside the repository (since 1.14). A tool MAY keep the results of reading the code (a parse cache) to make the next run faster. It MUST NOT keep them in a committed folder, and a cache MUST NOT change any finding: a run with the cache gives the same output as a run without it. The reference tool keeps its parse cache in the per-user cache folder (macOS `~/Library/Caches/c4mp`, Linux `~/.cache/c4mp`, Windows `%LOCALAPPDATA%\c4mp\Cache`; the environment variable `C4MP_CACHE_DIR` moves it, the value `off` turns it off), never under `.c4pm/`, so it needs no `.gitignore` line. The format of a cache is not part of this standard.
 
 ### 2.3 Project id
 
@@ -136,12 +158,12 @@ A reader of a plan does not need the project id: it MAY be given the plan folder
 
 ### 3.1 Lexical rules
 
-**PS-3.1** Whitespace is space, tab, carriage return and line feed. A byte order mark is not whitespace: a file that starts with one gives a parse issue `unexpected word` on line 1.
+**PS-3.1** Whitespace is space, tab, carriage return and line feed. A reader MUST skip one byte order mark (U+FEFF) at the very start of a file (since 1.13): the file reads as if it had none, with the same lines. A byte order mark anywhere else, or a second one, is not whitespace: it starts a `word` (on line 1, the issue `unexpected word`). A writer SHOULD NOT add one; the reference implementation leaves one that is already there in place when it edits a file.
 
 **PS-3.2** Comments:
 
 - `//` starts a comment that ends at the end of the line.
-- `/*` starts a comment that ends at the next `*/`. If there is no `*/` the comment runs to the end of the file, without an issue.
+- `/*` starts a comment that ends at the next `*/`. If there is no `*/` the comment runs to the end of the file and the reader gives the issue `unterminated block comment (opened at line N)` at the line of the `/*` (since 1.13; before, there was no issue).
 - `#` does not start a comment.
 
 A comment is recognised only where a token could start. Inside a bare word (for example a link) `//` is part of the word.
@@ -176,7 +198,7 @@ A writer SHOULD quote with `'`. Inside a string a writer MUST escape the quote c
 |---|---|
 | `model` | `model { ... }` holds elements, relations and `extend` blocks. A file may have several. |
 | `extend` | `extend <fqn> { ... }` outside a `model` block. Same meaning as inside. PS-3.23. |
-| `specification` | `specification { ... }`. Skipped up to the matching `}`. Nothing inside is read. |
+| `specification` | `specification { ... }`. Skipped up to the matching `}`. Nothing inside is read. If the file ends before that `}`, the issue is `unclosed { (opened at line N)` (since 1.13). The same holds for every skipped block (a relation body, a `{` inside a `test` block). |
 | `views` | `views { ... }`. Skipped in the same way. |
 
 Any other `ident` gives the parse issue `unexpected keyword`. A token that is not an `ident` gives `unexpected <token type>`, for example `unexpected rbrace` or `unexpected word`. After either issue the reader skips the rest of the line (all tokens on the same line).
@@ -191,7 +213,7 @@ Any other `ident` gives the parse issue `unexpected keyword`. A token that is no
 
 `kind` is an `ident`. `title` is required. If there is no string after the kind the reader gives `expected title` and skips the line; no element is created. A second string is the description. A third string gives `unexpected string`.
 
-**PS-3.8** An element is created even if its body is wrong. If a `{` is opened and the matching `}` is missing, the issue is `expected }`.
+**PS-3.8** An element is created even if its body is wrong. If a `{` is opened and the matching `}` is missing, the issue is `expected } (opened at line N)`, N being the line of that `{` (the text in brackets since 1.13). The same holds for a `model` or `extend` block that the end of the file cuts off (since 1.13; before, there was no issue). Blocks (`model`, `extend`, element bodies) nest at most 500 deep (since 1.13): the block that would open level 501 gives the issue `nesting deeper than 500 levels (line N)` and is skipped up to its `}` (its element is kept, its children are not); the rest of the file is read.
 
 **PS-3.9** Position. Each element records the file, the line of its id (`line`) and the line of its closing brace (`endLine`). Without a body `endLine` is the line of the last token read for the element.
 
@@ -279,7 +301,7 @@ A keyword (`technology`, `description`, `title`, `link`) without a string value 
 
 ### 3.7 Relations
 
-**PS-3.20** A relation has a source, a target and an optional label. The parser stores `from` and `to` exactly as written. It does not add prefixes, not even inside `extend`, and it does not check that the target exists.
+**PS-3.20** A relation has a source, a target and an optional label. The parser stores `from` and `to` exactly as written. It does not add prefixes, not even inside `extend`, and it does not check that the target exists (the check `relation-target-missing` does, PS-6.3).
 
 **PS-3.21** A writer MUST write full fqns for both ends. The short form `-> target` inside a body takes the enclosing element's fqn as source.
 
@@ -287,7 +309,7 @@ A keyword (`technology`, `description`, `title`, `link`) without a string value 
 
 ### 3.8 `extend`
 
-**PS-3.23** `extend <fqn> { ... }` adds elements and relations as if they were written inside the element `<fqn>`. The `fqn` is used as written and does not have to exist. `extend` may appear at the top level of a file, inside `model`, inside another `extend`, and inside an element body. Inside an element body the target is not prefixed by the enclosing element; write the full fqn.
+**PS-3.23** `extend <fqn> { ... }` adds elements and relations as if they were written inside the element `<fqn>`. The `fqn` is used as written and does not have to exist for the file to parse; a check reports one that is no plan element (`extend-target-missing`, PS-6.3, since 1.13). `extend` may appear at the top level of a file, inside `model`, inside another `extend`, and inside an element body. Inside an element body the target is not prefixed by the enclosing element; write the full fqn.
 
 **PS-3.24** The parent of a child created by `extend X` is `X`. A missing fqn after `extend` gives `expected fqn`.
 
@@ -306,7 +328,10 @@ A keyword (`technology`, `description`, `title`, `link`) without a string value 
 | `expected fqn` | Nothing usable after `extend`. |
 | `stray word '<id>': expected = or -> after it` | An `ident` alone at the end of its line in a body or model block (PS-3.18). |
 | `expected value` | A body keyword without its string, or a `link` without a target. |
-| `expected }` | A block that is not closed. |
+| `expected } (opened at line N)` | A block that is not closed (PS-3.8, PS-4.1). |
+| `unclosed { (opened at line N)` | A skipped block that is not closed (PS-3.6). |
+| `unterminated block comment (opened at line N)` | A `/*` without `*/` (PS-3.2). |
+| `nesting deeper than 500 levels (line N)` | A block past the depth limit, skipped (PS-3.8). |
 | `metadata value must be quoted (key <key>)` | PS-4.1. |
 | `test block takes one case` | A second `case` in a `test` block (the first is kept). |
 | `unexpected <token> in test block` | Anything but `case '<id>'` inside a `test` block (skipped up to its `}`). |
@@ -320,7 +345,7 @@ An issue has `file` (repo-relative path), `line` (1-based) and `message`. A read
 
 ### 4.1 Syntax
 
-**PS-4.1** `metadata { key 'value' key2 'value2' }`. A key is an `ident` (a key with a dot is accepted). A value MUST be a quoted string. A key followed by anything else gives the issue `metadata value must be quoted (key <key>)` and the rest of that line is skipped. A line in the block that does not start with an `ident` is skipped without an issue. A key written twice keeps the last value. A missing `}` gives `expected }`.
+**PS-4.1** `metadata { key 'value' key2 'value2' }`. A key is an `ident` (a key with a dot is accepted). A value MUST be a quoted string. A key followed by anything else gives the issue `metadata value must be quoted (key <key>)` and the rest of that line is skipped. A line in the block that does not start with an `ident` is skipped without an issue. A key written twice keeps the last value. A missing `}` gives `expected } (opened at line N)`.
 
 **PS-4.2** All values are strings. A reader MUST NOT convert them.
 
@@ -424,7 +449,7 @@ Example: in `<anchor>/.c4pm/projects/shop/plan/a.c4`, `link ../../../../src/api/
 
 **PS-5.10** The mode belongs to the whole plan, not to a file or an element. The plan is in claim mode if at least one claim is a function claim. Otherwise it is in folder mode. A tool decides by this test only. Plain file and folder links never make a plan claim mode.
 
-**PS-5.11** In claim mode, ownership is decided per function. Every claim that matches a function competes. The claim with the higher rank wins (function 3, file 2, folder 1); one element with several matching claims counts with its best one. When elements tie on rank, the element that comes first in plan order wins; plan order is the elements sorted by fqn. A function that no claim matches is "shared" if some file owned by a component imports its file, otherwise "unassigned".
+**PS-5.11** In claim mode, ownership is decided per function. Every claim that matches a function competes. The claim with the higher rank wins (function 3, file 2, folder 1); one element with several matching claims counts with its best one. When elements tie on rank, the element that comes first in plan order wins; plan order is the elements sorted by fqn. A function that no claim matches is "shared" if its file is reached by imports from a file owned by a component, where the path of imports may pass through files that no claim matches (since 1.14: a claimed `a.ts` imports `b.ts`, `b.ts` imports `c.ts`, neither claimed: the functions of both are shared, used by the owner of `a.ts`). A test file (a file the tool's test patterns name, such as `**/*.test.*`) is never the start of such a path; a function reached only from test files is "test-only" (rule `test-only-code`), not unassigned. Otherwise the function is "unassigned". An unassigned function whose file is imported only by unclaimed files keeps that as a fact for its message; if one of those importers failed to parse (`code-parse-error`), its use cannot be confirmed, and the finding is a warning that says "unverified" instead of a critical one (PS-6.4).
 
 **PS-5.12** The mode decides which rules apply in section 6: `component-claim-conflict`, `split-file`, `shared-auto` and `unassigned-code` only in claim mode; `unplanned-code` and `plan-unmatched` only in folder mode.
 
@@ -453,6 +478,8 @@ Example: in `<anchor>/.c4pm/projects/shop/plan/a.c4`, `link ../../../../src/api/
 | `duplicate-uid` | warning | The same `uid` is on two or more elements. One finding per uid; `id` is the first fqn in sorted order. |
 | `duplicate-fqn` | warning | Two or more elements have the same fqn. One finding per fqn. |
 | `subregion-misplaced` | warning | A `subregion` whose parent is not a `container` (also a subregion at the top level or in a subregion), or a `subregion` with a link. One finding per problem; `id` is the subregion's fqn. Named `layer-misplaced` before 1.9: a checker MUST emit the new name; an acknowledgement written with the old name still matches. |
+| `relation-target-missing` | warning | A relation end (PS-3.20, as written) that is no element fqn of the plan. One finding per missing end: a missing target gives `id` = the source and the message `<from>: relation to '<to>' (<file>:<line>) matches no plan element`; a missing source gives `id` = the target and `<to>: relation from '<from>' (<file>:<line>) matches no plan element`. Before 1.13 only relations from a screen, command, route or tool (or one of their parts) were checked, and only their target. |
+| `extend-target-missing` | warning | An `extend <fqn>` (PS-3.23) whose fqn is no element of the plan. One finding per `extend` block; `id` is the fqn; the message is `<fqn>: extend (<file>:<line>) matches no plan element`, the line of the word `extend`. Since 1.13. |
 
 ### 6.3 Rules that also need the code
 
@@ -460,15 +487,17 @@ Example: in `<anchor>/.c4pm/projects/shop/plan/a.c4`, `link ../../../../src/api/
 
 | Rule | Severity | Condition |
 |---|---|---|
-| `missing-code` | critical | `status` is `done` or `in-progress`, and the element has links but none exists. Also: no links, the kind needs code (PS-3.10), and it is not planned code. |
+| `missing-code` | critical | `status` is `done` or `in-progress`, and the element has links but none exists. Also: no links, the kind needs code (PS-3.10), and it is not planned code. Never on an element under an external (PS-6.4c). |
 | `missing-code` | warning | Planned code, `done` or `in-progress`, no link, and no function with its name in the files claimed by its parent component. |
 | `broken-function` | warning | A function link (a name) whose file exists but has no such function. Skipped for planned code with status `planned`, and for a `type` linked to a file type that has no type index. |
 | `broken-claim-link` | warning | A folder link whose folder exists but contains no scanned source file. |
+| `dead-link` | warning | A file or folder link (with or without `#name` or a line range) whose path does not exist: moved or deleted since it was written. Skipped for `status` `planned` (a planned element may link the file it will become) and `abandoned`, when `missing-code` reports the element (`done` or `in-progress` and no link exists), and for a URL link. One finding per link; `id` is the element's fqn; the message names the link and its path. A file that exists without the named function is `broken-function`. Since 1.13. |
 | `folder-link-no-slash` | warning | A link to an existing folder written without the trailing `/`: it resolves but claims no files (PS-5.8). |
 | `stub-in-done` | warning | `status` is `done` and a claimed file has an unimplemented function (planned code: the named function). |
 | `abandoned-but-present` | warning | `status` is `abandoned` and a linked path still exists. |
 | `late` | warning | The caller gave a current sprint; `status` is `planned` or `in-progress`; `sprint` is below it. |
 | `code-parse-error` | warning | A scanned source file did not parse cleanly. `id` is the file. |
+| `code-too-deep` | warning | A scanned source file whose syntax tree is too deep to read fully; the code below the depth limit is skipped. `id` is the file. |
 | `planned-but-built` | info | `status` is `planned`, a link exists, not planned code. Also a `record` with `status` `planned` that a record in the code matches; the message gives its file and line. |
 | `planned-not-built` | info | Planned code, `status` `planned` or `in-progress`, and no link resolves to code. Also a test block without `case` (PS-3.11d) that no detected test case matches: the case name equals the block name (trimmed, case-sensitive), or the last part of the case name (after the last ` › `) equals it and no other test case of the repository has that last part. `id` is the parent's fqn; one finding per block. |
 | `test-link-dead` | warning | A test block with `case` (PS-3.11d) whose value is neither a detected test case id nor a test file of the repository (renamed or deleted since, or no test code at all): the hand link attaches nothing. `id` is the parent's fqn; one finding per block. |
@@ -477,11 +506,18 @@ Example: in `<anchor>/.c4pm/projects/shop/plan/a.c4`, `link ../../../../src/api/
 | `line-link` | info | A link uses a line range. One finding per such link. |
 | `component-claim-conflict` | warning | Claim mode. Two elements claim the same function or file; names the winner and the loser. Reason is `specificity` or `plan-order`. |
 | `split-file` | info | Claim mode. The functions of one file are owned by two or more elements. |
-| `shared-auto` | info | Claim mode. An unclaimed function whose file is imported by a claimed file. |
-| `unassigned-code` | critical | Claim mode. No claim matches a function and nothing imports its file. |
+| `shared-auto` | info | Claim mode. An unclaimed function whose file is reached by imports from a claimed file, directly or through unclaimed files (PS-5.11; through unclaimed files since 1.14). `id` is `<file>#<name>`; the message names the users. |
+| `unassigned-code` | critical | Claim mode. No claim matches a function, it is not shared and not test-only (PS-5.11). The message says "nothing calls it" only when nothing imports its file, and names the unclaimed importers otherwise. `id` is `<file>#<name>`. |
+| `unassigned-code` | warning | Claim mode, since 1.14. The same, but an importer of its file failed to parse: the message says "unverified" and names that file. |
+| `test-only-code` | info | Claim mode. An unclaimed function reached by imports only from test files (PS-5.11). `id` is `<file>#<name>`. |
+| `test-only-component` | info | A `component` or `container` whose claimed files (by its own links and those of the elements below it) are at least one and all test files, and that claims no other file: tests attach to the code they test, so the element may go. Reported on the outermost such element only (a test container, not also each component in it). `id` is the element's fqn. |
+| `layer-upward` | warning | Claim mode. A code arrow (imports, test files left out) from a component to a component of another subregion of the same `container` that is above the source's subregion in declaration order (PS-3.11c, first = top). A shared subregion (`shared 'true'`) is never the target of a finding; as the source it is checked by its declared place. Components not in a subregion, arrows between containers and arrows inside one subregion give no finding. `id` is `<from fqn> -> <to fqn>`, one finding per arrow; the message names both subregions and the import count. |
+| `layer-skip` | warning | Only when the caller asks for it (reference tool: config `layers.skip`). A code arrow from a component of the top non-shared subregion of its container to a component in a lower subregion, with at least one non-shared subregion between them (the entry layer skips the next layer). An arrow from a lower subregion, an arrow to a shared subregion and shared subregions in between never count. `id` is `<from fqn> -> <to fqn>`; the message names the skipped subregion and, when there is one, a component in a subregion between that already calls the target. |
+| `foundation-candidate` | info | Claim mode. A plan `component` used by more than half of the other plan components of the scan (distinct components with a code arrow to it, imports, test files left out) and without `role 'foundation'` (PS-4.3, since 1.12). `id` is the component fqn; the message gives the count and the `role` to set. A suggestion only: nothing writes the key. |
 | `plan-unmatched` | info | Folder mode, and the plan has at least one component. Plan components (with a link, or `done` or `in-progress`) that match no scanned node. One finding for all. |
 | `unplanned-code` | critical | Folder mode, and the plan has at least one component. A source file that no link claims. |
 | `no-tests` | info | Only when the caller asks for it (reference tool: config `tests.noTests`). A component on the map with no test case attached to it or below it and no test block on it or below it. |
+| `link-drift` | info | Only when the caller asks for it (reference tool: `check --link-drift`), since 1.14. A file or `path#name` link whose code changed by at least a threshold of lines since the link was set (PS-6.4d). `id` is the element's fqn; one finding per link. |
 | `wireframe-missing` | info | The plan folder has an `io/` folder and a `screen` has no file `io/<screen fqn>.html` ("no wireframe"). Also a file that exists but cannot be used (a symbolic link, larger than 512 KB, unreadable), and every screen when `io/` is not a plain folder; the message gives the reason. `id` is the screen fqn. |
 | `wireframe-out-of-date` | warning | A region or control of the screen has no `data-c4` in its wireframe, or a `data-c4` names nothing under the screen, or names two or more parts ("wireframe out of date"). One finding per problem; `id` is the screen fqn. |
 | `wireframe-orphan` | warning | A file `io/<name>.html` where `<name>` is the fqn of no screen. `id` is the file. |
@@ -497,6 +533,18 @@ Example: in `<anchor>/.c4pm/projects/shop/plan/a.c4`, `link ../../../../src/api/
 **PS-6.4a** The wireframe rules (since 1.7) need the plan and the wireframe files of PS-2.11, not a scan of the code. They give no finding for a plan without a plan folder (PS-2.7). `wireframe-missing` fires only when the plan folder has an `io/` folder, so a plan that uses no wireframes gets none. Each rule gives one finding per problem: a screen with two missing parts gives two `wireframe-out-of-date` findings. The rules on a screen (`wireframe-missing`, `wireframe-out-of-date`) have the screen's fqn as `id`; the rules on a file (`wireframe-orphan`, `wireframe-bad-stylesheet`, `wireframe-inline-style`) have the file's repository path. The severities mean: a missing or unusable wireframe is not built yet (info); a wireframe that no longer matches the plan, a file that names no screen, and a dropped stylesheet link are warnings; inline style is info. The safe-edit gate (PS-7.3) does not compute these rules, so a plan edit is never refused because of a wireframe.
 
 **PS-6.4b** The storage rules (since 1.7: `missing-store`, `store-unreadable`, `missing-record`, `field-drift`, `unplanned-record`, `unplanned-store`, and `planned-but-built` for a record) need the plan and the store code: the schema files that a reader turns into records and fields, never a live database. They give no finding for a plan without a `store`, not even `unplanned-store`. A store's reader is the one its `reader` key names; else the reader that serves its `technology`. When several readers serve it, it is the one that finds files; when more than one finds files, the store is ambiguous (`store-unreadable`). The store's `source`, when present, limits the reader to that file or folder. A plan record matches a code record by a link to `<file>#<name>` first, else by its title or local id; a plan field matches a code field by its title or local id. Each rule gives one finding per problem: a record with three differing fields gives three `field-drift` findings. A record that lists no field is checked by name only (no "missing" field). The ids are the fqn of the plan element; a record only the code has is `<file>#<name>`. "By status" is the status of the element the finding is about: `planned` info, `in-progress` or no `status` warning, `done` critical; a field with no `status` takes its record's. `unplanned-record` and `unplanned-store` are info whatever the status. An `abandoned` store, record or field gets no finding, and neither does what is under it. The safe-edit gate (PS-7.3) does not compute these rules.
+
+**PS-6.4c** Elements under an external (since 1.14). An element is under an external when one of its ancestors (PS-3.13 parents, walked up) is an `external` or a `person`; the actor itself is not under. Such an element stands for a service of an outside system (`cloud = external 'Cloud provider' { db = container 'Managed database' }`): no code of ours backs it. A checker MUST treat its `status` as absent for the rules of PS-6.4, so it gets no `missing-code`, `stub-in-done`, `abandoned-but-present`, `late`, `planned-but-built`, `planned-not-built`, `planned-built-update-status` or `missing-signature`; a test block on it or on the external gives no `planned-not-built` and the external subtree no `no-tests`; it is never counted by `plan-unmatched`. Its links are still checked: `dead-link` (with the status treated as absent, a missing path is always a `dead-link`), `broken-function`, `broken-claim-link`, `folder-link-no-slash`, `line-link`, and a `component` link still claims code (PS-5.7). The rules of PS-6.3 (`invalid-metadata` included) apply as to any element. A map MAY draw an external that holds elements as its own box beside the system, with its services inside it and no status on them.
+
+**PS-6.4d** Link drift (since 1.14, opt-in, the reference tool's `check --link-drift`). It needs the version history of the repository (git) and never changes the plan format. For each element whose own `status` is not `planned` or `abandoned`, and each of its links that is a file link, a `path#name` link or a line-range link to an existing regular file (folder links and URL links are not measured):
+
+1. The link was set at the newer of two commits: the commit that last changed the element's `link <raw>` line, and the one that last changed the element's own `description` line (not a child's), by line blame of the `.c4` file. So re-wording the description after a review starts the count again. When either line is not committed yet, the link counts as just set and is skipped; so is a `.c4` file the history cannot blame.
+2. The change is counted over the commits reachable from HEAD and not from that commit, merges left out: for a file link the lines added plus deleted in that file; for a `path#name` link the lines of that function as the scan finds it now, and for a line range those lines, followed back through the history (`git log -L`). A name the scan does not find is skipped (`broken-function` covers it).
+3. When the count reaches the threshold (default 100 lines; reference tool: config `linkDrift.lines`, a whole number of at least 1) the checker reports `link-drift` (info, `id` the element fqn); the message names the target, the lines added and deleted, the number of commits, and the commit the link was set at.
+
+Without a usable history (no git, not a work tree, a shallow clone) the rule gives no finding, and the reference tool prints one note (`link drift not checked: <reason>`); the other rules run as usual. The gate of chapter 7 does not compute it (PS-7.5).
+
+After a review there are two ways to mark a link as still right. Re-word the element's `description` (or re-write the link) and commit: the count starts again from that commit (step 1), so later drift is reported again. Or acknowledge the finding in the ack file (PS-2.3a, `rule` `link-drift`, `id` the element fqn): it hides that element's drift until the entry is removed. Such an entry is not checked in a run that does not compute `link-drift`, and is stale in one that does when it covers nothing (PS-2.3a).
 
 **PS-6.5** Findings are not errors of the file. A plan with findings is still a valid plan. Only parse issues say the text is wrong.
 
@@ -517,9 +565,9 @@ Example: in `<anchor>/.c4pm/projects/shop/plan/a.c4`, `link ../../../../src/api/
 5. a file is removed from the edit, or the edit adds a file;
 6. a test block (PS-3.11d) of the old plan has no block of the same name under the same parent in the new plan (since 1.5). Exceptions: the edit removes that block on purpose (the reference tool: `plan remove <element> --test <name>`), the parent element is itself removed or moved (a moved parent is followed to its new fqn).
 
-**PS-7.4** To decide "new" in PS-7.3, findings are compared by `rule`, `id` and `message`. For `parse-error` the `<file>:<line> ` prefix is removed first. For `invalid-metadata` the leading `<title>: ` is removed first. This way an edit that only shifts lines or renames a title does not make old problems look new. When the writer moves or renames elements (PS-7.13), the `id` and every fqn-shaped word of the `message` of each OLD finding are first mapped through the old -> new map (the longest dotted head of the word that the map holds is replaced, the rest kept), so an old finding that only moved with its element is not new.
+**PS-7.4** To decide "new" in PS-7.3, findings are compared by `rule`, `id` and `message`. For `parse-error` the `<file>:<line> ` prefix is removed first. For `invalid-metadata` the leading `<title>: ` is removed first. In every message, the `:<line>` after a `.c4` file name is removed (since 1.13; `relation-target-missing`, `extend-target-missing`, `duplicate-fqn` name `<file>:<line>`). This way an edit that only shifts lines or renames a title does not make old problems look new. When the writer moves or renames elements (PS-7.13), the `id` and every fqn-shaped word of the `message` of each OLD finding are first mapped through the old -> new map (the longest dotted head of the word that the map holds is replaced, the rest kept), so an old finding that only moved with its element is not new.
 
-**PS-7.5** Fast mode and full mode. In fast mode the gate compares parse issues and the findings `parse-error`, `invalid-metadata` and `duplicate-uid`. In full mode it compares all findings of chapter 6 computed against a scan of the code, except the wireframe rules (PS-6.4a) and the storage rules (PS-6.4b), both since 1.7.
+**PS-7.5** Fast mode and full mode. In fast mode the gate compares parse issues and the findings `parse-error`, `invalid-metadata` and `duplicate-uid`. In full mode it compares all findings of chapter 6 computed against a scan of the code, except the wireframe rules (PS-6.4a) and the storage rules (PS-6.4b), both since 1.7, `link-drift` (PS-6.4d, since 1.14), and `layer-upward`, `layer-skip` and `foundation-candidate` (PS-6.4; written down in 1.14). The gate never reads the ack file (PS-2.3a): an acknowledged finding counts like any other.
 
 **PS-7.6** Where to write. A writer MUST write only files with the extension `.c4`. By default it MUST write only inside `<anchor>/.c4pm/` or `<anchor>/C4PM/`. It MAY write elsewhere only when the person asks for it explicitly (the reference tool has `--force`). The explicit choice never allows a file that is not `.c4`. The one exception: a writer that moves or renames a screen (PS-7.13) MAY rename and edit its wireframe `<plan folder>/io/<fqn>.html` (the screen's HTML wireframe: a regular file named by the screen's fqn, directly in that folder); PS-7.7 and PS-7.8 cover these files too. A writer that starts a wireframe (since 1.7, optional; the reference tool's `plan wireframe`) MAY create one new wireframe file `<plan folder>/io/<fqn>.html` of a screen that has none, and the `io/` folder when it is missing. It MUST NOT overwrite an existing file and writes no `.c4` file; PS-7.8 covers it too: when the check after the write fails, it removes the new file and the `io/` folder it made.
 
@@ -649,7 +697,7 @@ The kinds of an item are only the six listed. There are no other kinds in versio
 
 ### 9.1 Versions
 
-**PS-9.1** This standard has a version `major.minor`. This is 1.10. A change that makes a valid file invalid, or changes the meaning of a rule, raises the major number. A new optional feature raises the minor number. Appendix C lists changes.
+**PS-9.1** This standard has a version `major.minor`. This is 1.14. A change that makes a valid file invalid, or changes the meaning of a rule, raises the major number. A new optional feature raises the minor number. Appendix C lists changes.
 
 **PS-9.2** `.c4` files carry no version marker. A writer MUST NOT add a new top-level keyword (such as `version`): a reader of this version reports it as `unexpected keyword`. A comment such as `// plan-standard: 1.1` is safe.
 
@@ -705,7 +753,7 @@ A writer SHOULD change only what it means to change (PS-7.9). A writer MAY mint 
 
 ### 9.5 Conformance corpus
 
-**PS-9.9** `Document/plan-standard-corpus/` has three folders:
+**PS-9.9** `Document/plan-standard-corpus/` has these folders (`sim/` since 1.10, `ack/` since 1.14):
 
 - `valid/`: files that MUST parse with no parse issue.
 - `invalid/`: files whose first line is `// expect: <rule> | <text>`. A conforming checker MUST report a finding with that rule whose message contains the text.
@@ -715,7 +763,13 @@ The element fields in `expected/` are `id`, `kind`, `title`, `description`, `tec
 
 Since 1.7 the store of `valid/14-storage-kinds.c4` gives a finding: with no source code in the repository no reader finds files for `postgres`, and the store has no `status`, so `expected/14-storage-kinds.json` has one `missing-store` warning on `app.api.db` (PS-6.4b). The file itself is still valid: it parses with no issue.
 
+Since 1.13 the links of `valid/05`, `06`, `07`, `12` and `16` point at code the repository does not hold, on elements with no `status`, so their `expected/` files have one `dead-link` warning per link (PS-6.4). The files are still valid.
+
 Since 1.9 `valid/15-layers.c4`, `valid/17-shared-layer.c4` and `invalid/17-layer-misplaced.c4` keep the old kind word `layer` on purpose (PS-3.11e): their `expected/` files give the kind `subregion`. `valid/18-subregions.c4`, `valid/19-shared-subregion.c4` and `invalid/21-subregion-misplaced.c4` are the same plans written with `subregion`; a reader MUST give the same elements for each pair.
+
+Since 1.14 `valid/20-external-services.c4` is an external that holds done, in-progress and planned services, a planned function and a test to write: `expected/20-external-services.json` has no finding (PS-6.4c). `invalid/25-external-dead-link.c4` shows that a link under an external is still checked (`dead-link`).
+
+Since 1.14 the corpus also has `ack/` for the ack file (PS-2.3a): each `ack/<name>.c4` is read with `ack/<name>.acknowledged.json` as the project's `acknowledged.json`, and `ack/expected/<name>.json` holds the findings a checker gives, with `"acknowledged": true` on the covered ones as the reference tool writes them. `01-acks` covers a warning by `id` and two infos by `glob` and has one stale entry (`stale-ack`); `02-ack-file-invalid` has a bad `schemaVersion` and an entry with both `id` and `glob`, so it covers nothing and gives `ack-file-invalid`.
 
 Since 1.10 the corpus also has `sim/` for simulation files (chapter 10):
 
@@ -943,6 +997,8 @@ Paths are relative to `Project/` in the repository. Line numbers are for the com
 | Rules | File:line |
 |---|---|
 | PS-2.1 anchor search | `src/paths.ts:37-56` |
+| PS-2.3a ack file (since 1.14) | `src/findings/ackFile.ts` (`parseAckFile`, `serializeAckFile`, `loadAcks`, `writeAckFileGuarded`); matching `src/findings/ack.ts` (`applyAcks`); `stale-ack`, `ack-file-invalid` and the split of all findings `src/check/collect.ts` (`ackFileFindings`, `collectFindings`); writer `src/services/ackEdit.ts`, `src/cli/ackCmd.ts` |
+| PS-2.3b cache outside the repo (since 1.14) | `src/util/userCache.ts` (per-user cache folder, `C4MP_CACHE_DIR`); `src/parseCache.ts` |
 | PS-2.2, PS-2.3 folders | `src/paths.ts:59-82` (`internalDir`, `projectDir`, `dataDir`, `historyDir`, `planDir`); `src/outputs.ts:108-120` |
 | PS-2.4 project id | `src/names.ts:3-26` (`toId`); `src/outputs.ts:19-23` (`projectIdFor`); `src/history/meta.ts:8-27` (name source) |
 | PS-2.5 `.gitignore` text | `src/init.ts:12-30` |
@@ -976,20 +1032,23 @@ Paths are relative to `Project/` in the repository. Line numbers are for the com
 | PS-5.7, PS-5.8 claim kinds | `src/c4/ownership.ts:22-52` |
 | PS-5.9 claim match | `src/c4/ownership.ts:9-13` |
 | PS-5.10 claim mode test | `src/c4/ownership.ts:64-66`; `src/c4/check.ts:341-342` |
-| PS-5.11 ownership | `src/c4/ownership.ts:6`, `83-241` |
+| PS-5.11 ownership | `src/c4/ownership.ts:6`, `83-241`; since 1.14 the import closure through unclaimed files, test-only and unverified importers in `resolveOwnership` (second pass, `transitiveUsers`); messages in `checkPlan` (`src/c4/check.ts`); fixture `test/fixtures/transitive-shared`, test `test/transitive-shared.test.ts` |
 | PS-5.12 mode and rules | `src/c4/check.ts:347-461` |
 | PS-5.13 planned code | `src/plan/plannedElements.ts:19-38`, `98-107` |
 | PS-3.11d test blocks | `src/plan/parser.ts` (`parseTest`); `src/c4/editMeta.ts` (walker `testLines`, `testBlockText`, `addTestText`, `removeTestText`); `src/plan/kinds.ts` (`ACCESSORY_ADD_KINDS`); `src/c4/planTests.ts` (`matchPlannedTest`, `lostTestBlocks`); `src/util/testIds.ts` (test case ids); `src/c4/generate.ts` (`testsWriter`) |
 | PS-6.1 sort | `src/c4/check.ts:463-477`; `src/constants.ts:62` |
 | `parse-error` | `src/c4/check.ts:57-66` |
 | `code-parse-error` | `src/c4/check.ts:68-76` |
+| `code-too-deep` | `src/c4/check.ts` (`checkPlan`); the shallow re-read in `src/parseCache.ts` (`extractParsed`), `src/languages/deepTree.ts` |
 | `invalid-metadata` | `src/c4/validate.ts:35-135` |
 | `duplicate-uid` | `src/c4/validate.ts:138-159` |
 | `duplicate-fqn` | `src/c4/check.ts:87-99` |
 | `subregion-misplaced` | `src/c4/validate.ts` (`validateMetadata`); old ids in acks: `src/findings/ack.ts` (`canonicalRule`) |
+| `relation-target-missing`, `extend-target-missing` | `src/c4/check.ts` (`checkPlan`); extend blocks kept by `src/plan/parser.ts` (`addExtend`, `Plan.extends`) |
 | `missing-code` | `src/c4/check.ts:118-156` |
 | `broken-function` | `src/c4/check.ts:158-173` |
 | `broken-claim-link` | `src/c4/check.ts:175-190` |
+| `dead-link` | `src/c4/check.ts` (`checkPlan`); URL links skipped by `src/plan/resolve.ts` (`URL_LINK`) |
 | `folder-link-no-slash` | `src/c4/check.ts` (checkPlan) |
 | `stub-in-done` | `src/c4/check.ts:192-230` |
 | `abandoned-but-present` | `src/c4/check.ts:232-244` |
@@ -1006,6 +1065,8 @@ Paths are relative to `Project/` in the repository. Line numbers are for the com
 | `planned-not-built` (test blocks), `test-link-dead`, `no-tests` | `src/c4/check.ts` (`checkTestBlocks`); `src/util/testIds.ts` (`isTestRef`) |
 | `wireframe-out-of-date`, `wireframe-inline-style`, `wireframe-bad-stylesheet` | `src/c4/wireframeCheck.ts:33-63` (`fileFindings`) |
 | `wireframe-missing`, `wireframe-orphan` | `src/c4/wireframeCheck.ts:70-102` (`checkWireframes`); fixes for unusable files `17-30` (`unusableFix`) |
+| PS-6.4c under an external (since 1.14) | `src/plan/kinds.ts` (`isUnderExternal`, `isMapActor`); `src/c4/check.ts` (`checkPlan`: status treated as absent, `plan-unmatched` filter; `checkTestBlocks`); fixture `test/fixtures/external-cloud`, test `test/check-external.test.ts` |
+| PS-6.4d link drift (since 1.14) | `src/c4/linkDrift.ts` (`checkLinkDrift`, `LINK_DRIFT_LINES`); `src/history/git.ts` (`gitHistoryState`, `blameFile`, `fileChanges`, `lineChangesSince`); config `linkDrift` `src/config.ts`; called from `src/check/collect.ts` only with the option |
 | PS-6.4a wireframe rules outside the gate | `src/check/collect.ts:44-49` (`collectFindings` calls `loadWireframes` and `checkWireframes`); the gate uses `checkPlan` only `src/c4/planTx.ts:90-91` (`findingsOf`) |
 | `missing-store`, `store-unreadable`, `missing-record`, `planned-but-built` (records), `field-drift`, `unplanned-record` | `src/storage/checkStorage.ts:49-93` (`storeFindings`); severity by status `14-17` (`SEVERITY_BY_STATUS`, `severityOf`); `src/storage/storageState.ts:43` (`storeHasNoCode`) |
 | `unplanned-store`, `store-unreadable` with `id` `store-scan` | `src/storage/checkStorage.ts:100-108` (`checkStorage`); `src/schema/storeScan.ts:84-90` (`storeCovers`) |
@@ -1056,3 +1117,5 @@ Paths are relative to `Project/` in the repository. Line numbers are for the com
 | 1.10 | 2026-11-15 | New optional simulation files (chapter 10): one JSON file per s-item in `.c4pm/projects/<id>/sim/`, `schemaVersion` 1 (PS-9.3); kinds `flow` (steps) and `journey` (stages: a flow, something outside, or an inline step); step `target`, `view` (`arch`, `io`, `storage`; old words read), `call`, `state`, `rows` by record uid, `caption`, `durationSec`; `person` on both kinds. Unknown keys are kept with a `sim-parse` warning (PS-9.4, PS-9.8). New rules `sim-parse`, `sim-target-missing`, `sim-step-unconnected`, `sim-step-unverified`, `sim-stage-missing` (PS-10.11), outside the plan gate; the reference checker adds them later. Writing: one file each, changed-since-read, exclusive create, ids max+1 over the file names (PS-10.15, PS-10.16). Corpus: new `sim/valid/`, `sim/invalid/`, `sim/expected-issues.json` (PS-9.9). No change to the `.c4` format, the plan checks or the board file. |
 | 1.11 | 2026-11-16 | New optional metadata key `shape` on a `person` (PS-4.3): `person` (default, a round head) or `robot` (a square head, for an AI agent). `invalid-metadata` also covers `shape` on another kind or with another value (PS-6.3); a writer refuses another value (PS-7.10). No change to the `.c4` format or the board file. |
 | 1.12 | 2026-11-23 | New optional metadata key `role` on a `component` (PS-4.3): `foundation`. `invalid-metadata` also covers `role` on another kind or with another value (PS-6.3); a writer refuses another value and may remove a named key (PS-7.10). No change to the `.c4` format or the board file. |
+| 1.14 | 2026-12-08 | Ack file `projects/<id>/acknowledged.json` (PS-2.3, PS-2.3a): schema, matching by `id` or `glob`, presentation only (never read by the gate, PS-7.5), findings `stale-ack` and `ack-file-invalid`. Caches stay outside the repository and change no finding (PS-2.3b). Ownership (PS-5.11): a function reached from claimed code through unclaimed files is `shared-auto`; a function only tests reach is `test-only-code`; an `unassigned-code` whose importer failed to parse is a warning that says "unverified" (PS-6.4). Elements under an external get no status finding, their links are still checked (PS-6.4c). Opt-in rule `link-drift` (info) from the version history (PS-6.4d), outside the gate. An ack entry for an opt-in rule that a run does not compute is not checked in that run, never stale (PS-2.3a). The rules `test-only-component`, `layer-upward`, `layer-skip` and `foundation-candidate` are written down in PS-6.4 (no checker change). Corpus: `valid/20-external-services.c4`, `invalid/25-external-dead-link.c4`, new folder `ack/` (PS-9.9). No change to the `.c4` format or the board file. |
+| 1.13 | 2026-11-27 | A reader no longer drops the rest of a file without a word (stress run 2, b716-b720): new parse issues `unterminated block comment (opened at line N)` (PS-3.2), `unclosed { (opened at line N)` for a skipped block (PS-3.6), `expected } (opened at line N)` also for a `model` or `extend` block cut off by the end of the file, and the text `(opened at line N)` after every `expected }` (PS-3.8, PS-4.1); blocks nest at most 500 deep, a deeper block gives `nesting deeper than 500 levels (line N)` and is skipped (PS-3.8); PS-3.25 lists the new messages. One leading byte order mark is skipped (PS-3.1; before, `unexpected word` on line 1); a writer leaves it in place. No change for a complete file without a BOM. Checks (b727): `relation-target-missing` now covers both ends of every relation (before: only the target of a relation from a screen, command, route or tool); new rule `extend-target-missing` (warning) for an `extend` of an fqn that is no plan element (PS-6.3, PS-3.20, PS-3.23); corpus `invalid/22-relation-target-missing.c4`, `invalid/23-extend-target-missing.c4`; the safe-write gate drops the `:<line>` after a `.c4` name from every message before it compares findings (PS-7.4). New rule `dead-link` (warning, b481): a file or folder link whose path does not exist, on any element but a `planned` or `abandoned` one or one that `missing-code` reports (before, a moved file was a finding only when every link of a `done` or `in-progress` element was gone) (PS-6.4); corpus `invalid/24-dead-link.c4`, and `expected/05`, `06`, `07`, `12` and `16` now expect a `dead-link` per link (PS-9.9). No change to the board file. |

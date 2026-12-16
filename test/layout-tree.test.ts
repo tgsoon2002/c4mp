@@ -2,14 +2,11 @@ import { layoutTree } from '../src/view/layoutTree';
 import { ViewEdge, ViewNode } from '../src/types';
 import { arrangeLayered } from '../src/view/arrangeLayered';
 import { BEAN, FRAME_HEAD, GAP, HEAD, MAX_LAYER_ASPECT, MIN_LAYER_ASPECT, PAD, regionFromSlots, SLOT } from '../src/view/arrange';
+import { viewNode as mk, allNodes as all } from './helpers/viewModelBuild';
 
 // P14-I3: pure tree pass. Helpers copied from layout-fit.test.ts (not imported).
 
-const mk = (id: string, kind: ViewNode['kind'], children: ViewNode[] = []): ViewNode => ({
-  id, kind, name: id, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false,
-});
 const files = (p: string, n: number) => Array.from({ length: n }, (_, i) => mk(`${p}/f${i}`, 'file'));
-const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
 const EPS = 1e-6;
 
 /** system > 3 containers > components > files (1 / 4 / 75 files per component). */

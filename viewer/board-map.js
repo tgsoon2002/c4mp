@@ -36,15 +36,12 @@
   if (!wrap || typeof wrap.appendChild !== 'function') return;
   const note = document.createElement('div');
   note.id = 'bd-note';
-  note.hidden = true;
-  note.style.cssText = 'position:absolute;left:12px;bottom:32px;max-width:calc(100% - 24px);padding:5px 10px;border-radius:8px;' +
-    'background:var(--panel);border:1px solid #FFB020;color:var(--ink);font-size:12px;pointer-events:none';   // no display rule here: it would beat the hidden attribute
+  note.hidden = true;   // styled by #bd-note and #bd-note .bd-zoom in board-drawer.css (b355)
   const text = document.createElement('span');
   const zoom = document.createElement('button');
   zoom.type = 'button';
   zoom.className = 'bd-zoom';
   zoom.textContent = 'Zoom to these c-items';
-  zoom.style.cssText = 'pointer-events:auto;margin-left:10px;background:var(--accent);color:#fff;border:0;border-radius:6px;padding:3px 9px;font:inherit;font-size:12px;cursor:pointer';
   zoom.addEventListener('click', () => B.zoomToLinked());
   note.appendChild(text);
   note.appendChild(zoom);

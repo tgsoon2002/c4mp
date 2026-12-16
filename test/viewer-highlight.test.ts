@@ -1,7 +1,6 @@
 import path from 'path';
 import { buildView } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { type HarnessResult, runViewerScripts, settle } from './helpers/viewer-harness';
 
 // P16-B30b: map highlight for a selected board item. C4PM_MAP.setHighlight(nodeIds) lights c-items
 // (amber ring), fades the others and paints amber the edges whose two ends are both lit.
@@ -23,11 +22,6 @@ interface Api {
 let h: HarnessResult;
 let api: Api;
 let edges: Array<{ from: string; to: string }>;
-
-function settle(r: HarnessResult) {
-  r.frames.runToCompletion();
-  for (let i = 0; i < 60; i++) r.frames.flush();
-}
 
 function draw() {
   h.opLog.length = 0;

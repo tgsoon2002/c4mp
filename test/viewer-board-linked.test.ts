@@ -1,7 +1,6 @@
 import { boardPage, sampleBoard } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
-import { serializeText } from './helpers/viewer-harness';
-import type { FakeEl } from './helpers/viewer-harness';
+import { byClass as all, type FakeEl, serializeText } from './helpers/viewer-harness';
 
 // P16-B31: a c-item's panel lists the b-items that touch it (fake DOM).
 
@@ -9,12 +8,6 @@ let p: BoardPage;
 let B: any;
 let M: any;
 
-const all = (root: FakeEl, cls: string): FakeEl[] => {
-  const out: FakeEl[] = [];
-  const walk = (n: FakeEl) => (n.children || []).forEach(c => { if (c.classList && c.classList.contains(cls)) out.push(c); walk(c); });   // text nodes have no children
-  walk(root);
-  return out;
-};
 const section = () => all(p.h.panel, 'pn-section').find(s => serializeText(s.children[0]).startsWith('Board items'));
 const rows = () => all(section()!, 'bd-row');
 

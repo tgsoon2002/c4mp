@@ -1,7 +1,5 @@
-import { renderViewHtml } from '../src/page/html';
 import { buildNavView } from '../src/view/navLayout';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { type HarnessResult, loadViewer, SEARCH_IDS, serializeText, SETTINGS_IDS, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { NavEntry, NavModel, NavPart } from '../src/types';
 
@@ -29,9 +27,8 @@ function load(): HarnessResult {
   const m = loadSample();
   m.nav = NAV;
   m.navView = buildNavView(NAV);
-  return runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'], globals: { location: { href: 'file:///x.html#io', hash: '#io' } } });
+  return loadViewer(m, { extraIds: [...SETTINGS_IDS, ...SEARCH_IDS], hash: '#io' });
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const sectionText = (h: HarnessResult, title: string) => {
   const s = h.panel.querySelectorAll('.pn-section').find(x => serializeText(x).startsWith(title));
   return s ? serializeText(s) : null;

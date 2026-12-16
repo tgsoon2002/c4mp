@@ -1,4 +1,7 @@
-/* board-drawer.css: the bar of the board drawer under the map (P16-B28b). The shell (#board-drawer, edge, body) is in style.css. */
+/* board-drawer.css: the bar of the board drawer under the map (P16-B28b). The shell (#board-drawer, edge, body) is in style.css.
+   b349 CSS-3b (plan section 2 rule 7): colours are tokens; the markup (board-drawer.js, board-timeline.js zoom and lane
+   buttons) carries the shared classes from style.css: .ui-ctl (board select, tabs, slot buttons, minimize, close),
+   .ui-ellipsis (hint). The rules below keep only what differs from those classes. */
 #board-drawer-edge:hover {
   background: var(--accentSoft);
 }
@@ -30,14 +33,7 @@
 
 #board-drawer-bar button,
 #board-drawer-bar select {
-  background: var(--panel);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 6px;
   padding: 3px 9px;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
 }
 
 #board-drawer-bar .bd-seg {
@@ -61,15 +57,11 @@
 #board-drawer-bar .bd-seg button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 #board-drawer-bar .bd-hint {
   flex: 1 1 120px;   /* shrinks with an ellipsis before the bar wraps; the full text is in the title */
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--muted);
   font-size: 11px;
 }
@@ -89,4 +81,27 @@
   padding: 14px;
   color: var(--muted);
   font-size: 12.5px;
+}
+
+/* b355 CSS-4e: the note over the map while a b-item is selected (board-map.js #bd-note; was inline). Its border is the lit
+   colour (--lit, amber in every theme) of the c-items it counts. No display rule: it would beat the hidden attribute.
+   Its button keeps the .bd-zoom look (board-panel.css) with a smaller padding, beside the text. */
+#bd-note {
+  position: absolute;
+  left: 12px;
+  bottom: 32px;
+  max-width: calc(100% - 24px);
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--lit);
+  color: var(--ink);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+#bd-note .bd-zoom {
+  pointer-events: auto;
+  margin-left: 10px;
+  padding: 3px 9px;
 }

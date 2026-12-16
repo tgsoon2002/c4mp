@@ -1,4 +1,4 @@
-// Test-only entry: a stdio MCP server over the core with stub tools. Run with ts-node by mcp-server.test.ts.
+// Typed copy of the stub tools. mcp-server.test.ts starts the same server with `node -e` against dist.
 import { createMcpServer } from '../src/mcp/server';
 import { log } from '../src/log';
 
@@ -11,7 +11,7 @@ const server = createMcpServer({
       description: 'Echo the text argument',
       inputSchema: { type: 'object', properties: { text: { type: 'string' } } },
       handler: (args) => {
-        log('stub', 'echo called', args); // console.log under C4PM_DEBUG: must NOT reach stdout
+        log('stub', 'echo called', args); // a debug line under C4PM_DEBUG: must NOT reach stdout
         return String(args.text ?? '');
       },
     },

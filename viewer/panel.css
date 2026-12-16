@@ -8,15 +8,9 @@
   align-items: baseline;
   margin-bottom: 8px;
 }
+/* the crumb buttons: the global button reset (style.css) and .pn-crumb below give the rest */
 .pn-breadcrumb .pn-crumb {
-  cursor: pointer;
-  color: var(--accent);
   text-decoration: none;
-  border: 0;
-  background: none;
-  font-family: inherit;
-  font-size: inherit;
-  padding: 0;
 }
 .pn-breadcrumb .pn-crumb:hover {
   text-decoration: underline;
@@ -49,7 +43,8 @@
   font-family: ui-monospace, monospace;
   font-size: 15px;
 }
-.pn-kind {
+.pn-kind,
+.pn-bar-label {
   font-size: 11px;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -72,25 +67,12 @@
   flex-direction: column;
   gap: 6px;
 }
-.pn-label {
-  font-size: 11px;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-  color: var(--muted);
-  font-weight: 600;
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  align-items: baseline;
-}
+/* .pn-label (section caps row) shares its rule with .set-title in style.css (b350) */
 .pn-label code {
   text-transform: none;
   letter-spacing: 0;
   font-weight: 400;
   font-family: ui-monospace, monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   max-width: 240px;
 }
 .pn-bar-section {
@@ -100,21 +82,11 @@
   margin: 8px 0;
 }
 .pn-bar-label {
-  font-size: 11px;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--muted);
-  font-weight: 600;
   display: flex;
   justify-content: space-between;
   gap: 8px;
 }
-.pn-bar-container {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--panel2);
-  overflow: hidden;
-}
+/* .pn-bar-container: .ui-track */
 .pn-bar-fill {
   height: 100%;
   background: var(--accent);
@@ -136,21 +108,21 @@
   border-radius: 50%;
   background: currentColor;
 }
-.pn-drift-badge {
-  color: var(--findings);
-  background: var(--accentSoft);
-  margin: 6px 0;
-}
+.pn-drift-badge,
 .pn-stub-badge {
   color: var(--findings);
   background: var(--accentSoft);
 }
-.pn-meta-pills {
+.pn-drift-badge { margin: 6px 0; }
+/* chip rows: wrap, gap 6px */
+.pn-meta-pills,
+.pn-counts,
+.pn-deps {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 4px 0;
 }
+.pn-meta-pills { margin: 4px 0; }
 .pn-meta-pills .pn-badge {
   color: var(--accent);
   background: var(--accentSoft);
@@ -189,11 +161,15 @@
 .pn-badge.pn-status { font-weight: 600; }
 .pn-claim-meta { grid-column: 2; font-size: 11px; color: var(--muted); }
 .pn-claim-lost .pn-claim-meta { color: var(--findings); }
-.pn-owns-list { display: flex; flex-direction: column; gap: 5px; }
-.pn-owns-file { font-size: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+.pn-owns-list,
+.pn-claims { display: flex; flex-direction: column; gap: 5px; }
+/* boxed rows and notes: panel2 bg, line border, radius 6px */
+.pn-owns-file,
+.pn-claim,
+.pn-note { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
+.pn-owns-file { font-size: 12px; padding: 5px 8px; }
 .pn-owns-file .pn-owns-path { font-family: ui-monospace, monospace; }
 .pn-owns-file .pn-owns-fns { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); }
-.pn-counts { display: flex; flex-wrap: wrap; gap: 6px; }
 .pn-finding-info {
   background: var(--panel2);
   color: var(--muted);
@@ -210,15 +186,7 @@
 .pn-note {
   font-size: 12.5px;
   color: var(--muted);
-  background: var(--panel2);
-  border: 1px solid var(--line);
-  border-radius: 6px;
   padding: 9px 11px;
-}
-.pn-claims {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
 }
 .pn-claim {
   display: grid;
@@ -226,9 +194,6 @@
   gap: 8px;
   align-items: center;
   font-size: 12px;
-  background: var(--panel2);
-  border: 1px solid var(--line);
-  border-radius: 6px;
   padding: 5px 8px;
 }
 .pn-claim .pn-claim-kind {
@@ -241,10 +206,7 @@
 }
 .pn-claim .pn-claim-path {
   font-family: ui-monospace, monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+}   /* + .ui-ellipsis */
 .pn-history {
   display: flex;
   flex-direction: column;
@@ -266,11 +228,7 @@
   flex-shrink: 0;
   font-size: 11px;
 }
-.pn-history-message {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* .pn-history-message: .ui-ellipsis */
 .pn-code {
   font-family: ui-monospace, monospace;
   font-size: 11.5px;
@@ -299,24 +257,6 @@
 .pn-kw { color: var(--accent); }
 .pn-str { color: var(--drift-grew); }
 .pn-cm { color: var(--muted); font-style: italic; }
-.pn-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.pn-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: ui-monospace, monospace;
-  font-size: 11.5px;
-  background: var(--panel2);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 2px 9px;
-  cursor: pointer;
-}
-.pn-link:hover { border-color: var(--accent); }
 .pn-trace {
   display: flex;
   flex-wrap: wrap;
@@ -324,19 +264,12 @@
   align-items: center;
   font-size: 12px;
 }
-.pn-trace button {
-  cursor: pointer;
-  color: var(--accent);
-  background: none;
-  border: 0;
-  font-family: inherit;
-  font-size: inherit;
-  padding: 0;
-}
+/* trace buttons: .ui-link */
 .pn-trace button:hover { text-decoration: underline; }
 .pn-trace .pn-trace-sep { color: var(--muted); }
-.pn-deps { display: flex; flex-wrap: wrap; gap: 6px; }
-.pn-dep-chip {
+/* outlined link chip: dep chips and the tests "more" button */
+.pn-dep-chip,
+.pn-tests-more {
   cursor: pointer;
   color: var(--accent);
   background: none;
@@ -349,7 +282,7 @@
 .pn-dep-chip:hover { border-color: var(--accent); }
 .pn-dep-count { color: var(--muted); margin-left: 4px; }
 .pn-rels { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
-.pn-rel-target { cursor: pointer; color: var(--accent); background: none; border: none; font-family: inherit; font-size: 12px; padding: 0; }
+.pn-rel-target { font-size: 12px; }   /* + .ui-link */
 .pn-rel-target:hover { text-decoration: underline; }
 .pn-rel-label { color: var(--muted); }
 /* Phase 26 (T26-10): Tests section, one row per test case (name + level, where it is attached, run command + Copy) */
@@ -362,9 +295,9 @@
 .pn-test-write { border-style: dashed; }   /* a test to write: planned, dashed like a planned box */
 .pn-test-where { color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 .pn-test-run { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
-.pn-test-run code { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 11px; background: var(--panel2); border-radius: 4px; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-test-run code { flex: 1; font-family: ui-monospace, monospace; font-size: 11px; background: var(--panel2); border-radius: 4px; padding: 2px 6px; }   /* + .ui-ellipsis */
 .pn-test .pn-note { margin-top: 4px; padding: 4px 8px; }
-.pn-tests-more { align-self: flex-start; cursor: pointer; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 10px; font-family: inherit; font-size: 12px; padding: 2px 9px; }
+.pn-tests-more { align-self: flex-start; }
 /* P20-T5-P (b263): one gap between the uid text and its copy buttons, in the architecture and the IO panel */
 .pn-uid .pn-copy { margin-left: 8px; }
 .pn-children {
@@ -422,15 +355,7 @@
   font-size: 12px;
   color: var(--muted);
 }
-.pn-used-by-link {
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  color: var(--accent);
-  cursor: pointer;
-  text-decoration: underline;
-}
+.pn-used-by-link { text-decoration: underline; }   /* + .ui-link */
 .pn-used-by-raw { color: var(--muted); font-style: italic; }
 .pn-imported-by { padding: 0 12px 8px; margin-top: -4px; font-size: 12px; color: var(--muted); }
 .pn-folder-row { display: block; font-weight: 600; margin-top: 6px; border-top: 1px solid var(--line); }
@@ -449,16 +374,7 @@
   overflow-wrap: anywhere;
 }
 .pn-file-link:hover { text-decoration: underline; }
-.pn-finding-node {
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  font-size: 11px;
-  color: var(--accent);
-  cursor: pointer;
-  text-decoration: underline;
-}
+.pn-finding-node { font-size: 11px; text-decoration: underline; }   /* + .ui-link */
 .pn-finding-more { font-size: 12px; color: var(--muted); padding: 4px 0; }
 .pn-vscode-link {
   display: inline-flex;
@@ -478,7 +394,8 @@
   flex-direction: column;
   gap: 12px;
 }
-.pn-summary-section {
+.pn-summary-section,
+.pn-removed-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -487,11 +404,6 @@
   font-size: 13px;
   font-weight: 600;
   letter-spacing: .02em;
-}
-.pn-removed-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 .pn-removed-item {
   font-size: 13px;
@@ -503,3 +415,14 @@
   color: var(--muted);
   opacity: 0.7;
 }
+
+/* ===== summary (b351 CSS-4a): renderSummary (summary.js) and the file panel (filePanel.js).
+   Titles and secondary lines use the shared .ui-title / .ui-sub; file function rows get the pointer from .pn-child-row.
+   Two data-driven writes stay inline, marked css-guard: dynamic: the weight bar width (panel.js renderWeightBar) and the
+   IO part indent by depth (ioPanel.js renderEntryRows). */
+.pn-summary-text { font-size: 13px; color: var(--muted); }   /* the summary header line: .ui-sub at 13px */
+.pn-removed-list { margin-top: 6px; }
+/* b1265: what a page made from the plan texts alone could not read or draw; long paths break */
+.pn-notices > summary { cursor: pointer; }
+.pn-notice { margin-top: 6px; overflow-wrap: anywhere; }
+.pn-notices .pn-tests-more { margin-top: 6px; }

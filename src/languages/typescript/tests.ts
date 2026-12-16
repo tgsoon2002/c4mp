@@ -1,16 +1,14 @@
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import type { CodeElement, FileOutline, TestBlock } from '../../types';
 import { log } from '../../log';
 import { sortElements } from '../treesitter';
 import { shadowedRanges } from './scope';
+import { TEST_NAME_SEP } from '../../names';
 
 // Phase 26 (T26-4): test cases of a TypeScript / JavaScript test file (jest, vitest, mocha, playwright, Deno.test).
 // Run only on files config `tests` marks as tests (role 'test'), after the outline: a source file calling its own
 // `it` is not a test. A case is an element of kind 'test' named by its describe chain, e.g. 'timing › prints a
 // table', spanning the lines of its callback. Describe blocks and hooks are kept as TestBlocks (FileOutline.testBlocks).
-
-/** Joins the describe titles and the case title of a test name. */
-export const TEST_NAME_SEP = ' › ';
 
 type HookKind = Exclude<TestBlock['kind'], 'describe'>;
 type Role = 'case' | 'describe' | HookKind;
@@ -29,7 +27,7 @@ const FACTORIES = new Set(['each', 'for', 'skipIf', 'runIf', 'extend']);
 const FUNCTION_TYPES = new Set(['arrow_function', 'function_expression', 'function', 'generator_function']);
 
 /** Role of a callee expression: `it`, an alias, `it.skip`, `it.each(t)`, `test.describe` (playwright), `Deno.test`; else undefined. */
-function roleOf(n: Parser.SyntaxNode | null, aliases: Map<string, Role>): Role | undefined {
+function roleOf(n: SyntaxNode | null, aliases: Map<string, Role>): Role | undefined {
   if (!n) return undefined;
   if (n.type === 'identifier') return aliases.get(n.text) ?? GLOBALS.get(n.text);
   if (n.type === 'parenthesized_expression') return roleOf(n.namedChild(0), aliases);
@@ -51,9 +49,9 @@ function roleOf(n: Parser.SyntaxNode | null, aliases: Map<string, Role>): Role |
 }
 
 /** Role of an alias value: a test function, or `cond ? it : it.skip`, `cond && it`, ... when the branches agree. */
-function valueRole(n: Parser.SyntaxNode | null, aliases: Map<string, Role>): Role | undefined {
+function valueRole(n: SyntaxNode | null, aliases: Map<string, Role>): Role | undefined {
   if (!n) return undefined;
-  const either = (a: Parser.SyntaxNode | null, b: Parser.SyntaxNode | null): Role | undefined => {
+  const either = (a: SyntaxNode | null, b: SyntaxNode | null): Role | undefined => {
     const ra = valueRole(a, aliases);
     const rb = valueRole(b, aliases);
     return ra && rb ? (ra === rb ? ra : undefined) : ra ?? rb;
@@ -67,7 +65,7 @@ function valueRole(n: Parser.SyntaxNode | null, aliases: Map<string, Role>): Rol
 }
 
 /** `const chromeIt = cond ? it : it.skip` and the like, anywhere in the file (aliases of aliases too). */
-function collectAliases(declarators: Parser.SyntaxNode[]): Map<string, Role> {
+function collectAliases(declarators: SyntaxNode[]): Map<string, Role> {
   const aliases = new Map<string, Role>();
   for (let changed = true; changed; ) {
     changed = false;
@@ -93,24 +91,24 @@ function unescape(seq: string): string {
 }
 
 /** Title as written: a string's value, a template's text between the backticks, else the expression's source. */
-function titleOf(arg: Parser.SyntaxNode): string {
+function titleOf(arg: SyntaxNode): string {
   if (arg.type === 'string') return arg.namedChildren.map((c) => (c.type === 'escape_sequence' ? unescape(c.text) : c.text)).join('');
   if (arg.type === 'template_string') return arg.text.slice(1, -1);
   return arg.text;
 }
 
-const linesOf = (n: Parser.SyntaxNode): [number, number] => [n.startPosition.row + 1, n.endPosition.row + 1];
+const linesOf = (n: SyntaxNode): [number, number] => [n.startPosition.row + 1, n.endPosition.row + 1];
 
 /**
  * The outline of a test file with its test cases added (kind 'test', sorted in with the other elements) and its
  * describe blocks and hooks as `testBlocks` (set only when there are some). A repeated case name gets ` (2)`, ` (3)`.
  */
-export function addTestCases(tree: Parser.Tree, outline: FileOutline): FileOutline {
+export function addTestCases(tree: Tree, outline: FileOutline): FileOutline {
   const root = tree.rootNode;
   const aliases = collectAliases(root.descendantsOfType('variable_declarator'));
   // where a global test name is a parameter or a local (`(test) => test(n)`): calls there are not tests
   const shadowed = shadowedRanges(root, (name) => GLOBALS.has(name) && !aliases.has(name));
-  const isShadowed = (callee: Parser.SyntaxNode | null, at: number): boolean => {
+  const isShadowed = (callee: SyntaxNode | null, at: number): boolean => {
     while (callee && callee.type !== 'identifier') {
       callee = callee.type === 'member_expression' ? callee.childForFieldName('object')
         : callee.type === 'call_expression' ? callee.childForFieldName('function') : callee.namedChild(0);

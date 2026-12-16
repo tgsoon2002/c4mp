@@ -1,5 +1,8 @@
+import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
-import { createResolver } from '../src/languages/typescript/resolve';
+import * as ts from 'typescript';
+import { createResolver, fsResolutionHost } from '../src/languages/typescript/resolve';
 
 const fixtureRoot = path.join(__dirname, 'fixtures/sample');
 
@@ -82,6 +85,67 @@ describe('resolve', () => {
       expect(result.status).toBe('unresolved');
       expect(result.target).toBeUndefined();
       expect(result.pkg).toBeUndefined();
+    });
+  });
+
+  // W2 (b801): the config walk and the module lookup read the disk through the resolution host, not ts.sys.
+  // Values recorded on the ts.sys resolver before the change.
+  describe('tsconfig and jsconfig through the resolution host', () => {
+    let root: string;
+    const files = [
+      'shared/util.ts', 'app/main.ts',
+      'web/x.ts', 'web/x.web.ts', 'web/main.ts',
+      'js/a.js', 'js/b.js',
+      'bom/a.ts', 'bom/b.ts',
+      'libsrc/index.ts', 'linkuser/main.ts',
+    ];
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), text);
+    };
+
+    beforeAll(() => {
+      root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-resolve-host-')));
+      for (const f of files) write(f, 'export const x = 1;\n');
+      write('tsconfig.base.json', JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@shared/*': ['shared/*'] } } }));
+      write('app/tsconfig.json', JSON.stringify({ extends: '../tsconfig.base.json' }));
+      write('node_modules/@acme/tsconfig/package.json', JSON.stringify({ name: '@acme/tsconfig', version: '1.0.0' }));
+      write('node_modules/@acme/tsconfig/tsconfig.json', JSON.stringify({ compilerOptions: { moduleSuffixes: ['.web', ''] } }));
+      write('web/tsconfig.json', JSON.stringify({ extends: '@acme/tsconfig' }));
+      write('js/jsconfig.json', JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '~/*': ['./*'] } } }));
+      write('bom/tsconfig.json', '﻿' + JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@bom/*': ['./*'] } } }));
+      write('linkuser/tsconfig.json', JSON.stringify({ compilerOptions: {} }));
+      fs.symlinkSync(path.join(root, 'libsrc'), path.join(root, 'node_modules', 'linked'), 'dir');
+    });
+    afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    it.each([
+      ['paths + baseUrl from a relative extends', 'app/main.ts', '@shared/util', { status: 'internal', target: 'shared/util.ts' }],
+      ['moduleSuffixes from a package extends', 'web/main.ts', './x', { status: 'internal', target: 'web/x.web.ts' }],
+      ['jsconfig paths', 'js/a.js', '~/b', { status: 'internal', target: 'js/b.js' }],
+      ['tsconfig with a UTF-8 BOM', 'bom/a.ts', '@bom/b', { status: 'internal', target: 'bom/b.ts' }],
+      ['a symlinked package is followed to its real path', 'linkuser/main.ts', 'linked', { status: 'internal', target: 'libsrc/index.ts' }],
+      ['an unknown path alias stays external', 'app/main.ts', '@other/util', { status: 'external', pkg: '@other/util' }],
+    ])('%s', (_name, from, spec, expected) => {
+      expect(createResolver(root, files)(from, spec)).toEqual(expected);
+    });
+
+    it('fsResolutionHost answers like ts.sys on files, folders, links, missing paths and byte-order marks', () => {
+      const text = '{"a":1}';
+      write('enc/utf8.json', text);
+      fs.writeFileSync(path.join(root, 'enc/utf8bom.json'), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text)]));
+      fs.writeFileSync(path.join(root, 'enc/utf16le.json'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]));
+      fs.writeFileSync(path.join(root, 'enc/utf16be.json'), Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(text, 'utf16le').swap16()]));
+      const host = fsResolutionHost();
+      const paths = ['shared/util.ts', 'shared', 'missing.ts', 'node_modules/linked', 'node_modules/linked/index.ts',
+        'enc/utf8.json', 'enc/utf8bom.json', 'enc/utf16le.json', 'enc/utf16be.json'].map((p) => path.join(root, p));
+      for (const p of paths) {
+        expect([p, host.fileExists(p), host.directoryExists!(p), host.readFile(p), host.realpath!(p)])
+          .toEqual([p, ts.sys.fileExists(p), ts.sys.directoryExists(p), ts.sys.readFile(p), ts.sys.realpath!(p)]);
+      }
+      expect(host.readFile(path.join(root, 'enc/utf16be.json'))).toBe(text);
+      expect(host.useCaseSensitiveFileNames).toBe(ts.sys.useCaseSensitiveFileNames);
+      expect(host.readDirectory(root, ['.ts'], undefined, ['**/*'])).toEqual([]);
     });
   });
 });

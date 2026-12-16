@@ -10,26 +10,30 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import type Parser from 'tree-sitter';
+import type { Tree } from '../syntax';
 import { EditError } from '../edit/errors';
 import type { EditErrorCode } from '../edit/errors';
 import { elementSpan, removalSpan, testStatementSpan } from '../edit/span';
 import type { ElementSpan, LineRange } from '../edit/span';
 import { insertAfter, insertBefore, removeLines, replaceLines } from '../edit/textOps';
 import { parseErrorCount } from '../edit/parseCheck';
+import { releaseTree } from '../languages/treesitter';
+import { isStackOverflow, treeDepth } from '../languages/deepTree';
 import { unifiedDiff } from '../c4/textDiff';
 import { parseLink } from '../plan/links';
 import { getHandlers, handlerFor } from '../languages';
 import { markTestCases, testCasePattern } from '../languages/testCases';
-import { TEST_NAME_SEP } from '../languages/typescript/tests';
+import { TEST_NAME_SEP } from '../names';
 import { outlineFor } from '../parseCache';
 import { testFileMatcher } from '../importer/testMatch';
+import { languageTestGlobs, loadedLanguageIds } from '../languages/registry';
 import { openProject } from '../scan/project';
 import { resolveInsideRepo } from '../query/show';
 import { QueryError } from '../query/errors';
 import { gitBin } from '../util/gitBin';
-import { writeAtomic } from '../util/fsAtomic';
-import { splitLines } from '../util/text';
+import { commitFileSet } from '../util/fsCommit';
+import type { FileChange } from '../util/fsCommit';
+import { errorText, normalizeLoneCr, splitLines } from '../util/text';
 import { testCaseId } from '../util/testIds';
 import { cmdError, failedReport, loadPlanState, runWrite } from './planState';
 import type { PlanState, WriteReport, WriteSpec } from './planState';
@@ -75,6 +79,13 @@ export interface PlanTestSync {
 /** The plan write of commitCodeEdit; a parameter so a test can make it fail (the rolled-back path). */
 export type PlanWriter = (spec: WriteSpec) => WriteReport;
 
+/** The plan write that follows the code write in commitCodeAndPlan: the writer (default runWrite) and the plan edit it applies. */
+export interface PlanCommit {
+  write: PlanWriter;
+  state: PlanState;
+  edit: PlanEdit;
+}
+
 /** T4a (b698): one repo code file read and parsed once (readFileOutline). */
 export interface FileRead {
   /** Repo-relative path, `/` separators. */
@@ -83,12 +94,12 @@ export interface FileRead {
   absFile: string;
   code: string;
   handler: LanguageHandler;
-  tree: Parser.Tree;
+  tree: Tree;
   outline: FileOutline;
 }
 
 /** One file read and parsed once, with the element name of the target: what every edit op starts from. */
-interface ParsedTarget extends FileRead {
+export interface ParsedTarget extends FileRead {
   name: string;
   lines: string[];
 }
@@ -96,13 +107,13 @@ interface ParsedTarget extends FileRead {
 const commandOf = (op: CodeEditOp): string => `edit ${op}`;
 
 /** A query-layer refusal (containment, unreadable file) as an edit error. */
-function editErrorOf(e: QueryError): EditError {
+export function editErrorOf(e: QueryError): EditError {
   const code: EditErrorCode = e.code === 'scan-failed' || e.code === 'not-found' ? 'not-found' : e.code === 'ambiguous' ? 'ambiguous' : 'invalid';
   return new EditError(code, e.message);
 }
 
 /** Steps 1-4 of planCodeEdit: config, target split, containment, handler, role and the one parse. */
-function readTarget(repoRoot: string, cli: Partial<C4pmConfig>, target: string): ParsedTarget {
+export function readTarget(repoRoot: string, cli: Partial<C4pmConfig>, target: string): ParsedTarget {
   const { config } = openProject(repoRoot, cli);
   if (typeof target !== 'string' || target.trim() === '') throw new EditError('invalid', 'Target is empty');
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(target)) throw new EditError('invalid', `Target '${target}' is not a repository path`);
@@ -141,9 +152,22 @@ function parseRepoFile(repoRoot: string, config: C4pmConfig, rel: string, target
     throw e;
   }
   const code = fs.readFileSync(absFile, 'utf8');
-  const role = testFileMatcher(config.tests)(rel) ? 'test' : undefined;
+  // b742: the scan reads a lone \r as a line end, the line edits split on \n only: refuse rather than cut wrong lines.
+  if (normalizeLoneCr(code) !== code) {
+    throw new EditError('invalid', `'${rel}' ends lines with a lone \\r (old Mac style); ${CMD_NAME} edit needs \\n or \\r\\n line ends`);
+  }
+  const role = testFileMatcher(config.tests, languageTestGlobs(loadedLanguageIds()))(rel) ? 'test' : undefined;
   const tree = handler.parse(code, rel);
-  const outline = outlineFor(handler, tree, rel, code, role);
+  let outline: FileOutline;
+  try {
+    outline = outlineFor(handler, tree, rel, code, role);
+  } catch (e) {
+    if (!isStackOverflow(e)) throw e;
+    // b1100: the scan reads such a file from a shallow copy; an edit needs the whole tree, so it is refused.
+    const depth = treeDepth(tree);
+    releaseTree(tree);
+    throw new EditError('invalid', `'${rel}' is too deep to edit (${depth} syntax levels); split the deep expression or nesting by hand`);
+  }
   const pattern = role === 'test' ? testCasePattern(handler.id) : undefined;
   if (pattern) markTestCases(outline, code, pattern);
   return { rel, absFile, code, handler, tree, outline };
@@ -181,8 +205,26 @@ function removeRange(span: LineRange, lines: string[]): LineRange {
   return isBlank(lines, wide.start - 1) && isBlank(lines, wide.end + 1) ? { start: wide.start, end: wide.end + 1 } : wide;
 }
 
+/**
+ * b907: the text of an insert --after/--before with exactly one blank line between it and the target. Blank lines at
+ * the ends of `text` are dropped first (a caller's own do not double up). The blank line on the far side is added only
+ * when the neighbour line exists, has text and is not less indented than the target (a closing or opening line of the
+ * enclosing block keeps the new code tight); a neighbour that is already blank is the second separator.
+ */
+function paddedInsert(text: string, lines: string[], at: 'after' | 'before', span: LineRange): string {
+  const rows = text.split(/\r?\n/);
+  while (rows.length > 0 && rows[0].trim() === '') rows.shift();
+  while (rows.length > 0 && rows[rows.length - 1].trim() === '') rows.pop();
+  const body = rows.join('\n');
+  const wide = removalSpan(span, lines);
+  const own = indentOf(lines[wide.start - 1]);
+  const tight = (line: number): boolean => line >= 1 && line <= lines.length && !isBlank(lines, line) && indentOf(lines[line - 1]) >= own;
+  if (at === 'after') return '\n' + body + '\n' + (tight(span.end + 1) ? '\n' : '');
+  return (tight(wide.start - 1) ? '\n' : '') + body + '\n\n';
+}
+
 /** `describe > it` read as `describe › it`, as elementSpan reads a name. */
-const asTestName = (name: string): string => name.split(' > ').join(TEST_NAME_SEP);
+export const asTestName = (name: string): string => name.split(' > ').join(TEST_NAME_SEP);
 
 /** The span an edit works on: the element's lines; a test case widened to its whole `it(...)` statement (TS/JS). */
 function targetSpan(t: ParsedTarget): ElementSpan {
@@ -226,12 +268,14 @@ function newTextOf(t: ParsedTarget, req: CodeEditRequest): { text: string; eleme
   }
   const span = targetSpan(t);
   if (req.op === 'replace') return { text: replaceLines(t.code, span.start, span.end, text), element: span.element };
+  // b907: one blank line between the new code and the element; a test case keeps the text as given (cases sit back to back).
+  const placed = (at: 'after' | 'before'): string => (span.element.kind === 'test' ? text : paddedInsert(text, t.lines, at, span));
   switch (req.where) {
     case 'after':
-      return { text: insertAfter(t.code, span.end, text), element: span.element };
+      return { text: insertAfter(t.code, span.end, placed('after')), element: span.element };
     case 'before':
       // Above the element's doc comment and decorators, which belong to it (D5).
-      return { text: insertBefore(t.code, removalSpan(span, t.lines).start, text), element: span.element };
+      return { text: insertBefore(t.code, removalSpan(span, t.lines).start, placed('before')), element: span.element };
     default:
       throw new EditError('invalid', 'edit insert needs exactly one of --after, --before, --into');
   }
@@ -265,7 +309,7 @@ function planTestSyncOf(repoRoot: string, cli: Partial<C4pmConfig>, caseId: stri
 }
 
 /** The code report with a plan write report folded in: the plan diffs after the code diff, the notes of both, the plan verdict. */
-function withPlanReport(code: WriteReport, plan: WriteReport, note: string): WriteReport {
+export function withPlanReport(code: WriteReport, plan: WriteReport, note: string): WriteReport {
   return {
     ...code,
     ok: code.ok && plan.ok,
@@ -276,15 +320,24 @@ function withPlanReport(code: WriteReport, plan: WriteReport, note: string): Wri
   };
 }
 
-/** D4: a note when the file has uncommitted git changes; none outside a git repo or on any git error. */
-function uncommittedNote(repoRoot: string, rel: string): string | null {
+/** D4: one note per file with uncommitted git changes (one git call); none outside a git repo or on any git error. */
+export function uncommittedNotes(repoRoot: string, rels: string[]): string[] {
+  if (rels.length === 0) return [];
   try {
-    const out = execFileSync(gitBin(), ['-C', repoRoot, 'status', '--porcelain', '--', rel], {
+    const out = execFileSync(gitBin(), ['-C', repoRoot, 'status', '--porcelain', '-z', '--', ...rels], {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
     });
-    return out.trim() !== '' ? `${rel} has uncommitted changes` : null;
+    const dirty: string[] = [];
+    const entries = out.split('\0');
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (entry.length < 4) continue;
+      dirty.push(entry.slice(3));
+      if ('RC'.includes(entry[0]) || 'RC'.includes(entry[1])) i++; // a rename or copy is followed by its source path
+    }
+    return rels.filter((rel) => dirty.some((d) => d === rel || d.endsWith(`/${rel}`))).map((rel) => `${rel} has uncommitted changes`);
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -294,14 +347,21 @@ function uncommittedNote(repoRoot: string, rel: string): string | null {
  */
 export function planCodeEdit(repoRoot: string, cli: Partial<C4pmConfig>, req: CodeEditRequest): CodeEditPlan {
   const t = readTarget(repoRoot, cli, req.target);
-  const { text: newText, element } = newTextOf(t, req);
-  const added = parseErrorCount(t.handler.parse(newText, t.rel)) - parseErrorCount(t.tree);
+  let newText: string;
+  let element: CodeElement | null;
+  let added: number;
+  try {
+    ({ text: newText, element } = newTextOf(t, req));
+    const after = t.handler.parse(newText, t.rel);
+    added = parseErrorCount(after) - parseErrorCount(t.tree);
+    releaseTree(after);
+  } finally {
+    releaseTree(t.tree);   // b800: the last use of the target's tree
+  }
   if (added > 0) {
     throw new EditError('parse-worse', `the edit adds ${added} parse error${added === 1 ? '' : 's'} to ${t.rel}, nothing written`);
   }
-  const notes: string[] = [];
-  const dirty = uncommittedNote(repoRoot, t.rel);
-  if (dirty) notes.push(dirty);
+  const notes: string[] = uncommittedNotes(repoRoot, [t.rel]);
   const command = commandOf(req.op);
   let report: WriteReport = {
     ok: true, command, dryRun: true, written: false, target: null,
@@ -318,49 +378,66 @@ export function planCodeEdit(repoRoot: string, cli: Partial<C4pmConfig>, req: Co
 }
 
 /**
+ * The shared write of every code edit (b1002): all `changes` through commitFileSet (checked against what was read,
+ * written all or nothing, `verify` on each written text), then the optional plan write. A plan failure puts every code
+ * file back ('rolled-back'; if that fails too, the message says the code edit stays and `written` is true).
+ */
+export function commitCodeAndPlan(
+  changes: FileChange[],
+  verify: (file: string, text: string) => string | null,
+  plan: PlanCommit | null,
+  report: WriteReport,
+): WriteReport {
+  if (!report.ok) return { ...report, dryRun: false, written: false };
+  const shown = (file: string): string => report.files.find((f) => file.endsWith(f.file))?.file ?? file;
+  const written = commitFileSet(changes, verify);
+  if (!written.ok) {
+    if (written.reason === 'changed') {
+      const bad = changes.find((c) => written.detail.startsWith(c.path));
+      return {
+        ...report, ok: false, dryRun: false, written: false, files: [],
+        error: cmdError('changed', `${bad ? shown(bad.path) : written.detail} changed on disk since it was read, nothing written`),
+      };
+    }
+    return {
+      ...report, ok: false, dryRun: false, written: false,
+      error: cmdError('rolled-back', `the code write failed (${written.detail}); nothing written`),
+    };
+  }
+  const codeReport: WriteReport = { ...report, dryRun: false, written: true };
+  if (!plan) return codeReport;
+  let planReport: WriteReport;
+  try {
+    planReport = plan.write(writeSpecOf(report.command, { yes: true }, plan.state, plan.edit));
+  } catch (err) {
+    planReport = failedReport(report.command, { yes: true }, cmdError('invalid', errorText(err)));
+  }
+  if (planReport.ok && planReport.written) return { ...codeReport, findings: planReport.findings };
+  const planReason = planReport.error ? `${planReport.error.code}: ${planReport.error.message}` : 'the plan was not written';
+  const names = changes.filter((c) => c.after !== c.before).map((c) => shown(c.path));
+  const back = commitFileSet(changes.map((c) => ({ path: c.path, before: c.after, after: c.before })), () => null);
+  let restored = `${names.join(', ')} ${names.length === 1 ? 'was' : 'were'} put back, nothing written`;
+  let stillWritten = false;
+  if (!back.ok) {
+    restored = `putting ${names.join(', ')} back failed too (${back.detail}): the code edit stays`;
+    stillWritten = true;
+  }
+  return {
+    ...codeReport, ok: false, written: stillWritten,
+    notes: [...codeReport.notes, ...planReport.notes],
+    error: cmdError('rolled-back', `the plan write failed (${planReason}); ${restored}`),
+  };
+}
+
+/**
  * Write a planned edit: refused as planned when its dry run was, and refused ('changed') when the file is no longer
  * the text the plan was built from. With a plan sync (D7) the code is written first, then the plan through the write
  * gate (`writePlan`, default runWrite); when the plan write fails the old code is put back ('rolled-back').
  */
 export function commitCodeEdit(plan: CodeEditPlan, writePlan: PlanWriter = runWrite): WriteReport {
-  if (!plan.report.ok) return { ...plan.report, dryRun: false, written: false };
-  let now: string | null;
-  try {
-    now = fs.readFileSync(plan.absFile, 'utf8');
-  } catch {
-    now = null;
-  }
-  if (now !== plan.oldText) {
-    return {
-      ...plan.report, ok: false, dryRun: false, written: false, files: [],
-      error: cmdError('changed', `${plan.file} changed on disk since it was read, nothing written`),
-    };
-  }
-  writeAtomic(plan.absFile, plan.newText);
-  const codeReport: WriteReport = { ...plan.report, dryRun: false, written: true };
-  if (!plan.planSync) return codeReport;
-  const { state, edit } = plan.planSync;
-  let planReport: WriteReport;
-  try {
-    planReport = writePlan(writeSpecOf(plan.report.command, { yes: true }, state, edit));
-  } catch (err) {
-    planReport = failedReport(plan.report.command, { yes: true }, cmdError('invalid', err instanceof Error ? err.message : String(err)));
-  }
-  if (planReport.ok && planReport.written) return { ...codeReport, findings: planReport.findings };
-  const planReason = planReport.error ? `${planReport.error.code}: ${planReport.error.message}` : 'the plan was not written';
-  let restored = `${plan.file} was put back, nothing written`;
-  let written = false;
-  try {
-    writeAtomic(plan.absFile, plan.oldText);
-  } catch (err) {
-    restored = `putting ${plan.file} back failed too (${err instanceof Error ? err.message : String(err)}): the code edit stays`;
-    written = true;
-  }
-  return {
-    ...codeReport, ok: false, written,
-    notes: [...codeReport.notes, ...planReport.notes],
-    error: cmdError('rolled-back', `the plan write failed (${planReason}); ${restored}`),
-  };
+  const change: FileChange = { path: plan.absFile, before: plan.oldText, after: plan.newText };
+  const planPart: PlanCommit | null = plan.planSync ? { write: writePlan, state: plan.planSync.state, edit: plan.planSync.edit } : null;
+  return commitCodeAndPlan([change], () => null, planPart, plan.report);
 }
 
 /** A failed report of an edit error; ambiguous candidates ("start-end") go into the notes. */

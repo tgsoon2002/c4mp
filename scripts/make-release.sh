@@ -8,13 +8,15 @@
 #        (every C4MP_* variable here is also read under its old C4PM_* name; the C4MP_ one wins. Names: scripts/names.sh)
 # Layout: <Release>/<version>/c4mp_<version>_<YYYYMMDD-HHMM>.zip
 #         <Release>/<version>/c4mp-<version>-darwin-arm64, -darwin-x64, -linux-x64, -windows-x64.exe (those in the list)
-#         <Release>/<version>/THIRD-PARTY-NOTICES.txt (the zip's notices plus the Bun runtime section)
+#         <Release>/<version>/c4mp-vscode-<version>.vsix (the VS Code extension, built by scripts/make-vsix.sh; no binary inside)
+#         <Release>/<version>/THIRD-PARTY-NOTICES.txt (the zip's notices, which list the grammars the binaries carry
+#         too, those of scripts/carried-grammars.sh, plus the Bun runtime section)
 #         <Release>/<version>/install.sh, install.ps1 (one-line installers, copied from scripts/; install.ps1 only
 #         when bun-windows-x64 is in the list)
 #         <Release>/<version>/LICENSE (Apache-2.0, copied from Project/LICENSE)
 #         <Release>/<version>/SHA256SUMS (scripts/sha256sums.sh: one sha256 line per file, written last)
 #   <Release>/<version>/ is created (plain mkdir) when missing. Inside it only c4mp_<version>_*.zip,
-#   c4mp-<version>-* binaries, THIRD-PARTY-NOTICES.txt, install.sh, install.ps1 (with bun-windows-x64), LICENSE,
+#   c4mp-<version>-* binaries, c4mp-vscode-<version>.vsix, THIRD-PARTY-NOTICES.txt, install.sh, install.ps1 (with bun-windows-x64), LICENSE,
 #   SHA256SUMS and .DS_Store may exist, before and after the run; anything else stops the run.
 # The darwin-x64 binary (when in the list) is self-tested under Rosetta when this Mac has it (`arch -x86_64`);
 #   otherwise not run.
@@ -67,13 +69,14 @@ grep -q "^## ${VERSION} (" "$PROJECT_DIR/CHANGELOG.md" 2>/dev/null || die "CHANG
 # or .DS_Store.
 stray() {
   [ -d "$OUT" ] || return 0
-  find "$OUT" -mindepth 1 -maxdepth 1 \( ! -type f -o \( ! -name "${C4MP_NAME}_${VERSION}_*.zip" ! -name "${C4MP_NAME}-${VERSION}-*" ! -name 'THIRD-PARTY-NOTICES.txt' ! -name 'install.sh' ${WINDOWS:+! -name 'install.ps1'} ! -name 'LICENSE' ! -name 'SHA256SUMS' ! -name '.DS_Store' \) \)
+  find "$OUT" -mindepth 1 -maxdepth 1 \( ! -type f -o \( ! -name "${C4MP_NAME}_${VERSION}_*.zip" ! -name "${C4MP_NAME}-${VERSION}-*" ! -name "$(c4mp_vsix_name "$VERSION")" ! -name 'THIRD-PARTY-NOTICES.txt' ! -name 'install.sh' ${WINDOWS:+! -name 'install.ps1'} ! -name 'LICENSE' ! -name 'SHA256SUMS' ! -name '.DS_Store' \) \)
 }
 [ ! -e "$OUT" ] || [ -d "$OUT" ] || die "$OUT exists and is not a folder (nothing deleted)"
 LEFT="$(stray)"
-[ -z "$LEFT" ] || die "version folder holds items that are not a zip, binary, notices file, install script, LICENSE or SHA256SUMS of $VERSION (nothing deleted): $LEFT"
+[ -z "$LEFT" ] || die "version folder holds items that are not a zip, binary, vsix, notices file, install script, LICENSE or SHA256SUMS of $VERSION (nothing deleted): $LEFT"
 # SHA256SUMS, the install scripts and LICENSE are written last and never overwritten: refuse before building rather than after.
 [ ! -e "$OUT/SHA256SUMS" ] || die "$OUT/SHA256SUMS already exists (not overwritten)"
+[ ! -e "$OUT/$(c4mp_vsix_name "$VERSION")" ] || die "$OUT/$(c4mp_vsix_name "$VERSION") already exists (not overwritten)"
 for F in install.sh ${WINDOWS:+install.ps1} LICENSE; do
   [ ! -e "$OUT/$F" ] || die "$OUT/$F already exists (not overwritten)"
 done
@@ -126,7 +129,14 @@ else
   log "NOTE: arch -x86_64 does not work on this machine (no Rosetta); the darwin-x64 self-test was NOT run"
 fi
 
-# 3. Notices beside the binaries: the zip's notices plus the Bun runtime they embed.
+# 2c. The VS Code extension, before the checksums so SHA256SUMS lists it (make-vsix.sh refuses an existing file).
+VSIX="$OUT/$(c4mp_vsix_name "$VERSION")"
+C4MP_RELEASE_DIR="$REL" "$SCRIPT_DIR/make-vsix.sh" || die "make-vsix.sh failed (zip and binaries stay in $OUT)"
+[ -f "$VSIX" ] || die "make-vsix.sh produced no $VSIX"
+log "vsix: $VSIX"
+
+# 3. Notices beside the binaries: the zip's notices (its packages and its grammars, the same ones the
+#    binaries embed: build-binary.sh and build-portable.sh share carried-grammars.sh) plus the Bun runtime they embed.
 N="$OUT/THIRD-PARTY-NOTICES.txt"
 [ ! -e "$N" ] || die "$N already exists (not overwritten)"
 { unzip -p "$OUT/$NAME" THIRD-PARTY-NOTICES.txt; echo; node "$SCRIPT_DIR/third-party-notices.js" --bun-section "$BUN_VERSION"; } > "$N" || die "notices for the binaries failed"
@@ -155,6 +165,6 @@ log "licence: $OUT/LICENSE"
 log "checksums: $OUT/SHA256SUMS"
 
 LEFT="$(stray)"
-[ -z "$LEFT" ] || die "version folder now holds items that are not a zip, binary, notices file, install script, LICENSE or SHA256SUMS of $VERSION: $LEFT"
+[ -z "$LEFT" ] || die "version folder now holds items that are not a zip, binary, vsix, notices file, install script, LICENSE or SHA256SUMS of $VERSION: $LEFT"
 log "release folder: $OUT"
 ls -l "$OUT"

@@ -1,7 +1,6 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { requireProject } from '../src/outputs';
 import { planDirsFor, findPlanFiles } from '../src/plan/files';
 import { INTERNAL_DIR } from '../src/paths';
@@ -10,17 +9,16 @@ import { runSnapshot } from '../src/pipeline';
 import { generateC4 } from '../src/c4/generate';
 import { parsePlan } from '../src/plan/parser';
 import { resolveLinks } from '../src/plan/resolve';
-import { runCli as spawnCli } from './helpers/runCli';
+import { runCli } from './helpers/runCli';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 // P12-T9: plans live in <anchor>/.c4pm/projects/<repoId>/plan; link base follows the real folder.
 
-const projectRoot = path.resolve(__dirname, '..');
 let tmp: string;
 const mk = (...p: string[]) => { const d = path.join(tmp, ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 const write = (f: string, text: string) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 
-beforeEach(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-plandir-'))); });
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+beforeEach(() => { tmp = tmpDir('c4pm-plandir-'); });
 
 function markerAboveTmp(): boolean {
   let d = fs.realpathSync(os.tmpdir());
@@ -36,16 +34,13 @@ const noMarkerIt = markerAboveTmp() ? it.skip : it;
 /** <tmp>/.git anchor, repo at <tmp>/Project named demo-app with two folders. */
 function mkRepo(): string {
   mk('.git');
-  const repo = mk('Project');
-  write(path.join(repo, 'package.json'), JSON.stringify({ name: 'demo-app' }));
-  write(path.join(repo, 'src', 'alpha', 'a.ts'), 'export const a = 1;\n');
-  write(path.join(repo, 'src', 'beta', 'b.ts'), "import { a } from '../alpha/a';\nexport const b = a + 1;\n");
-  return repo;
+  return makeTree(mk('Project'), {
+    'package.json': JSON.stringify({ name: 'demo-app' }),
+    'src/alpha/a.ts': 'export const a = 1;\n',
+    'src/beta/b.ts': "import { a } from '../alpha/a';\nexport const b = a + 1;\n",
+  });
 }
 
-function runCli(args: string[], cwd = projectRoot) {
-  return spawnCli([...args], { cwd, encoding: 'utf8' });
-}
 const c4In = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.c4')) : []);
 
 describe('planDirsFor / findPlanFiles', () => {
@@ -78,7 +73,7 @@ describe('generateC4 link base round trip', () => {
     const snapshot = runSnapshot({ repo, write: false, quiet: true });
     const linkBase = path.relative(repo, outDir).split(path.sep).join('/');
     const files = generateC4(snapshot, null, { linkBase, repoRoot: repo });
-    for (const [name, text] of Object.entries(files)) write(path.join(outDir, name), text);
+    makeTree(outDir, files);
     const rel = Object.keys(files).map(f => path.relative(repo, path.join(outDir, f)).split(path.sep).join('/'));
     const plan = parsePlan(repo, rel);
     return { linkBase, resolved: resolveLinks(plan, repo, snapshot.files), files };

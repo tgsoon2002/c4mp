@@ -183,7 +183,7 @@ export function boardTreeGraph(
       if (!board) return { error: `no board '${opts.boardId}' (boards: ${file.boards.map((b) => b.id).join(', ') || 'none'})` };
     } else {
       const open = file.boards.filter((b) => !b.archived);
-      if (open.length === 0) return { error: `the file has no board (${CMD_NAME} board add starts one)` };
+      if (open.length === 0) return { error: `the file has no board (${CMD_NAME} board create <id> starts one)` };
       if (open.length > 1) return { error: `the file has ${open.length} boards; say which with --board <id> (${open.map((b) => b.id).join(', ')})` };
       board = open[0];
     }

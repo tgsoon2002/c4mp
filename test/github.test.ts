@@ -2,7 +2,10 @@ import { exitCodeFor, formatGithubDiff, formatGithubFindings, isFilePath, severi
 import { formatDiff } from '../src/report/diff';
 import type { DiffFormat } from '../src/report/diff';
 import { formatMarkdown, formatText } from '../src/compare/index';
-import { PlanFinding, Severity, SnapshotDiff } from '../src/types';
+import { FailOn, PlanFinding, Severity, SnapshotDiff } from '../src/types';
+import { activeRegistry } from '../src/languages/registry';
+
+const LANGUAGES = activeRegistry();
 
 /** Synthetic diff: 1 critical, 1 warning, 2 info. */
 const diff: SnapshotDiff = {
@@ -78,53 +81,26 @@ const diff: SnapshotDiff = {
 
 describe('github', () => {
   describe('severityAtLeast', () => {
-    it('failOn none always returns false', () => {
-      expect(severityAtLeast('critical', 'none')).toBe(false);
-      expect(severityAtLeast('warning', 'none')).toBe(false);
-      expect(severityAtLeast('info', 'none')).toBe(false);
-    });
-
-    it('failOn critical only returns true for critical', () => {
-      expect(severityAtLeast('critical', 'critical')).toBe(true);
-      expect(severityAtLeast('warning', 'critical')).toBe(false);
-      expect(severityAtLeast('info', 'critical')).toBe(false);
-    });
-
-    it('failOn warning returns true for warning and critical', () => {
-      expect(severityAtLeast('critical', 'warning')).toBe(true);
-      expect(severityAtLeast('warning', 'warning')).toBe(true);
-      expect(severityAtLeast('info', 'warning')).toBe(false);
+    it.each<[string, FailOn, [boolean, boolean, boolean]]>([
+      ['failOn none always returns false', 'none', [false, false, false]],
+      ['failOn critical only returns true for critical', 'critical', [true, false, false]],
+      ['failOn warning returns true for warning and critical', 'warning', [true, true, false]],
+    ])('%s', (_title, failOn, [critical, warning, info]) => {
+      expect(severityAtLeast('critical', failOn)).toBe(critical);
+      expect(severityAtLeast('warning', failOn)).toBe(warning);
+      expect(severityAtLeast('info', failOn)).toBe(info);
     });
   });
 
   describe('exitCodeFor', () => {
-    it('returns 0 when failOn is none regardless of severities', () => {
-      expect(exitCodeFor([], 'none')).toBe(0);
-      expect(exitCodeFor(['info'], 'none')).toBe(0);
-      expect(exitCodeFor(['warning'], 'none')).toBe(0);
-      expect(exitCodeFor(['critical'], 'none')).toBe(0);
-    });
-
-    it('returns 1 when failOn is critical and critical present', () => {
-      expect(exitCodeFor(['critical'], 'critical')).toBe(1);
-      expect(exitCodeFor(['critical', 'warning', 'info'], 'critical')).toBe(1);
-    });
-
-    it('returns 0 when failOn is critical but no critical', () => {
-      expect(exitCodeFor([], 'critical')).toBe(0);
-      expect(exitCodeFor(['info'], 'critical')).toBe(0);
-      expect(exitCodeFor(['warning', 'info'], 'critical')).toBe(0);
-    });
-
-    it('returns 1 when failOn is warning and warning or critical present', () => {
-      expect(exitCodeFor(['warning'], 'warning')).toBe(1);
-      expect(exitCodeFor(['critical'], 'warning')).toBe(1);
-      expect(exitCodeFor(['critical', 'warning', 'info'], 'warning')).toBe(1);
-    });
-
-    it('returns 0 when failOn is warning but only info', () => {
-      expect(exitCodeFor([], 'warning')).toBe(0);
-      expect(exitCodeFor(['info'], 'warning')).toBe(0);
+    it.each<[string, FailOn, Severity[][], number]>([
+      ['returns 0 when failOn is none regardless of severities', 'none', [[], ['info'], ['warning'], ['critical']], 0],
+      ['returns 1 when failOn is critical and critical present', 'critical', [['critical'], ['critical', 'warning', 'info']], 1],
+      ['returns 0 when failOn is critical but no critical', 'critical', [[], ['info'], ['warning', 'info']], 0],
+      ['returns 1 when failOn is warning and warning or critical present', 'warning', [['warning'], ['critical'], ['critical', 'warning', 'info']], 1],
+      ['returns 0 when failOn is warning but only info', 'warning', [[], ['info']], 0],
+    ])('%s', (_title, failOn, severityLists, code) => {
+      for (const severities of severityLists) expect(exitCodeFor(severities, failOn)).toBe(code);
     });
   });
 
@@ -256,7 +232,8 @@ describe('github', () => {
   });
 
   describe('isFilePath', () => {
-    it.each(['a.ts', 'a.py', 'a.c4', 'src/a.rs', 'src/A.cs', 'src/a.php', 'src/a.cpp', 'src/a.swift'])('%s is a file', (id) => {
+    // b591 H7: a file of every registered language (its first extension), plus a plan file.
+    it.each(['a.c4', ...LANGUAGES.descriptors.map((d) => `src/a${d.extensions[0]}`)])('%s is a file', (id) => {
       expect(isFilePath(id)).toBe(true);
     });
     it.each(['phofast.api.payments', 'shop.api', 'src/api/'])('%s is not a file', (id) => {

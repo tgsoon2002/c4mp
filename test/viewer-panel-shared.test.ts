@@ -1,42 +1,8 @@
-import vm from 'vm';
-import { loadPanelScripts } from './helpers/panelScripts';
+import { runPanel } from './helpers/panelScripts';
+import { all, mk, tag, textNoHtml as text, type FakeEl } from './helpers/viewer-harness';
 
 // P13-T9a: shared node "used by X, Y" under each child; unassigned node rows "file#fn" + line count.
-// Real viewer/panel.js in a vm with a minimal fake DOM (same harness style as viewer-panel-deps.test.ts).
-
-interface El {
-  tag: string; children: El[]; _classes: Set<string>; _text: string; _html: string; style: Record<string, string>;
-  onclick?: (ev?: unknown) => void; nodeType?: number; textContent: string; title: string;
-  appendChild(c: El): El; addEventListener(t?: string, fn?: unknown): void; focus(): void; classList: { add(c: string): void }; className: string; innerHTML: string;
-}
-
-function el(tag: string): El {
-  const e: El = {
-    tag, children: [], _classes: new Set(), _text: '', _html: '', style: {}, title: '',
-    appendChild(c) { e.children.push(c); return c; },
-    addEventListener() {},
-    focus() {},
-    classList: { add: (c: string) => { e._classes.add(c); } },
-    get className() { return [...e._classes].join(' '); },
-    set className(v: string) { e._classes = new Set(v.split(/\s+/).filter(Boolean)); },
-    get textContent() { return e._text; },
-    set textContent(v: string) { e._text = String(v); e.children = []; },
-    get innerHTML() { return e._html; },
-    set innerHTML(v: string) { e._html = String(v); e.children = []; },
-  };
-  return e;
-}
-
-function all(root: El, pred: (e: El) => boolean, out: El[] = []): El[] {
-  for (const c of root.children) { if (pred(c)) out.push(c); all(c, pred, out); }
-  return out;
-}
-function text(e: El): string {
-  return [e._text, ...e.children.map(c => (c.nodeType === 3 ? c._text : text(c)))].join(' ').replace(/\s+/g, ' ').trim();
-}
-
-const mk = (id: string, kind: string, name: string, children: any[], extra: object = {}): any =>
-  ({ id, kind, name, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false, ...extra });
+// Real viewer/panel.js in a vm on the shared fake DOM (runPanel).
 
 function fixture() {
   const orders = mk('shop.api.orders', 'component', 'Orders', []);
@@ -61,35 +27,11 @@ function fixture() {
 }
 
 function run() {
-  const panel = el('div');
-  const els: Record<string, El> = { panel, search: el('input'), 'search-results': el('div'), legend: el('div') };
-  let onSelect: (n: unknown) => void = () => {};
-  const selected: string[] = [];
-  const sandbox: Record<string, any> = {
-    console: { ...console, debug: () => {}, warn: () => {}, log: () => {} },
-    Set, Map, Array, Object, String, Number, JSON, Math, RegExp,
-    document: {
-      getElementById: (id: string) => els[id] ?? null,
-      createElement: (t: string) => el(t),
-      createTextNode: (t: string) => { const n = el('#text'); n.nodeType = 3; n._text = t; return n; },
-      head: el('head'),
-      addEventListener: () => {},
-    },
-    getComputedStyle: () => ({ getPropertyValue: () => '#888' }),
-  };
-  sandbox.window = sandbox;
-  sandbox.C4PM_DATA = fixture();
-  sandbox.C4PM_MAP = {
-    onSelect: (cb: (n: unknown) => void) => { onSelect = cb; },
-    flyTo: () => {}, select: (id: string) => { selected.push(id); }, overlays: {}, setOverlay: () => {},
-  };
-  vm.createContext(sandbox);
-  // P20-T11 (b232): panel.js reads window.C4PM_SETTINGS, so the settings module runs first (as in the page)
-  loadPanelScripts(sandbox);
-  return { panel, data: sandbox.C4PM_DATA, selected, select: (n: unknown) => onSelect(n) };
+  const data: any = fixture();
+  return { ...runPanel(data), data };
 }
 
-const usedByLines = (p: El) => all(p, e => e.className === 'pn-used-by').map(text);
+const usedByLines = (p: FakeEl) => all(p, e => e.className === 'pn-used-by').map(text);
 
 describe('P13-T9a: shared node panel', () => {
   test('"used by" line under each child; none for empty/absent usedBy; static paragraph kept', () => {
@@ -102,8 +44,8 @@ describe('P13-T9a: shared node panel', () => {
   test('resolved names are buttons that goTo; unresolved ids are plain text', () => {
     const h = run();
     h.select(h.data.root.children[1]);
-    const links = all(h.panel, e => e.className === 'pn-used-by-link');
-    expect(links.map(l => l.tag)).toEqual(['button', 'button', 'button']);
+    const links = all(h.panel, e => e.className.split(' ').includes('pn-used-by-link'));
+    expect(links.map(l => tag(l))).toEqual(['button', 'button', 'button']);
     links[1].onclick!();
     expect(h.selected).toEqual(['shop.api.users']);
     const raw = all(h.panel, e => e.className === 'pn-used-by-raw');
@@ -124,8 +66,8 @@ describe('P13-T9a: unassigned node panel', () => {
 });
 
 describe('P14-T15: Shared/Unassigned files by folder', () => {
-  const rowsOf = (p: El) => all(p, e => e.className.includes('pn-folder-row')).map(text);
-  const filesOf = (p: El) => all(p, e => e.className === 'pn-file-link');
+  const rowsOf = (p: FakeEl) => all(p, e => e.className.includes('pn-folder-row')).map(text);
+  const filesOf = (p: FakeEl) => all(p, e => e.className === 'pn-file-link');
 
   test('unassigned: folder rows with counts, file buttons, (no functions) suffix', () => {
     const h = run();
@@ -140,7 +82,7 @@ describe('P14-T15: Shared/Unassigned files by folder', () => {
     const h = run();
     h.select(h.data.root.children[2]);
     filesOf(h.panel)[0].onclick!();
-    const h2 = all(h.panel, e => e.tag === 'h2');
+    const h2 = all(h.panel, e => tag(e) === 'h2');
     expect(h2.map(text)).toEqual(['src/dead.ts']);
   });
 

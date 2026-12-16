@@ -54,9 +54,12 @@
     if (isHolder(n)) return 1;   // C1 A1 (b828): a holder (the C1 context) is never a bubble; its children are the top level
     if (!map.autoLevel) return n.depth <= map.lockDepth ? 1 : 0;
     if (follows(n)) return openness(n.parent);   // b786: a following code box opens as far as its parent
-    // C1 C1 (b833): the system under a holder (its first child of a kind that needs code; persons and externals need none) measures
-    // the holder's rect, the whole C1 picture: open at the C1 Fit on any window shape, closed again when zoomed out past it (Up).
-    const m = isHolder(n.parent) && n.parent.children.find(c => window.C4PM_MODE.needsCode(c.kind)) === n ? n.parent : n;
+    // C1 C1 (b833) + p42 L2 (b1231): every own system under a holder (kind 'system', as arrangeOutside holderSystems)
+    // measures the holder's rect, the whole C1 picture: open at the C1 Fit on any window shape, closed again when zoomed
+    // out past it (Up). EXT-3 (b330): so does an external that holds containers (beside the row of own systems): its
+    // services show at the C1 Fit with ours, and the relations cross to them. Persons stay bubbles.
+    const top = isHolder(n.parent) && (n.kind === 'system' || n.kind === 'external');
+    const m = top ? n.parent : n;
     const early = !!(map.openEarly && map.openEarly.has(n.id));
     const band = early && map.openBand ? Math.max(120, map.ch - map.openBand.top - map.openBand.bottom) : map.ch;   // b786: early ids measure against the visible band
     const f = Math.max(m.w * map.cam.s / map.cw, m.h * map.cam.s / band);
@@ -220,13 +223,27 @@
     }
   }
 
+  // b893: the OS "reduce motion" preference, read live from one MediaQueryList. Under it the map moves nothing by itself:
+  // the camera jumps instead of flying (flyTo), a region opens at once instead of easing open (render.js stepNode), and
+  // the selection / lit glows stay steady instead of pulsing (pulse).
+  const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function reduceMotion() { return !!(motionQuery && motionQuery.matches); }
+  // The glow pulse at time t (ms) from 0 to 1 (period about 1.4 s); 1, steady, under reduced motion.
+  function pulse(t) { return reduceMotion() ? 1 : 0.5 + 0.5 * Math.sin((t || 0) / 220); }
+
   // Fly to (animate camera)
   function flyTo(target) {
     const { map } = st();
     cancelAnimationFrame(map.anim);
+    // b1289: no flight until the map has a size and a finite target; a bad camera jumps
+    if (!(map.cw > 0) || !(map.ch > 0) || !(target && target.s > 0)) return;
+    if (!map.cam || !(map.cam.s > 0)) {
+      map.cam = target;
+      st().requestDraw();
+      return;
+    }
     const from = { ...map.cam };
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) {
+    if (reduceMotion()) {   // b893: jump, no flight
       map.cam = target;
       st().requestDraw();
       return;
@@ -253,5 +270,5 @@
   // b858 S3: the drawn world rect of a node inside a fill (render.js stepNode sets n._W), else the node itself.
   function worldOf(n) { const m = st().map; return (n && m.alpha && m.alpha[n.id] > 0 && n._W) || n; }
 
-  window.C4PM_CAM = { MAX_S, clamp, fitCam, worldOf, fitCamIn, minS, maxS, lerp, smooth, openness, follows, xf, followFill, leafCard, toScreen, offScreen, scr, hitTest, zoomAt, flyTo, focusNode };
+  window.C4PM_CAM = { MAX_S, clamp, fitCam, worldOf, fitCamIn, minS, maxS, lerp, smooth, openness, follows, xf, followFill, leafCard, toScreen, offScreen, scr, hitTest, zoomAt, flyTo, focusNode, reduceMotion, pulse };
 })();

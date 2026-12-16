@@ -1,0 +1,21 @@
+{
+  "name": "@c4mp/lang-java",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": {
+    "c4mp": ">=0.11.0"
+  },
+  "main": "dist/index.js",
+  "languages": [
+    "java"
+  ],
+  "grammars": [
+    {
+      "name": "java",
+      "file": "grammars/java.wasm",
+      "sha256": "3c9cd42496cc5343715347ef80bc9df0d1832349b302029e0e1f2302c2132a65"
+    }
+  ],
+  "description": "Java language pack for c4mp: outline, imports, resolver (package declarations, Maven and Gradle layouts), calls, tests and the Maven and Gradle test runners",
+  "license": "Apache-2.0"
+}

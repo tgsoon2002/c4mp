@@ -6,11 +6,11 @@ import { attachBoard } from '../src/board/view';
 import { editList, joinDescription, sameDoc } from '../src/board/fields';
 import { BOARD_KINDS, BOARD_DESCRIPTION_MAX, BOARD_OUTCOME_MAX } from '../src/constants';
 import type { BoardFile, BoardItem, ViewModel } from '../src/types';
+import { boardItem, rawBoardItem } from './helpers/boardItems';
 
 // B41: description, docs, outcome, size (all optional) and the kinds decision / question.
-const base = { id: 'b1', title: 'T', kind: 'task', status: 'planned' };
-const text = (extra: Record<string, unknown>) => JSON.stringify({ schemaVersion: 1, boards: [{ id: 'm', name: 'M', items: [{ ...base, ...extra }] }] });
-const item = (extra: Partial<BoardItem> = {}): BoardItem => ({ ...base, dependsOn: [], links: [], tags: [], ...extra });
+const text = (extra: Record<string, unknown>) => JSON.stringify({ schemaVersion: 1, boards: [{ id: 'm', name: 'M', items: [rawBoardItem('b1', { title: 'T', ...extra })] }] });
+const item = (extra: Partial<BoardItem> = {}): BoardItem => boardItem('b1', { title: 'T', ...extra });
 const file = (i: BoardItem): BoardFile => ({ schemaVersion: 1, boards: [{ id: 'm', name: 'M', items: [i] }] });
 const rules = (i: BoardItem, fileExists?: (p: string) => boolean) =>
   checkBoard(file(i), null, { today: '2026-10-21', fileExists }).map((f) => `${f.severity}:${f.rule}`);
@@ -69,6 +69,19 @@ describe('tolerant parser: unknown item keys', () => {
     expect(Object.keys(o).slice(-2)).toEqual(['color', 'nested']);
     expect(o.nested).toEqual({ a: [1] });
     expect(serializeBoard(parseBoard(out).data!)).toBe(out);
+  });
+
+  it('b778: unknown keys named constructor, toString and __proto__ survive a read + write byte for byte', () => {
+    // JSON.parse keeps "__proto__" as an own key; JSON.stringify writes it back, so `t` is the file as written.
+    const raw = '{"schemaVersion":1,"boards":[{"id":"m","name":"M","items":[{"id":"b1","title":"T","kind":"task","status":"planned",' +
+      '"dependsOn":[],"links":[],"tags":[],"constructor":"c","toString":{"a":1},"__proto__":{"x":2}}]}]}';
+    const t = JSON.stringify(JSON.parse(raw), null, 2) + '\n';
+    expect(t).toContain('"__proto__": {');
+    const r = parseBoard(t);
+    expect(r.issues).toEqual([]);
+    expect(r.notes).toHaveLength(3);
+    const out = serializeBoard(r.data!);
+    expect(out).toBe(t);
   });
 });
 

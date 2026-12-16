@@ -19,13 +19,18 @@ import type { QueryBase, QueryContext } from './query/context';
 import { QueryError } from './query/errors';
 import { findElements, outlineFile, ROW_KINDS } from './query/find';
 import type { RowKind } from './query/find';
+import { parseWith, withLinks } from './query/outlineLinks';
+import type { OutlineWith } from './query/outlineLinks';
 import { showTarget } from './query/show';
 import { searchContent } from './query/search';
 import { depsOf } from './query/deps';
 import { callersOf, callsOf } from './query/calls';
 import { planPath } from './query/planPath';
+import { shortestPath } from './query/shortestPath';
 import { registerPlanCommand } from './cli/planGroup';
-import { formatFind, formatOutline, formatShow, formatDeps, formatCalls, formatCallers, formatSearch, formatError, formatJson, formatPlanPath } from './query/format';
+import { formatFind, formatOutline, formatShow, formatDeps, formatCalls, formatCallers, formatSearch, formatError, formatJson, formatPlanPath, formatShortestPath } from './query/format';
+import { errorText } from './util/text';
+import { resetLogCache } from './log';
 
 type Opts = Record<string, unknown>;
 
@@ -54,28 +59,48 @@ function runQuery<T extends object>(
 function runBaseQuery<T extends object>(
   opts: Opts,
   deps: QueryCliDeps,
-  run: (base: QueryBase) => T,
+  run: (base: QueryBase) => T | Promise<T>,
   format: (result: T) => string,
-): void {
-  try {
-    // log() (src/log.ts) prints debug lines with console.log, i.e. to stdout, when C4MP_DEBUG is set.
-    // Send them to stderr while the query runs so stdout carries only the result (one JSON object with --json).
-    const stdoutLog = console.log;
-    let result: T;
-    console.log = console.error;
-    try {
-      result = run(openQueryBase(path.resolve(opts.repo as string), { cli: deps.buildCliConfig(opts) }));
-    } finally {
-      console.log = stdoutLog;
-    }
-    console.log(opts.json ? formatJson(result) : format(result));
-  } catch (err) {
+): void | Promise<void> {
+  const fail = (err: unknown): void => {
     if (err instanceof QueryError) {
       console.error(formatError(err));
     } else {
-      console.error(`error: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`error: ${errorText(err)}`);
     }
     process.exitCode = 1;
+  };
+  const print = (result: T): void => console.log(opts.json ? formatJson(result) : format(result));
+  try {
+    // log() (src/log.ts) writes its debug lines to stderr (b745); any other console.log is sent to stderr too while
+    // the query runs, so stdout carries only the result (one JSON object with --json).
+    const stdoutLog = console.log;
+    let result: T | Promise<T>;
+    console.log = console.error;
+    try {
+      result = run(openQueryBase(path.resolve(opts.repo as string), { cli: deps.buildCliConfig(opts) }));
+    } catch (err) {
+      console.log = stdoutLog;
+      throw err;
+    }
+    if (!(result instanceof Promise)) {
+      console.log = stdoutLog;
+      print(result);
+      return;
+    }
+    // b734: search --regex answers through a worker (a Promise); every other query stays synchronous
+    return result.then(
+      (r) => {
+        console.log = stdoutLog;
+        print(r);
+      },
+      (err: unknown) => {
+        console.log = stdoutLog;
+        fail(err);
+      },
+    );
+  } catch (err) {
+    fail(err);
   }
 }
 
@@ -86,7 +111,7 @@ function withCommon(cmd: Command): Command {
 
 /**
  * P15-T7c: `c4mp mcp` serves the query tools over stdio (JSON-RPC, one message per line) until stdin closes.
- * Decision 11: stdout carries only protocol messages. C4MP_DEBUG is removed (log() would print to stdout), scans are
+ * Decision 11: stdout carries only protocol messages. C4MP_DEBUG is removed (no debug lines in the client's log), scans are
  * already quiet, serve() sends console.log to stderr. A missing repo or an invalid config is reported on stderr with
  * exit code 1 before anything is served (the first context is built here and handed to the tools, so it is not wasted).
  */
@@ -99,8 +124,8 @@ function registerMcpCommand(program: Command, deps: QueryCliDeps): void {
   );
   mcpCmd.action(async (opts: Opts) => {
     delete process.env.C4MP_DEBUG;
-    delete process.env.C4MP_DEBUG;
     delete process.env.C4PM_DEBUG;
+    resetLogCache();   // b1217: log() caches the setting
     const repoRoot = path.resolve(opts.repo as string);
     try {
       if (!fs.existsSync(repoRoot) || !fs.statSync(repoRoot).isDirectory()) {
@@ -111,7 +136,7 @@ function registerMcpCommand(program: Command, deps: QueryCliDeps): void {
       const server = createMcpServer({ name: CMD_NAME, version: TOOL_VERSION.split('@')[1], tools: buildTools(repoRoot, cli, ctx) });
       await server.serve(process.stdin, process.stdout);
     } catch (err) {
-      console.error(err instanceof QueryError ? formatError(err) : `error: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(err instanceof QueryError ? formatError(err) : `error: ${errorText(err)}`);
       process.exitCode = 1;
     }
   });
@@ -139,6 +164,20 @@ function registerPlanPathCommand(program: Command, deps: QueryCliDeps): void {
     ],
   ));
 }
+/** b1030: `c4mp path <a> <b>`: the shortest chain of code arrows between two components (any container). Read-only. */
+function registerPathCommand(program: Command, deps: QueryCliDeps): void {
+  addExamples(
+    withCommon(program.command('path <a> <b>').description(
+      'The shortest chain of code arrows between two components, any container, layers ignored: one line per hop with its ' +
+        'weight, then the hop count. Tries a to b, then b to a (the output says which); "no path" is a plain answer, not an ' +
+        'error. Among equal-length paths the heavier arrow comes first. Read-only: writes nothing',
+    )).action((a: string, b: string, opts: Opts) => runQuery(opts, deps, (ctx) => shortestPath(ctx, a, b), formatShortestPath)),
+    [
+      'c4mp path app.api.cli app.api.store --repo .',
+      'c4mp path Cli Store --repo . --json',
+    ],
+  );
+}
 
 export function registerQueryCommands(program: Command, deps: QueryCliDeps): void {
   const findCmd = withCommon(
@@ -165,7 +204,7 @@ export function registerQueryCommands(program: Command, deps: QueryCliDeps): voi
           'Skips binary files, files over 1 MB and ignored folders. Read-only: writes nothing. A text starting with - needs -- before it',
       ),
   )
-    .option('--regex', 'treat the text as a regular expression')
+    .option('--regex', 'treat the text as a regular expression (time budget 5 s, C4MP_REGEX_BUDGET_MS; over it the search fails)')
     .option('--case', 'case-sensitive')
     .option('--ext <list>', 'only these extensions, comma separated (e.g. .html,.css)')
     .option('--max <n>', 'most hits to return (1-1000, default 50)')
@@ -212,9 +251,15 @@ export function registerQueryCommands(program: Command, deps: QueryCliDeps): voi
           'A .json file lists its keys (array elements that are objects as [i]), ' +
           'a .md file its headings, a .c4 file its plan elements and test blocks, named a › b. Read-only: writes nothing',
       ),
-  ).action((file: string, opts: Opts) =>
-    runBaseQuery(opts, deps, (base) => outlineFile(base, file), formatOutline),
-  );
+  )
+    .option('--with <list>', 'with --json: add callers (count per function) and/or items (board item ids), e.g. callers,items')
+    .action((file: string, opts: Opts) =>
+      runBaseQuery(opts, deps, (base) => {
+        const wanted = opts.with === undefined ? new Set<OutlineWith>() : parseWith(String(opts.with));
+        const outline = outlineFile(base, file);
+        return wanted.size === 0 ? outline : withLinks(base.full(), outline, wanted);
+      }, formatOutline),
+    );
 
   const depsCmd = addScanOptions(withCommon(
     program
@@ -263,6 +308,7 @@ export function registerQueryCommands(program: Command, deps: QueryCliDeps): voi
 
   registerMcpCommand(program, deps);
   registerPlanPathCommand(program, deps);
+  registerPathCommand(program, deps);
 
   addExamples(findCmd, [
     'c4mp find createOrder --repo .              find by name',

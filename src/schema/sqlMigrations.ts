@@ -4,6 +4,7 @@ import { splitStatements, tokenize } from './sqlTokens';
 import type { Statement, Tok } from './sqlTokens';
 import { fieldLocation } from './types';
 import type { Field, RecordType, SchemaModel, UnsupportedFile } from './types';
+import { errorText } from '../util/text';
 
 // P23 (b212 D3): the SQL migrations reader. Applies the migration files in order and returns the FINAL schema.
 // Pure over file contents (applySqlFiles) plus a thin file reader (readSqlSchema). Postgres first; MySQL and
@@ -674,7 +675,7 @@ export function applySqlFiles(files: { file: string; text: string }[]): SchemaMo
         apply(c, st);
       } catch (err) {
         // a bug in this parser must not hide the rest of the history; the statement is reported, not dropped
-        unsup(c, st.line, head(st.toks) || 'statement', `parser error: ${err instanceof Error ? err.message : String(err)}`);
+        unsup(c, st.line, head(st.toks) || 'statement', `parser error: ${errorText(err)}`);
       }
     }
   }

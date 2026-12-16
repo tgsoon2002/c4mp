@@ -1,6 +1,7 @@
 import { attachBoard } from '../src/board/view';
 import { BOARD_KINDS, BOARD_SIZES, BOARD_STATUSES, PLAN_PRIORITIES } from '../src/constants';
-import type { BoardFile, BoardItem, PlanFinding, ViewKind, ViewModel, ViewNode } from '../src/types';
+import type { BoardFile, PlanFinding, ViewKind, ViewModel, ViewNode } from '../src/types';
+import { boardItem as item } from './helpers/boardItems';
 
 const U_WEB = '00000000-0000-4000-8000-000000000002';
 const U_AUTH = '00000000-0000-4000-8000-000000000003';
@@ -19,8 +20,6 @@ function model(): ViewModel {
     edges: [], drift: null, planFindings: [], files: [],
   };
 }
-const item = (id: string, extra: Partial<BoardItem> = {}): BoardItem =>
-  ({ id, title: `T${id}`, kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [], ...extra });
 const find = (n: ViewNode, id: string): ViewNode | undefined => (n.id === id ? n : n.children.map((c) => find(c, id)).find(Boolean));
 
 describe('attachBoard', () => {

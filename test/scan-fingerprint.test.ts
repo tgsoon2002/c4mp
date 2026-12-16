@@ -4,7 +4,7 @@ import * as path from 'path';
 import { loadConfig } from '../src/config';
 import { tryResolveProject } from '../src/outputs';
 import { loadQueryContext } from '../src/query/context';
-import { computeFingerprint, isStale, withFingerprint } from '../src/scan/fingerprint';
+import { computeFingerprint, isStale, staleness, withFingerprint } from '../src/scan/fingerprint';
 
 const SAMPLE = path.join(__dirname, 'fixtures', 'sample');
 
@@ -70,6 +70,20 @@ describe('computeFingerprint', () => {
     expect(isStale(ctx)).toBe(false);
     edit(path.join(dir, 'plan.c4'), 'system a "A3"\n');
     expect(isStale(ctx)).toBe(true);
+  });
+
+  // SCAN-4 (b322): the code fingerprint leaves the .c4 files out, so a plan-only edit reads as 'plan', a source edit as 'code'.
+  it('staleness: fresh, plan (only .c4 changed), code (a source changed)', () => {
+    const ctx = withFingerprint(loadQueryContext(dir));
+    expect(ctx.codeFingerprint).toMatch(/^[0-9a-f]{40}$/);
+    expect(staleness(ctx).state).toBe('fresh');
+    edit(path.join(dir, 'plan.c4'), 'system a "A4"\n');
+    const afterPlan = staleness(ctx);
+    expect(afterPlan).toMatchObject({ state: 'plan', now: { code: ctx.codeFingerprint } });
+    expect(afterPlan.now.full).toBe(computeFingerprint(dir, ctx.config, ctx.extraExtensions));
+    edit(path.join(dir, 'api', 'src', 'server.ts'), 'export const touched = 3;\n');
+    expect(staleness(ctx).state).toBe('code');
+    expect(staleness({ ...ctx, codeFingerprint: '' }).state).toBe('code');   // unknown code fingerprint: never 'plan'
   });
 
   // STOR-4 (b336, A17): a migration is no scanned source; the extra extensions the Query layer passes bring it in.

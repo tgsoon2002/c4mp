@@ -1,11 +1,9 @@
 import path from 'path';
 import { buildView } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { FakeEl } from './helpers/viewer-harness';
+import { type FakeEl, runViewerScripts, settleAsync } from './helpers/viewer-harness';
 
 // b644 (SV10): Save layout in a served page (controls.js downloadLayout -> saveLayout -> POST api/layout).
 
-const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 const LAYOUT = { version: 2, nodes: { api: { rx: 1, ry: 2, rw: 3, rh: 4 } } };
 
 interface Call { method: string; path: string; body: any }
@@ -70,7 +68,7 @@ describe('Save layout in a served page (b644 SV10)', () => {
     const s = setup();
     s.click();
     s.pending[0].resolve(answer(200, { ok: true, report: { applied: 1, files: [{ file: 'a.c4' }], failed: [] }, stamp: 'p2' }));
-    await settle();
+    await settleAsync();
     expect(s.hint.textContent).toBe('Saved 1 shape(s) to a.c4. The map reloads with the plan.');
     expect(s.sb.C4PM_STATE.map.history.undo).toHaveLength(0);
     expect(s.live.stamps.plan).toBe('p2');
@@ -80,13 +78,13 @@ describe('Save layout in a served page (b644 SV10)', () => {
     const s = setup();
     s.click();
     s.pending[0].resolve(answer(200, { ok: true, report: { applied: 0, files: [], failed: [] }, stamp: null }));
-    await settle();
+    await settleAsync();
     expect(s.hint.textContent).toBe('Nothing changed: the plan already has this layout.');
     expect(s.live.stamps.plan).toBe('p1');
     const t = setup();
     t.click();
     t.pending[0].resolve(answer(200, { ok: true, report: { applied: 1, files: [{ file: 'a.c4' }], failed: [{ reason: 'no such box' }] }, stamp: 'p2' }));
-    await settle();
+    await settleAsync();
     expect(t.hint.textContent).toBe('Saved 1 shape(s) to a.c4. The map reloads with the plan. 1 shape(s) failed: no such box.');
   });
 
@@ -99,7 +97,7 @@ describe('Save layout in a served page (b644 SV10)', () => {
     const s = setup();
     s.click();
     s.pending[0].resolve(answer(status, json));
-    await settle();
+    await settleAsync();
     expect(s.hint.textContent).toBe(text);
     expect(s.sb.C4PM_STATE.map.history.undo).toHaveLength(1);
     const b = s.hint.children.find(c => c.textContent === 'Download c4mp-layout.json')!;
@@ -114,7 +112,7 @@ describe('Save layout in a served page (b644 SV10)', () => {
     const s = setup();
     s.click();
     s.pending[0].reject(new Error('x'));
-    await settle();
+    await settleAsync();
     expect(s.hint.textContent).toBe('Save failed: c4mp serve is not running. Your edits are kept.');
     expect(s.sb.C4PM_STATE.map.history.undo).toHaveLength(1);
   });
@@ -130,7 +128,7 @@ describe('Save layout in a served page (b644 SV10)', () => {
     const s = setup();
     s.click();
     s.pending[0].resolve(answer(409, {}));
-    await settle();
+    await settleAsync();
     expect(s.hint._html).toBe('');
   });
 });

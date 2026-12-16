@@ -30,7 +30,7 @@
   const { esc, plural, getOwnerNode, getOwnerLabel, findElementsInFile, root, ownRenderer, parents, syncParents, kidsOf,
     collectDeps, entryKind, partWord, isStorageNode, claimMatchesFn, findMatchingClaim, findNodeById } = P.vm;
   const { highlightC4Line, renderCodeBlock, section, renderBreadcrumb, goTo, renderUidRow, hasNoCode, renderMetaPills,
-    renderFindingsList, renderChildrenList, renderVscodeLink, KIND_NOTE, sharedListOpts, unassignedListOpts } = P.kit;
+    renderFindingsList, renderChildrenList, renderSourceLink, KIND_NOTE, sharedListOpts, unassignedListOpts } = P.kit;
   const { ownerButton, showFile } = P.file;
   const { renderIoNode } = P.io;
   const { renderStorageNode } = P.storage;
@@ -60,7 +60,8 @@
     }
     // P14-T44b: plan-only node (ViewNode.planOnly from T44a), not the L4 `planned` field.
     // C1 A2 (b829): only for a kind that needs code (C4PM_MODE.needsCode, from KIND_TABLE): never on a person or an external.
-    if (node.planOnly && (!window.C4PM_MODE || window.C4PM_MODE.needsCode(node.kind))) {
+    // b1265: not on a page where no code was read (data.noCode): nobody looked.
+    if (node.planOnly && !data.noCode && (!window.C4PM_MODE || window.C4PM_MODE.needsCode(node.kind))) {
       const planned = document.createElement('div');
       planned.className = 'pn-planned';
       planned.textContent = 'planned (no code yet)';
@@ -94,10 +95,10 @@
     barLabel.innerHTML = `<span>${esc(node.weight)} ${plural(node.weight, 'line')}</span><span>${Math.round(node.weight / parentNode.weight * 100)}% of parent</span>`;
     barSection.appendChild(barLabel);
     const barContainer = document.createElement('div');
-    barContainer.className = 'pn-bar-container';
+    barContainer.className = 'pn-bar-container ui-track';
     const barFill = document.createElement('div');
     barFill.className = 'pn-bar-fill';
-    barFill.style.width = (node.weight / parentNode.weight * 100) + '%';
+    barFill.style.width = (node.weight / parentNode.weight * 100) + '%';   // data width; css-guard: dynamic
     barContainer.appendChild(barFill);
     barSection.appendChild(barContainer);
     return barSection;
@@ -117,8 +118,9 @@
       sec.appendChild(d);
     };
     const folder = o.folder === '.' ? 'the repo root' : o.folder;
-    const hasScan = o.kind === 'scanned' || o.kind === 'both';
+    const hasScan = !data.noCode && (o.kind === 'scanned' || o.kind === 'both');   // b1265: no code read, nothing scanned
     const hasPlan = o.kind === 'plan' || o.kind === 'both';
+    if (data.noCode && !(hasPlan && o.planFile) && !o.rule) return null;
     if (hasScan) {
       line('Found by scanning the code.' + (folder ? ' Folder: ' + folder : '') + (o.manifest ? '. Manifest: ' + o.manifest : ''));
     }
@@ -132,7 +134,7 @@
       line('Note: ' + o.rule);
     }
     const empty = !kidsOf(node).length;
-    if (empty && (node.kind === 'container' || node.kind === 'subregion' || node.kind === 'component')) {
+    if (empty && !data.noCode && (node.kind === 'container' || node.kind === 'subregion' || node.kind === 'component')) {
       if (hasScan) line('Empty: no source files were parsed in ' + (folder || 'its folder') + '.');
       else if (o.kind === 'plan') line('Empty: nothing in the plan links to code yet.');
     }
@@ -198,13 +200,13 @@
       kindSpan.textContent = cl.kind;
       row.appendChild(kindSpan);
       const pathSpan = document.createElement('span');
-      pathSpan.className = 'pn-claim-path';
+      pathSpan.className = 'pn-claim-path ui-ellipsis';
       const label = cl.kind === 'function' ? `${cl.path}#${cl.fn}` : cl.path;
       pathSpan.textContent = label;
       pathSpan.title = label;
       row.appendChild(pathSpan);
-      // T12b: "N fn" from ownedCount (T2c); absent = not computed, show nothing
-      if (typeof cl.ownedCount === 'number') {
+      // T12b: "N fn" from ownedCount (T2c); absent = not computed, show nothing (b1265: nor when no code was read: always 0)
+      if (typeof cl.ownedCount === 'number' && !data.noCode) {
         const metaLine = document.createElement('div');
         metaLine.className = 'pn-claim-meta';
         let txt = `${cl.ownedCount} fn`;
@@ -262,10 +264,12 @@
     }
     if (pl.source && pl.source.file) {
       const line = pl.source.line || 1;
-      const src = document.createElement(data.repoPath ? 'a' : 'span');   // b914: no absolute path (source-less page) -> plain text, no link
-      src.className = 'pn-vscode-link';
-      if (data.repoPath) src.href = 'vscode://file/' + encodeURI(data.repoPath + '/' + pl.source.file) + ':' + line;
-      src.textContent = pl.source.file + ':' + line;
+      let src = renderSourceLink(pl.source.file, line, pl.source.file + ':' + line);
+      if (!src) {   // b914: no absolute path (source-less page) -> plain text, no link
+        src = document.createElement('span');
+        src.className = 'pn-vscode-link';
+        src.textContent = pl.source.file + ':' + line;
+      }
       sec.appendChild(src);
     }
     return sec;
@@ -287,7 +291,7 @@
     sec.appendChild(range);
     sec.appendChild(renderCodeBlock(pb.lines, start, highlightC4Line));
     const empty = !node.children || !node.children.length;
-    if (empty && (node.kind === 'system' || node.kind === 'container')) {
+    if (empty && !data.noCode && (node.kind === 'system' || node.kind === 'container')) {
       const fqn = node.kind === 'container' ? '<system-id>.<container-id>' : '<system-id>';
       console.debug(PANEL_TAG, 'renderPlanBlock: empty-container hint', { id: node.id });
       const hint = document.createElement('div');
@@ -352,7 +356,7 @@
       row.className = 'pn-rel';
       row.appendChild(document.createTextNode('→ '));
       const btn = document.createElement('button');
-      btn.className = 'pn-rel-target';
+      btn.className = 'pn-rel-target ui-link';
       btn.title = target.id;
       btn.textContent = target.name;
       btn.onclick = () => { console.debug(PANEL_TAG, 'relation target click', { id: target.id }); goTo(target.id); };
@@ -386,7 +390,7 @@
       dateSpan.textContent = entry.date;
       row.appendChild(dateSpan);
       const msg = document.createElement('span');
-      msg.className = 'pn-history-message';
+      msg.className = 'pn-history-message ui-ellipsis';
       msg.textContent = entry.message;
       msg.title = entry.message;
       row.appendChild(msg);
@@ -491,7 +495,7 @@
       if (relsSec) panel.appendChild(relsSec);
       addTests();
 
-      if (node.claims && node.claims.length) {
+      if (node.claims && node.claims.length && !data.noCode) {   // b1265: its children are plan functions there, not files
         const owned = node.children.reduce((s, c) => s + (c.children ? c.children.length : 0), 0);
         const ownsSec = section('Owns', `${owned} element${owned === 1 ? '' : 's'} across ${node.children.length} file${node.children.length === 1 ? '' : 's'}`);
         // T12b: one row per file slice: path + the function names it owns here
@@ -554,7 +558,7 @@
       const findings = renderFindingsList(node.findings);
       if (findings) panel.appendChild(findings);
     } else if (node.kind === 'context') {
-      // C1-CTX: the C1 frame (our system, its persons and externals): what it holds, nothing of its own. C1 A1 (b828): it is a
+      // C1-CTX: the C1 frame (our own systems, their persons and externals): what it holds, nothing of its own. C1 A1 (b828): it is a
       // holder now (no box, no hit, no tree row or search hit), so only a kept or shared selection of its id ('sel=__c1__') shows this.
       const childList = renderChildrenList(node, 'Contains');
       if (childList) panel.appendChild(childList);
@@ -627,11 +631,11 @@
         const sec = section('Source');
         sec.appendChild(renderCodeBlock(node.code, node.line || 1));
         panel.appendChild(sec);
-        const vlink = renderVscodeLink(node);
+        const vlink = renderSourceLink(node.file, node.line || 1);
         if (vlink) panel.appendChild(vlink);
       }
 
-      panel.appendChild(renderCallsSection(node));
+      if (!data.noCode) panel.appendChild(renderCallsSection(node));
       addTests();
       panel.appendChild(renderTraceBack(node));
 
@@ -652,7 +656,7 @@
     // system/slice/shared/unassigned don't carry node.file; function/method already handled it
     // next to the Source block; file/class fall through to here)
     if (node.kind !== 'function' && node.kind !== 'method') {
-      const vlink = renderVscodeLink(node);
+      const vlink = renderSourceLink(node.file, node.line || 1);
       if (vlink) panel.appendChild(vlink);
     }
   }

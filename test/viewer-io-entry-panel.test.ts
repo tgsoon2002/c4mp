@@ -1,6 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { loadViewer, SEARCH_IDS, serializeText, SETTINGS_IDS, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { IoCard, ViewModel, ViewNode } from '../src/types';
 
@@ -22,10 +20,7 @@ function withIo(m: ViewModel, design: string | null = CARD.design!): ViewModel {
   walk(m.navView!.root, n => { if (n.id === 'shop.web.home') { n.io = { ...CARD, design: design ?? undefined }; if (design === null) delete n.io.design; } });
   return m;
 }
-function load(m: ViewModel, hash: string): HarnessResult {
-  return runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'], globals: { location: { href: 'file:///x.html' + hash, hash } } });
-}
-const win = (h: HarnessResult) => h.sandbox.window as any;
+const load = (m: ViewModel, hash: string) => loadViewer(m, { extraIds: [...SETTINGS_IDS, ...SEARCH_IDS], hash });
 
 describe('IO panel: Design section', () => {
   const panelFor = (design: string | null) => {

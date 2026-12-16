@@ -1,6 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { fakeLocation, loadViewer, settle } from './helpers/viewer-harness';
 import { ioModel, loadSample } from './helpers/nav-view';
 import type { ViewModel } from '../src/types';
 
@@ -10,13 +8,8 @@ const SCREEN = '#5B4FC9';          // --screen in the harness's fake getComputed
 
 interface Api { draw(): void; flyTo(id: string): void }
 
-function settle(r: HarnessResult) {
-  r.frames.runToCompletion();
-  for (let i = 0; i < 60; i++) r.frames.flush();
-}
-
 function load(model: ViewModel, focusId: string, hash = '') {
-  const h = runViewerScripts(renderViewHtml(model), hash ? { globals: { location: { href: 'file:///x.html' + hash, hash } } } : undefined);
+  const h = loadViewer(model, hash ? { globals: { location: fakeLocation(hash) } } : undefined);
   settle(h);
   const api = h.sandbox.C4PM_MAP as unknown as Api;
   api.flyTo(focusId);   // open the region so its children draw as bubbles

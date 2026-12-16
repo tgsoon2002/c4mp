@@ -1,0 +1,353 @@
+{
+  "name": "c4mp",
+  "displayName": "C4MP",
+  "description": "C4MP plan, board and code map inside VS Code.",
+  "publisher": "tgsoon2002",
+  "version": "0.13.0",
+  "license": "Apache-2.0",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./out/editors/vscode/src/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "categories": [
+    "Visualization",
+    "Linters",
+    "Other"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/.c4mp/config.json",
+    "workspaceContains:**/.c4pm/config.json",
+    "workspaceContains:**/.c4mp/projects/**/*.c4",
+    "workspaceContains:**/.c4pm/projects/**/*.c4"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "restrictedConfigurations": [
+        "c4mp.path",
+        "c4mp.extraArgs"
+      ]
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "plaintext",
+        "filenamePatterns": [
+          "/c4mp-plan/**/Plan: *"
+        ]
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "c4mp",
+          "title": "C4MP",
+          "icon": "media/c4mp-mark.svg"
+        }
+      ]
+    },
+    "views": {
+      "c4mp": [
+        {
+          "type": "webview",
+          "id": "c4mp.you",
+          "name": "You"
+        },
+        {
+          "type": "webview",
+          "id": "c4mp.settings",
+          "name": "Settings and tools"
+        },
+        {
+          "type": "webview",
+          "id": "c4mp.board",
+          "name": "My board"
+        },
+        {
+          "type": "webview",
+          "id": "c4mp.checks",
+          "name": "Plan checks (optional)",
+          "visibility": "collapsed"
+        },
+        {
+          "type": "webview",
+          "id": "c4mp.file",
+          "name": "This file (optional)",
+          "visibility": "collapsed"
+        },
+        {
+          "type": "webview",
+          "id": "c4mp.arch",
+          "name": "Architecture (optional)",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "c4mp.init",
+        "title": "C4MP: Init Plan Here"
+      },
+      {
+        "command": "c4mp.serve.start",
+        "title": "C4MP: Start Live Serve"
+      },
+      {
+        "command": "c4mp.serve.stop",
+        "title": "C4MP: Stop Live Serve"
+      },
+      {
+        "command": "c4mp.serve.copyLink",
+        "title": "C4MP: Copy Serve Link"
+      },
+      {
+        "command": "c4mp.openMap",
+        "title": "C4MP: Open Map"
+      },
+      {
+        "command": "c4mp.export",
+        "title": "C4MP: Export Map..."
+      },
+      {
+        "command": "c4mp.check",
+        "title": "C4MP: Check Project"
+      },
+      {
+        "command": "c4mp.setProjectFolder",
+        "title": "C4MP: Set Project Folder..."
+      },
+      {
+        "command": "c4mp.report",
+        "title": "C4MP: Report a Problem..."
+      },
+      {
+        "command": "c4mp.version",
+        "title": "C4MP: Show Version"
+      },
+      {
+        "command": "c4mp.start",
+        "title": "C4MP: Start Engine"
+      },
+      {
+        "command": "c4mp.reveal",
+        "title": "C4MP: Reveal"
+      },
+      {
+        "command": "c4mp.openFile",
+        "title": "C4MP: Open File"
+      },
+      {
+        "command": "c4mp.planForFile",
+        "title": "C4MP: Plan for File"
+      },
+      {
+        "command": "c4mp.newItem",
+        "title": "C4MP: New Item"
+      },
+      {
+        "command": "c4mp.openItem",
+        "title": "C4MP: Open Item"
+      },
+      {
+        "command": "c4mp.restartServer",
+        "title": "C4MP: Restart Server"
+      },
+      {
+        "command": "c4mp.changeMe",
+        "title": "C4MP: Change Who I Am"
+      },
+      {
+        "command": "c4mp.changePort",
+        "title": "C4MP: Change Port"
+      },
+      {
+        "command": "c4mp.showChecks",
+        "title": "C4MP: Show Checks"
+      },
+      {
+        "command": "c4mp.reloadMap",
+        "title": "C4MP: Reload Map"
+      },
+      {
+        "command": "c4mp.moveItem",
+        "title": "C4MP: Move Item"
+      },
+      {
+        "command": "c4mp.moveItem.planned",
+        "title": "Planned"
+      },
+      {
+        "command": "c4mp.moveItem.inProgress",
+        "title": "In progress"
+      },
+      {
+        "command": "c4mp.moveItem.done",
+        "title": "Done"
+      }
+    ],
+    "configuration": {
+      "title": "C4MP",
+      "properties": {
+        "c4mp.path": {
+          "type": "string",
+          "default": "",
+          "description": "The c4mp program, or a .js file run with node. Empty: look on PATH and in the usual install folders.",
+          "scope": "machine-overridable"
+        },
+        "c4mp.projectFolder": {
+          "type": "string",
+          "default": "",
+          "description": "The folder that holds .c4mp, or the .c4mp folder itself."
+        },
+        "c4mp.extraArgs": {
+          "type": "array",
+          "default": [],
+          "description": "Extra arguments passed to every c4mp call (for example --lang, --ignore).",
+          "items": {
+            "type": "string"
+          }
+        },
+        "c4mp.autoStart": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the C4MP engine when a project with a plan is opened. Off: no c4mp program runs until you press Start or use a C4MP command."
+        },
+        "c4mp.serve.port": {
+          "type": "integer",
+          "default": 0,
+          "description": "Port for the live serve. 0 = the port c4mp keeps for this repo.",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "c4mp.serve.stopOnClose": {
+          "type": "boolean",
+          "default": true,
+          "description": "Stop a serve this window started when the window closes."
+        },
+        "c4mp.serve.autoStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open Map with no serve running starts the live serve by itself instead of showing the static snapshot."
+        },
+        "c4mp.problems.level": {
+          "type": "string",
+          "default": "warning",
+          "description": "Lowest severity shown as a problem.",
+          "enum": [
+            "critical",
+            "warning",
+            "info"
+          ]
+        },
+        "c4mp.lsp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the c4mp language server for problems and hovers."
+        },
+        "c4mp.codeLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the plan line above functions."
+        },
+        "c4mp.map.openBeside": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open files beside the map."
+        }
+      }
+    },
+    "menus": {
+      "webview/context": [
+        {
+          "command": "c4mp.moveItem.planned",
+          "when": "webviewSection == c4mp-item",
+          "group": "c4mp@1"
+        },
+        {
+          "command": "c4mp.moveItem.inProgress",
+          "when": "webviewSection == c4mp-item",
+          "group": "c4mp@2"
+        },
+        {
+          "command": "c4mp.moveItem.done",
+          "when": "webviewSection == c4mp-item",
+          "group": "c4mp@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "c4mp.start",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.reveal",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.openFile",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.planForFile",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.newItem",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.openItem",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.restartServer",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.changeMe",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.changePort",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.showChecks",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.reloadMap",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.moveItem",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.moveItem.planned",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.moveItem.inProgress",
+          "when": "false"
+        },
+        {
+          "command": "c4mp.moveItem.done",
+          "when": "false"
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0"
+  }
+}

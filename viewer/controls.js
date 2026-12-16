@@ -15,14 +15,19 @@
     const hudLevel = document.getElementById('hud-level');
     const hudSub = document.getElementById('hud-sub');
     if (!hudLevel || !hudSub) return;
+    // b355 CSS-4e: the chip fill is a colour token named by the view registry or the kind table (data, so inline); the text
+    // is --on-fill from #hud-level in style.css, or --c3-ink with the hud-ink-c3 class (the C3 fill is light).
+    const paint = (key, c3ink) => {
+      hudLevel.style.background = 'var(--' + key + ')';   // css-guard: dynamic
+      hudLevel.classList.toggle('hud-ink-c3', c3ink);
+    };
     const R = renderer();
     if (R) {   // a renderer view (IO): its own HUD word (IO: the kind of what fills the view, else the entry kinds present); chip in the view colour, no level lock
       const spec = viewSpec();
       if (!spec.color) throw new Error('C4PM view ' + JSON.stringify(window.C4PM_MODE.get()) + ' has a renderer but no color for the HUD chip');
       hudLevel.textContent = R.hud();
       hudSub.textContent = '';
-      hudLevel.style.background = 'var(--' + spec.color + ')';
-      hudLevel.style.color = '#fff';
+      paint(spec.color, false);
       return;
     }
     const f = window.C4PM_CAM.focusNode();
@@ -34,16 +39,10 @@
     const lbl = (window.C4PM_MODE && window.C4PM_MODE.word(kind)) || 'C1 · System';
     hudLevel.textContent = lbl;
     hudSub.textContent = map.autoLevel ? '' : '· level locked';
-    if (f) {
-      // The HUD chip shows the C1/C2/C3 level colours only; any other colour key (person, file, screen...) keeps the C1 chip.
-      const lv = window.C4PM_MODE ? window.C4PM_MODE.color(f.kind) : null;
-      const lvl = lv === 'c2' || lv === 'c3' ? lv : 'c1';
-      hudLevel.style.background = `var(--${lvl})`;
-      hudLevel.style.color = lvl === 'c3' ? 'var(--c3-ink)' : '#fff';
-    } else {
-      hudLevel.style.background = 'var(--c1)';
-      hudLevel.style.color = '#fff';
-    }
+    // The HUD chip shows the C1/C2/C3 level colours only; any other colour key (person, file, screen...) keeps the C1 chip.
+    const lv = f && window.C4PM_MODE ? window.C4PM_MODE.color(f.kind) : null;
+    const lvl = lv === 'c2' || lv === 'c3' ? lv : 'c1';
+    paint(lvl, lvl === 'c3');
   }
 
   // Undo / Redo buttons: disabled when their stack is empty.
@@ -61,7 +60,7 @@
     const { map } = st();
     const own = !!renderer();
     const e = document.getElementById('btn-edit');
-    if (e) e.hidden = own;
+    if (e) e.hidden = own || !!window.C4PM_DATA.noCode;   // b1265: a page with no code read is read-only
     ['btn-up', 'btn-auto'].forEach(id => { const b = document.getElementById(id); if (b) b.hidden = own; });   // a renderer view (IO) has no levels
     syncHint();
     ['btn-reset', 'btn-arrange', 'btn-undo', 'btn-redo', 'btn-export'].forEach(id => { const b = document.getElementById(id); if (b) b.hidden = own || !map.edit; });
@@ -81,6 +80,7 @@
   // Fill header with data
   function fillHeader() {
     const { data } = st();
+    document.title = data.title ? 'C4MP: ' + data.title : 'C4MP';   // b992: tab text names the project, in every view
     syncEditButtons();
     if (renderer()) {   // P20-T5-F (b260), VIEW-0 (b337): a renderer view (IO) shows its label as title and its chips(C4PM_DATA)
       const spec = viewSpec();
@@ -120,7 +120,8 @@
       })(data.root);
       const files = (data.files || []).filter(f => f.kind === 'source').length;
       chips.textContent = withSims(containers + ' container' + (containers === 1 ? '' : 's') + ' · ' +
-        components + ' component' + (components === 1 ? '' : 's') + ' · ' + files + ' file' + (files === 1 ? '' : 's'));
+        components + ' component' + (components === 1 ? '' : 's') +
+        (window.C4PM_DATA.noCode ? '' : ' · ' + files + ' file' + (files === 1 ? '' : 's')));   // b1265: no code read, no file count
     }
   }
   // UI5 (b755): the header chips end with '· N simulations' when the page has s-items (C4PM_DATA.sims), in every view.
@@ -178,6 +179,7 @@
     const segs = {};
     Object.keys(S.DEF).forEach(key => {
       const d = S.DEF[key];
+    if (typeof d.hidden === 'function' && d.hidden()) return;   // E9 S3: openIn is hidden in a VS Code host
       const row = document.createElement('div');
       row.className = 'set-row';
       const lab = document.createElement('div');
@@ -266,7 +268,7 @@
   }
   function setEdit(on) {
     const { map } = st();
-    on = !!on;
+    on = !!on && !window.C4PM_DATA.noCode;   // b1265: read-only, also through C4PM_MAP.setEdit
     if (on !== map.edit) map.drag = null;
     map.edit = on;
     const b = document.getElementById('btn-edit');
@@ -278,7 +280,7 @@
       if (on) hint.textContent = 'Edit: drag a shape to move it · drag a blueprint header to move it · drag a subregion\'s label to move it · drag its right/bottom edge to resize · drag empty space to pan';   // (syncEditButtons above already kept the normal text in hintArch)
       else { if (hintArch !== null) hint.textContent = hintArch; syncHint(); }
     }
-    if (!on && map.canvas) map.canvas.style.cursor = '';
+    if (!on && map.canvas) map.canvas.style.cursor = '';   // clears the hover cursor below; css-guard: dynamic
     st().requestDraw();
   }
 
@@ -453,7 +455,7 @@
         if (lab) cv.title = lab.full; else if (!map.implN) cv.title = '';
         if (map.edit) { // hover feedback
           const op = editTargetAt(pos(e));
-          cv.style.cursor = !op ? '' : op.type === 'move' ? 'move' : (op.rx || op.lx) && (op.ry || op.ty) ? (!op.rx === !op.ry ? 'nwse-resize' : 'nesw-resize') : op.rx || op.lx ? 'ew-resize' : 'ns-resize';
+          cv.style.cursor = !op ? '' : op.type === 'move' ? 'move' : (op.rx || op.lx) && (op.ry || op.ty) ? (!op.rx === !op.ry ? 'nwse-resize' : 'nesw-resize') : op.rx || op.lx ? 'ew-resize' : 'ns-resize';   // css-guard: dynamic
         }
         return;
       }
@@ -498,6 +500,15 @@
       if (pts.size || moved > 6) return;
 
       const n = window.C4PM_CAM.hitTest(p.x, p.y);
+      // Phase 17 E9 S2 (VS Code host only): a click on a box's open icon, or Alt+click on a box with a file, opens the file
+      // beside the map and never selects. No file (container, folder, system) or a browser host: a normal click.
+      const host = window.C4PM_HOST;
+      if (n && host && host.kind !== 'browser' && !renderer() && n.file) {
+        const B = window.C4PM_RENDER.beans;
+        if (e.altKey || B.openIconHit(n, window.C4PM_CAM.scr(n), p)) {
+          if (host.openSource(n.file, n.line || 1)) { lastTap = { t: 0, x: p.x, y: p.y }; return; }
+        }
+      }
       const now = performance.now();
       const dbl = now - lastTap.t < 350 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 20;
       lastTap = { t: dbl ? 0 : now, x: p.x, y: p.y };

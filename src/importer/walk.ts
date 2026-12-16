@@ -17,6 +17,12 @@ export interface ListSourceFilesOptions {
   languageIgnores?: string[];
   /** Called once after the walk with the ignore patterns that matched nothing. */
   onUnmatchedIgnore?: (patterns: string[]) => void;
+  /**
+   * b746: called once per folder the walk cannot read (`code`: EACCES, ...; the folder's files are not listed) and per
+   * symlink it skips (links are never followed). Not called for a link the walk would skip by its name anyway (dot
+   * name, ignored folder name, ignore pattern, an extension not listed). `path` is repo-relative ('.' for the root).
+   */
+  onSkip?: (skip: { path: string; kind: 'unreadable-folder' | 'symlink'; code?: string }) => void;
 }
 
 export function listSourceFiles(repoRoot: string, opts: ListSourceFilesOptions): string[] {
@@ -42,6 +48,9 @@ export function listSourceFiles(repoRoot: string, opts: ListSourceFilesOptions):
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch (err) {
+      const rel = path.relative(repoRoot, dir).split(path.sep).join('/') || '.';
+      log('walk', 'skip dir', { path: rel, reason: 'unreadable' });
+      opts.onSkip?.({ path: rel, kind: 'unreadable-folder', code: (err as NodeJS.ErrnoException).code ?? String(err) });
       return;
     }
 
@@ -50,8 +59,13 @@ export function listSourceFiles(repoRoot: string, opts: ListSourceFilesOptions):
       const relPath = path.relative(repoRoot, fullPath);
       const repoRelPath = relPath.split(path.sep).join('/');
 
-      // Skip symlinks
+      // Skip symlinks (never followed); b746: say so, unless the name alone would skip it
       if (entry.isSymbolicLink()) {
+        const ext = path.extname(entry.name);
+        const skippedByName = entry.name.startsWith('.') || IGNORE_DIRS.includes(entry.name)
+          || (ext !== '' && !extensions.includes(ext)) || ignoreMatcher.matches(repoRelPath);
+        log('walk', 'skip symlink', { path: repoRelPath });
+        if (!skippedByName) opts.onSkip?.({ path: repoRelPath, kind: 'symlink' });
         continue;
       }
 

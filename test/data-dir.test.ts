@@ -1,8 +1,8 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { runCli } from './helpers/runCli';
+import { tmpDir } from './helpers/tmp';
 
 // Phase 35 A: C4MP names, the data-folder rule, the per-user folder, migrate. Notes are once per process: each test
 // loads fresh copies of the modules (jest.isolateModules) and spies on stderr.
@@ -18,11 +18,11 @@ const mk = (...p: string[]) => { const d = path.join(tmp, ...p); fs.mkdirSync(d,
 const savedNoNotes = process.env.C4MP_NO_NOTES;
 beforeEach(() => {
   delete process.env.C4MP_NO_NOTES;   // the suite turns notes off (globalSetup); these tests check them
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-a-')));
+  tmp = tmpDir('c4mp-a-');
   errs = [];
   spy = jest.spyOn(process.stderr, 'write').mockImplementation((s: string | Uint8Array) => { errs.push(String(s)); return true; });
 });
-afterEach(() => { if (savedNoNotes !== undefined) process.env.C4MP_NO_NOTES = savedNoNotes; spy.mockRestore(); fs.rmSync(tmp, { recursive: true, force: true }); });
+afterEach(() => { if (savedNoNotes !== undefined) process.env.C4MP_NO_NOTES = savedNoNotes; spy.mockRestore(); });
 
 function fresh(): { paths: Paths; env: Env } {
   let r!: { paths: Paths; env: Env };
@@ -188,6 +188,46 @@ describe('migrateDataDir', () => {
     expect(fs.existsSync(path.join(r, '.c4pm'))).toBe(true);
     expect(migrateDataDir(mk('empty'), { yes: false })).toMatchObject({ status: 'nothing', message: 'nothing to migrate' });
   });
+  it('b1186: moving an old .c4pm also adds projects/*/write.lock to its .gitignore (dry run says so, changes nothing)', () => {
+    const r = oldRepo('wl');
+    const dry = migrateDataDir(r, { yes: false });
+    expect(dry).toMatchObject({ status: 'would-move', writeLockIgnoreAdded: true });
+    expect(dry.message).toMatch(/add projects\/\*\/write\.lock to its \.gitignore/);
+    expect(fs.readFileSync(path.join(r, '.c4pm', '.gitignore'), 'utf8')).not.toContain('write.lock');
+    const res = migrateDataDir(r, { yes: true });
+    expect(res).toMatchObject({ status: 'moved', writeLockIgnoreAdded: true });
+    const gi = fs.readFileSync(path.join(r, '.c4mp', '.gitignore'), 'utf8');
+    expect(gi.startsWith('# c4mp regenerable data (x)\nprojects/*/data/\n# the project write lock')).toBe(true);
+    expect(gi.split('\n').filter((l) => l === 'projects/*/write.lock')).toHaveLength(1);
+  });
+  it('b1186: a .c4mp whose .gitignore lacks the write.lock line gets it once (would-update, updated, then nothing)', () => {
+    const r = mk('newer');
+    fs.mkdirSync(path.join(r, '.c4mp', 'projects', 'p'), { recursive: true });
+    const ignore = path.join(r, '.c4mp', '.gitignore');
+    fs.writeFileSync(ignore, '# c4mp regenerable data\nprojects/*/data/\nprojects/*/history/');   // no trailing newline
+    expect(migrateDataDir(r, { yes: false })).toMatchObject({ status: 'would-update', writeLockIgnoreAdded: true });
+    expect(fs.readFileSync(ignore, 'utf8')).not.toContain('write.lock');
+    const res = migrateDataDir(r, { yes: true });
+    expect(res).toMatchObject({ status: 'updated', writeLockIgnoreAdded: true, message: 'added projects/*/write.lock to .c4mp/.gitignore' });
+    const gi = fs.readFileSync(ignore, 'utf8');
+    expect(gi).toMatch(/^projects\/\*\/history\/\n# the project write lock[^\n]*\nprojects\/\*\/write\.lock\n$/m);
+    expect(migrateDataDir(r, { yes: true })).toMatchObject({ status: 'nothing', writeLockIgnoreAdded: false });
+    expect(fs.readFileSync(ignore, 'utf8')).toBe(gi);
+    // a .c4mp without a .gitignore is left alone (the next write makes the full one)
+    const bare = mk('bare');
+    fs.mkdirSync(path.join(bare, '.c4mp'));
+    expect(migrateDataDir(bare, { yes: true }).status).toBe('nothing');
+    expect(fs.existsSync(path.join(bare, '.c4mp', '.gitignore'))).toBe(false);
+  });
+  it('b1186: the command prints the update and exits 0', () => {
+    const r = mk('cmd');
+    fs.mkdirSync(path.join(r, '.c4mp', 'projects', 'p'), { recursive: true });
+    fs.writeFileSync(path.join(r, '.c4mp', '.gitignore'), 'projects/*/data/\n');
+    const env = { ...process.env, C4MP_USER_DIR: 'off', C4PM_USER_DIR: 'off' };
+    const t = runCli(['migrate', '--repo', r, '--yes'], { env });
+    expect(t.status).toBe(0);
+    expect(t.stdout).toMatch(/added projects\/\*\/write\.lock to \.c4mp\/\.gitignore/);
+  });
   it('the command: --json is clean on stdout and stderr, text mode prints the plan', () => {
     const r = oldRepo('c');
     const env = { ...process.env, C4MP_USER_DIR: 'off', C4PM_USER_DIR: 'off', C4MP_NO_NOTES: '' };
@@ -198,6 +238,20 @@ describe('migrateDataDir', () => {
     const t = runCli(['migrate', '--repo', r, '--yes'], { env });
     expect(t.stdout).toMatch(/moved \.c4pm to \.c4mp/);
     expect(fs.existsSync(path.join(r, '.c4mp'))).toBe(true);
+  });
+  it('b1031: migrate (dry run and --yes, text) prints no "still uses .c4pm" note; status still does', () => {
+    const r = oldRepo('n');
+    const env = { ...process.env, C4MP_USER_DIR: 'off', C4PM_USER_DIR: 'off', C4MP_NO_NOTES: '' };
+    const st = runCli(['status', '--repo', r], { env });
+    expect(st.stderr).toMatch(/still uses \.c4pm/);
+    const dry = runCli(['migrate', '--repo', r], { env });
+    expect(dry.status).toBe(0);
+    expect(dry.stderr).not.toMatch(/still uses \.c4pm/);
+    expect(dry.stdout).toMatch(/would move/);
+    const yes = runCli(['migrate', '--repo', r, '--yes'], { env });
+    expect(yes.status).toBe(0);
+    expect(yes.stderr).not.toMatch(/still uses \.c4pm/);
+    expect(yes.stdout).toMatch(/moved \.c4pm to \.c4mp/);
   });
   it('end to end in a git repo: status works on the old .c4pm, migrate --yes moves it, status works from .c4mp', () => {
     const r = oldRepo('e2e');

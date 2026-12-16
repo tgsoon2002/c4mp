@@ -1,0 +1,738 @@
+{
+  "files": [
+    {
+      "elements": [
+        {
+          "endLine": 22,
+          "kind": "function",
+          "lineCount": 10,
+          "name": "main",
+          "startLine": 13
+        }
+      ],
+      "file": "cmd/shop/main.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "context",
+            "status": "external"
+          },
+          "spec": "context"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "fmt",
+            "status": "external"
+          },
+          "spec": "fmt"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "pkg": "os",
+            "status": "external"
+          },
+          "spec": "os"
+        },
+        {
+          "kind": "import",
+          "line": 8,
+          "resolved": {
+            "status": "internal",
+            "target": "internal/orders/orders.go"
+          },
+          "spec": "example.com/goshop/internal/orders"
+        },
+        {
+          "kind": "import",
+          "line": 9,
+          "resolved": {
+            "status": "internal",
+            "target": "internal/store/store.go"
+          },
+          "spec": "example.com/goshop/internal/store"
+        },
+        {
+          "kind": "import",
+          "line": 10,
+          "resolved": {
+            "pkg": "golang.org/x/text",
+            "status": "external"
+          },
+          "spec": "golang.org/x/text/language"
+        }
+      ],
+      "lineCount": 22,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 20,
+          "kind": "class",
+          "lineCount": 4,
+          "name": "Line",
+          "startLine": 17
+        },
+        {
+          "endLine": 27,
+          "kind": "class",
+          "lineCount": 5,
+          "name": "Order",
+          "startLine": 23
+        },
+        {
+          "endLine": 33,
+          "kind": "class",
+          "lineCount": 4,
+          "name": "Service",
+          "startLine": 30
+        },
+        {
+          "endLine": 40,
+          "kind": "function",
+          "lineCount": 5,
+          "name": "NewService",
+          "startLine": 36
+        },
+        {
+          "endLine": 54,
+          "kind": "method",
+          "lineCount": 12,
+          "name": "Service.Total",
+          "startLine": 43
+        },
+        {
+          "endLine": 60,
+          "kind": "method",
+          "lineCount": 5,
+          "name": "Service.note",
+          "startLine": 56
+        },
+        {
+          "endLine": 62,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Service.audit",
+          "startLine": 62
+        },
+        {
+          "endLine": 64,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Service.flush",
+          "startLine": 64
+        },
+        {
+          "endLine": 73,
+          "kind": "function",
+          "lineCount": 7,
+          "name": "Names",
+          "startLine": 67
+        },
+        {
+          "endLine": 76,
+          "kind": "function",
+          "lineCount": 1,
+          "name": "Unfinished",
+          "startLine": 76,
+          "stub": "todo"
+        }
+      ],
+      "file": "internal/orders/orders.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "context",
+            "status": "external"
+          },
+          "spec": "context"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "fmt",
+            "status": "external"
+          },
+          "spec": "fmt"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "pkg": "strings",
+            "status": "external"
+          },
+          "spec": "strings"
+        },
+        {
+          "kind": "import",
+          "line": 8,
+          "resolved": {
+            "status": "internal",
+            "target": "libs/audit/audit.go"
+          },
+          "spec": "example.com/audit"
+        },
+        {
+          "kind": "import",
+          "line": 9,
+          "resolved": {
+            "status": "internal",
+            "target": "internal/store/store.go"
+          },
+          "spec": "example.com/goshop/internal/store"
+        },
+        {
+          "kind": "import",
+          "line": 10,
+          "resolved": {
+            "status": "internal",
+            "target": "internal/util/strs.go"
+          },
+          "spec": "example.com/goshop/internal/util"
+        },
+        {
+          "kind": "import",
+          "line": 10,
+          "resolved": {
+            "status": "internal",
+            "target": "internal/util/util.go"
+          },
+          "spec": "example.com/goshop/internal/util"
+        },
+        {
+          "kind": "import",
+          "line": 11,
+          "resolved": {
+            "status": "internal",
+            "target": "pkg/money/money.go"
+          },
+          "spec": "example.com/goshop/pkg/money"
+        },
+        {
+          "kind": "import",
+          "line": 12,
+          "resolved": {
+            "pkg": "github.com/acme/ext",
+            "status": "external"
+          },
+          "spec": "github.com/acme/ext"
+        },
+        {
+          "kind": "import",
+          "line": 13,
+          "resolved": {
+            "pkg": "embed",
+            "status": "external"
+          },
+          "spec": "embed"
+        }
+      ],
+      "lineCount": 76,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 16,
+          "kind": "test",
+          "lineCount": 7,
+          "name": "TestNames",
+          "startLine": 10
+        },
+        {
+          "endLine": 21,
+          "kind": "test",
+          "lineCount": 4,
+          "name": "TestServiceTotal",
+          "startLine": 18
+        }
+      ],
+      "file": "internal/orders/orders_test.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "context",
+            "status": "external"
+          },
+          "spec": "context"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "testing",
+            "status": "external"
+          },
+          "spec": "testing"
+        },
+        {
+          "kind": "import",
+          "line": 7,
+          "resolved": {
+            "status": "internal",
+            "target": "internal/store/store.go"
+          },
+          "spec": "example.com/goshop/internal/store"
+        }
+      ],
+      "lineCount": 21,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 16,
+          "kind": "class",
+          "lineCount": 5,
+          "name": "Item",
+          "startLine": 12
+        },
+        {
+          "endLine": 23,
+          "kind": "type",
+          "lineCount": 5,
+          "name": "Store",
+          "startLine": 19
+        },
+        {
+          "endLine": 20,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Store.Get",
+          "startLine": 20
+        },
+        {
+          "endLine": 21,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Store.Put",
+          "startLine": 21
+        },
+        {
+          "endLine": 25,
+          "kind": "type",
+          "lineCount": 1,
+          "name": "fmtStringer",
+          "startLine": 25
+        },
+        {
+          "endLine": 25,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "fmtStringer.String",
+          "startLine": 25
+        },
+        {
+          "endLine": 31,
+          "kind": "class",
+          "lineCount": 4,
+          "name": "Memory",
+          "startLine": 28
+        },
+        {
+          "endLine": 36,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "NewMemory",
+          "startLine": 34
+        },
+        {
+          "endLine": 44,
+          "kind": "method",
+          "lineCount": 6,
+          "name": "Memory.Get",
+          "startLine": 39
+        },
+        {
+          "endLine": 52,
+          "kind": "method",
+          "lineCount": 6,
+          "name": "Memory.Put",
+          "startLine": 47
+        },
+        {
+          "endLine": 59,
+          "kind": "method",
+          "lineCount": 6,
+          "name": "Memory.validate",
+          "startLine": 54
+        },
+        {
+          "endLine": 64,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Memory.IDs",
+          "startLine": 62
+        },
+        {
+          "endLine": 66,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Memory.String",
+          "startLine": 66
+        },
+        {
+          "endLine": 68,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Memory.noop",
+          "startLine": 68
+        },
+        {
+          "endLine": 72,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "init",
+          "startLine": 70
+        },
+        {
+          "endLine": 74,
+          "kind": "function",
+          "lineCount": 1,
+          "name": "init#2",
+          "startLine": 74
+        }
+      ],
+      "file": "internal/store/store.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "context",
+            "status": "external"
+          },
+          "spec": "context"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "sync",
+            "status": "external"
+          },
+          "spec": "sync"
+        },
+        {
+          "kind": "import",
+          "line": 7,
+          "resolved": {
+            "status": "internal",
+            "target": "internal/util/strs.go"
+          },
+          "spec": "example.com/goshop/internal/util"
+        },
+        {
+          "kind": "import",
+          "line": 7,
+          "resolved": {
+            "status": "internal",
+            "target": "internal/util/util.go"
+          },
+          "spec": "example.com/goshop/internal/util"
+        },
+        {
+          "kind": "import",
+          "line": 8,
+          "resolved": {
+            "status": "internal",
+            "target": "pkg/money/money.go"
+          },
+          "spec": "example.com/goshop/pkg/money"
+        }
+      ],
+      "lineCount": 74,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 19,
+          "kind": "test",
+          "lineCount": 10,
+          "name": "TestMemoryPutGet",
+          "startLine": 10
+        }
+      ],
+      "file": "internal/store/store_test.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "context",
+            "status": "external"
+          },
+          "spec": "context"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "testing",
+            "status": "external"
+          },
+          "spec": "testing"
+        },
+        {
+          "kind": "import",
+          "line": 7,
+          "resolved": {
+            "status": "internal",
+            "target": "internal/store/store.go"
+          },
+          "spec": "example.com/goshop/internal/store"
+        }
+      ],
+      "lineCount": 19,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 14,
+          "kind": "function",
+          "lineCount": 9,
+          "name": "JoinNonEmpty",
+          "startLine": 6
+        },
+        {
+          "endLine": 22,
+          "kind": "function",
+          "lineCount": 6,
+          "name": "Title",
+          "startLine": 17
+        }
+      ],
+      "file": "internal/util/strs.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "strings",
+            "status": "external"
+          },
+          "spec": "strings"
+        }
+      ],
+      "lineCount": 22,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 10,
+          "kind": "function",
+          "lineCount": 7,
+          "name": "Map",
+          "startLine": 4
+        },
+        {
+          "endLine": 19,
+          "kind": "function",
+          "lineCount": 7,
+          "name": "Keys",
+          "startLine": 13
+        },
+        {
+          "endLine": 25,
+          "kind": "class",
+          "lineCount": 4,
+          "name": "Pair",
+          "startLine": 22
+        },
+        {
+          "endLine": 28,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Pair.Swap",
+          "startLine": 28
+        }
+      ],
+      "file": "internal/util/util.go",
+      "handler": "go",
+      "imports": [],
+      "lineCount": 28,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 10,
+          "kind": "class",
+          "lineCount": 4,
+          "name": "Entry",
+          "startLine": 7
+        },
+        {
+          "endLine": 15,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "Log",
+          "startLine": 13
+        }
+      ],
+      "file": "libs/audit/audit.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "fmt",
+            "status": "external"
+          },
+          "spec": "fmt"
+        }
+      ],
+      "lineCount": 15,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 10,
+          "kind": "type",
+          "lineCount": 1,
+          "name": "Cents",
+          "startLine": 10
+        },
+        {
+          "endLine": 13,
+          "kind": "type",
+          "lineCount": 1,
+          "name": "Currency",
+          "startLine": 13
+        },
+        {
+          "endLine": 33,
+          "kind": "function",
+          "lineCount": 6,
+          "name": "New",
+          "startLine": 28
+        },
+        {
+          "endLine": 38,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Cents.String",
+          "startLine": 36
+        },
+        {
+          "endLine": 41,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Cents.Add",
+          "startLine": 41
+        }
+      ],
+      "file": "pkg/money/money.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "errors",
+            "status": "external"
+          },
+          "spec": "errors"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "pkg": "fmt",
+            "status": "external"
+          },
+          "spec": "fmt"
+        }
+      ],
+      "lineCount": 41,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 15,
+          "kind": "test",
+          "lineCount": 11,
+          "name": "TestNew",
+          "startLine": 5
+        },
+        {
+          "endLine": 17,
+          "kind": "function",
+          "lineCount": 1,
+          "name": "TestMain",
+          "startLine": 17
+        },
+        {
+          "endLine": 19,
+          "kind": "function",
+          "lineCount": 1,
+          "name": "testHelper",
+          "startLine": 19
+        },
+        {
+          "endLine": 25,
+          "kind": "test",
+          "lineCount": 5,
+          "name": "BenchmarkAdd",
+          "startLine": 21
+        },
+        {
+          "endLine": 30,
+          "kind": "test",
+          "lineCount": 4,
+          "name": "ExampleCents_String",
+          "startLine": 27
+        },
+        {
+          "endLine": 35,
+          "kind": "test",
+          "lineCount": 4,
+          "name": "FuzzNew",
+          "startLine": 32
+        }
+      ],
+      "file": "pkg/money/money_test.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "testing",
+            "status": "external"
+          },
+          "spec": "testing"
+        }
+      ],
+      "lineCount": 35,
+      "parseError": false
+    }
+  ],
+  "languages": [
+    "go"
+  ]
+}

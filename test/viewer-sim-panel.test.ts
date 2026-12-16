@@ -1,6 +1,5 @@
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { HarnessResult, FakeEl } from './helpers/viewer-harness';
+import { type FakeEl, type HarnessResult, runViewerScripts, serializeText, win } from './helpers/viewer-harness';
 import { storageModel } from './helpers/storage-view';
 import { simHtml, simModel } from './helpers/sim-view';
 import type { ViewModel } from '../src/types';
@@ -11,7 +10,6 @@ import type { ViewModel } from '../src/types';
 
 const IDS = ['btn-gear', 'settings-pop'];
 const load = (html = simHtml()): HarnessResult => runViewerScripts(html, { extraIds: IDS });
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const SIM = (h: HarnessResult) => win(h).C4PM_SIM;
 const MAP = (h: HarnessResult) => win(h).C4PM_MAP;
 const kids = (e: FakeEl) => e.children.filter((c) => c._classes) as FakeEl[];

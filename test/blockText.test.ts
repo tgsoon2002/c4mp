@@ -34,6 +34,17 @@ describe('blockCopier (b397)', () => {
     expect(copier.covers({ file: 'b.c4', line: 3 })).toBe(false);
   });
 
+  it('copyLines (b685): the raw lines of a range, registered; null without text or outside the text', () => {
+    const copier = blockCopier(() => TEXT);
+    expect(copier.copyLines('a.c4', 6, 6)).toBe("  y = component 'Y' { link ../y/ }\n");
+    expect(copier.covers({ file: 'a.c4', line: 6 })).toBe(true);
+    expect(copier.covers({ file: 'a.c4', line: 5 })).toBe(false);
+    expect(copier.copyLines('a.c4', 7, 20)).toBeNull();
+    expect(copier.copyLines('a.c4', 3, 2)).toBeNull();
+    expect(blockCopier().copyLines('a.c4', 1, 1)).toBeNull();
+    expect(copier.covers({ file: 'a.c4', line: 8 })).toBe(false);
+  });
+
   it('keeps CRLF text raw and accepts a closing line with a trailing comment', () => {
     const crlf = "x = component 'X' {\r\n  // n\r\n} // end\r\n";
     expect(blockCopier(() => crlf).copy(el(1, 3))).toBe("x = component 'X' {\r\n  // n\r\n} // end\r\n");

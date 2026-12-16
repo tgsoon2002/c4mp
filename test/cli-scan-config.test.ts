@@ -1,8 +1,7 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { runCli } from './helpers/runCli';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 // P14-T18b: every scan command reads `languages` and `ignore` from .c4pm/config.json (Q11), and a
 // CLI flag still wins over the file. One temp repo, one ts-node spawn per command. Each command
@@ -11,23 +10,15 @@ import { runCli } from './helpers/runCli';
 //   check    -> unplanned-code finding for b.py            stubs  -> the stub in b.py
 //   view     -> a file node with id "b.py" in the page
 
-const PROJECT = path.resolve(__dirname, '..');
-const created: string[] = [];
-
 function makeRepo(config: object): string {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-scancfg-'));
-  created.push(repo);
+  const repo = tmpDir('c4pm-scancfg-');
   fs.mkdirSync(path.join(repo, '.git'));
-  fs.mkdirSync(path.join(repo, '.c4pm'));
-  fs.writeFileSync(path.join(repo, '.c4pm', 'config.json'), JSON.stringify(config));
-  fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
-  fs.writeFileSync(path.join(repo, 'b.py'), 'def todo():\n    pass\n');
-  fs.mkdirSync(path.join(repo, 'skipme'));
-  fs.writeFileSync(path.join(repo, 'skipme', 'c.ts'), 'export const c = 3;\n');
-  fs.mkdirSync(path.join(repo, 'src'));
-  fs.writeFileSync(
-    path.join(repo, 'src', 'architecture.c4'),
-    `specification {
+  return makeTree(repo, {
+    '.c4pm/config.json': JSON.stringify(config),
+    'a.ts': 'export const a = 1;\n',
+    'b.py': 'def todo():\n    pass\n',
+    'skipme/c.ts': 'export const c = 3;\n',
+    'src/architecture.c4': `specification {
   element system
   element container
   element component
@@ -39,10 +30,7 @@ model {
   }
 }
 `,
-  );
-  fs.writeFileSync(
-    path.join(repo, 'src', 'feature.c4'),
-    `model {
+    'src/feature.c4': `model {
   extend app.api {
     tsjob = component 'Ts Job' {
       technology 'TypeScript'
@@ -55,18 +43,16 @@ model {
   }
 }
 `,
-  );
-  return repo;
+  });
 }
 
 function c4pm(args: string[]) {
-  const r = runCli([...args], { cwd: PROJECT, encoding: 'utf8' });
+  const r = runCli(args);
   return { status: r.status, out: (r.stdout ?? '') + (r.stderr ?? ''), stdout: r.stdout ?? '' };
 }
 
 function snapshotFiles(repo: string, extra: string[]): string[] {
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-scancfg-out-'));
-  created.push(outDir);
+  const outDir = tmpDir('c4pm-scancfg-out-');
   const r = c4pm(['snapshot', '--repo', repo, '--out', outDir, ...extra]);
   expect(r.status).toBe(0);
   const snap = JSON.parse(fs.readFileSync(path.join(outDir, 'snapshot.json'), 'utf8'));
@@ -82,8 +68,7 @@ function statusFileCount(repo: string, extra: string[]): number {
 }
 
 function viewHasPyNode(repo: string, extra: string[]): boolean {
-  const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-scancfg-view-')), 'v.html');
-  created.push(path.dirname(outFile));
+  const outFile = path.join(tmpDir('c4pm-scancfg-view-'), 'v.html');
   const r = c4pm(['view', '--repo', repo, '--out', outFile, ...extra]);
   expect(r.status).toBe(0);
   return fs.readFileSync(outFile, 'utf8').includes('"id":"b.py","kind":"file"');
@@ -96,10 +81,6 @@ describe('scan commands honour .c4pm/config.json (languages, ignore)', () => {
   beforeAll(() => {
     repo = makeRepo({ languages: ['typescript', 'python'], ignore: ['skipme'] });
     noIgnoreRepo = makeRepo({ languages: ['typescript', 'python'] });
-  });
-
-  afterAll(() => {
-    for (const d of created) fs.rmSync(d, { recursive: true, force: true });
   });
 
   it('snapshot: config languages include b.py; --lang typescript drops it', () => {

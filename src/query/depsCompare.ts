@@ -13,10 +13,12 @@ import { toId } from '../names';
 import { resolveOwnership } from '../c4/ownership';
 import { dominantOwnerPerFile, edgesWithoutTestImporters, rollupEdges } from '../grouper/rollup';
 import { testFileMatcher } from '../importer/testMatch';
+import { languageTestGlobs, loadedLanguageIds } from '../languages/registry';
 import { collectDeps } from './depsFiles';
 import type { DepsEdge, DepsTargetOf } from './depsFiles';
 import type { QueryContext } from './context';
 import { QueryError } from './errors';
+import { errorText } from '../util/text';
 
 export interface DepsCompareRow {
   id: string;
@@ -50,7 +52,7 @@ export function loadRefSnapshot(ctx: QueryContext, ref: string): { entry: Histor
     const { store } = openProject(ctx.repoRoot, ctx.config.store ? { store: ctx.config.store } : {}, { store: 'required' });
     return storedSnapshots(store, toId(ctx.snapshot.meta.repoName), [ref])[0];
   } catch (err) {
-    throw new QueryError('invalid', err instanceof Error ? err.message : String(err));
+    throw new QueryError('invalid', errorText(err));
   }
 }
 
@@ -58,7 +60,7 @@ export function loadRefSnapshot(ctx: QueryContext, ref: string): { entry: Histor
 function codeEdgesAtRef(ctx: QueryContext, ref: Snapshot): ComponentEdge[] {
   if (!ctx.claimMode) return ref.componentEdges;
   // today's test globs too: an old snapshot may have no file roles
-  const isTest = testFileMatcher(ctx.config.tests);
+  const isTest = testFileMatcher(ctx.config.tests, languageTestGlobs(loadedLanguageIds()));
   const files = ref.files.map((f) => (f.role !== 'test' && isTest(f.file) ? { ...f, role: 'test' as const } : f));
   const owner = dominantOwnerPerFile(resolveOwnership(ctx.claims, files, ref.fileEdges), files);
   const tests = files.filter((f) => f.role === 'test').map((f) => f.file);

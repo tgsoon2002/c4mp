@@ -1,6 +1,5 @@
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
+import { type FakeEl, type HarnessResult, loadViewer, serializeText, win } from './helpers/viewer-harness';
 import { storageModel } from './helpers/storage-view';
 import { simHtml, simModel, SIM_KEYS, SIM_FINDINGS } from './helpers/sim-view';
 import { buildViewSims } from '../src/view/simModel';
@@ -10,12 +9,8 @@ import { buildViewSims } from '../src/view/simModel';
 // and journey s-2 (outside, s-1 inline, outside: 9 steps in 3 stages).
 
 const IDS = ['simbar', 'view-toast', 'btn-gear', 'settings-pop'];
-function load(hash?: string, opts: { extraIds?: string[]; globals?: Record<string, unknown>; html?: string } = {}): HarnessResult {
-  const globals: Record<string, unknown> = { ...(opts.globals || {}) };
-  if (hash !== undefined) globals.location = { href: 'file:///x.html' + hash, hash };
-  return runViewerScripts(opts.html ?? simHtml(), { extraIds: [...IDS, ...(opts.extraIds || [])], globals });
-}
-const win = (h: HarnessResult) => h.sandbox.window as any;
+const load = (hash?: string, opts: { extraIds?: string[]; globals?: Record<string, unknown>; html?: string } = {}): HarnessResult =>
+  loadViewer(opts.html ?? simHtml(), { extraIds: [...IDS, ...(opts.extraIds || [])], hash, globals: { ...(opts.globals || {}) } });
 const SIM = (h: HarnessResult) => win(h).C4PM_SIM;
 const byId = (h: HarnessResult, id: string) => (h.sandbox.document as any).getElementById(id) as FakeEl & { hidden?: boolean; offsetTop?: number; offsetHeight?: number };
 const bar = (h: HarnessResult) => byId(h, 'simbar');

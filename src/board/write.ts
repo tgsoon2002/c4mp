@@ -7,6 +7,7 @@ import { parseBoard } from './parse';
 import { serializeBoard } from './serialize';
 import { log, timed } from '../log';
 import { writeAtomic } from '../util/fsAtomic';
+import { withProjectWriteLock } from '../util/writeLock';
 import { CMD_NAME } from '../constants';
 
 const TAG = 'board-write';
@@ -78,6 +79,13 @@ export function applyBoardWrite(project: ProjectPaths, plan: BoardWritePlan): vo
     throw new BoardWriteError(`refusing to write ${plan.path}: ${CMD_NAME} writes the board only to ${boardFileFor(project)}`);
   }
   if (!plan.changed) return;
+  // b715: the changed-since-read check and the write run under the project write lock (re-entrant: a CLI write
+  // command already holds it), so no other c4mp write lands between them.
+  withProjectWriteLock(project.projectDir, () => writeChecked(plan));
+}
+
+/** applyBoardWrite's check, write, re-read and rollback (the caller holds the project write lock). */
+function writeChecked(plan: BoardWritePlan): void {
   fs.mkdirSync(path.dirname(plan.path), { recursive: true });
   if (readBoardText(plan.path) !== plan.before) {
     throw new BoardWriteError(`${plan.path} changed since it was read; nothing was written. Run the command again.`);

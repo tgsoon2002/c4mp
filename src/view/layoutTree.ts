@@ -1,8 +1,8 @@
 import { ViewEdge, ViewNode } from '../types';
 import { log } from '../log';
-import { Arrangement, arrangeSlots, arrangeStack, BEAN, fitScale, FRAME_HEAD, frameSlots, HEAD, MAX_LAYER_ASPECT, MIN_LAYER_ASPECT, PAD, regionFromSlots, regionScaleFor, SLOT, SlotSize } from './arrange';
+import { Arrangement, arrangeSlots, arrangeStack, BEAN, fitScale, FRAME_HEAD, frameSlots, HEAD, MAX_LAYER_ASPECT, MIN_LAYER_ASPECT, PAD, regionFromSlots, regionScaleFor, SLOT, SlotSize, SYS_GAP } from './arrange';
 import { arrangeLayered } from './arrangeLayered';
-import { holderSystem, placeOutside } from './arrangeOutside';
+import { holderSystems, placeOutside } from './arrangeOutside';
 import { SiblingPair, siblingEdges } from './siblingEdges';
 
 // P14-I3: the two-phase tree pass. Not wired into layoutView yet (P14-I4 wires it).
@@ -43,38 +43,100 @@ export function layoutTree(root: ViewNode, opts: LayoutOpts = {}): void {
   const slot = opts.slot ?? SLOT;
   // C1 B1 (b831): a C1 holder root is not laid out itself: its system is the layout root (the same layout as with no
   // actors), then placeOutside puts the persons above it and the externals below it, and gives the holder the union rect.
-  const system = holderSystem(root);
-  const top = system ?? root;
-  if (stale && top.savedLayout) log('layout', 'root savedLayout ignored', { id: top.id });
-  measure(top, sized, stale, layer, slot, true);
+  // p42 (b1230): every own system of the holder is laid out the same way (its own SLOT fit), ours at the origin, each other
+  // one to the right of the previous, SYS_GAP apart, top-aligned; placeOutside then works on the whole row.
+  // p42 L5b (b1238): an empty other system is a closed box at the row top (closeEmptySystem); then each other own system
+  // with a saved slot moves where the user put it (moveToSavedSlot), the others keep their row place. Ours is the anchor
+  // at the origin: a saved slot on it (or on the plain root) is ignored, as before.
+  const systems = holderSystems(root);
+  const anchor = systems[0] ?? root;
+  if (stale && anchor.savedLayout) log('layout', 'root savedLayout ignored', { id: anchor.id });
+  layoutAsRoot(anchor, 0, sized, stale, layer, slot);
+  const u = systems.length > 0 ? systems[0].w / SLOT.w : 1;
+  for (let i = 1; i < systems.length; i++) {
+    const prev = systems[i - 1];
+    layoutAsRoot(systems[i], prev.x + prev.w + SYS_GAP * u, sized, stale, layer, slot);
+    if (systems[i].children.length === 0) closeEmptySystem(systems[i], u);
+  }
+  if (stale) systems.slice(1).forEach((s) => moveToSavedSlot(s, sized, slot));
+  if (systems.length > 0) layoutOutside(root, systems, opts.edges ?? [], sized, stale, layer, slot);
   if (stale && stale.count > 0) log('layout', 'stale-layout', { count: stale.count, ids: stale.ids });
-  const rootSized = sized.get(top)!;
-  const K = rootSized.k;
-  top.x = 0;
-  top.y = 0;
-  top.w = rootSized.r.w * K;
-  top.h = rootSized.r.h * K;
-  place(top, K, 1, sized, slot);
-  if (system) layoutOutside(root, system, opts.edges ?? [], sized, stale, layer, slot);
 }
 
-// C1 B1 (b831): the holder's outside items around the system (placeOutside). An item with children (an external that holds
-// containers) lays them out inside its rect with the normal measure + place, its region fitted into the rect and centred;
-// its bubble stays its rect. A saved slot on an outside item is ignored (they are placed by rule only, PLAN Q7).
-function layoutOutside(holder: ViewNode, system: ViewNode, edges: ViewEdge[], sized: Map<ViewNode, Sized>, stale: Stale | null, layer: Map<ViewNode, SiblingPair[]> | null, slot: SlotSize): void {
-  placeOutside(holder, system, edges);
+/** p42 (b1230): lays `node` out as a layout root at (x, 0): measured as the root (its region contain-fitted into one slot),
+ *  then placed. The plain root, our system and every other own system of the C1 row. Its own saved slot is not read here
+ *  (the plain root's and ours are ignored; another own system's is applied after, by moveToSavedSlot). */
+function layoutAsRoot(node: ViewNode, x: number, sized: Map<ViewNode, Sized>, stale: Stale | null, layer: Map<ViewNode, SiblingPair[]> | null, slot: SlotSize): void {
+  measure(node, sized, stale, layer, slot, true);
+  const s = sized.get(node)!;
+  const K = s.k;
+  node.x = x;
+  node.y = 0;
+  node.w = s.r.w * K;
+  node.h = s.r.h * K;
+  place(node, K, 1, sized, slot);
+}
+
+/** p42 L5b (b1238): an own system with no children (an empty planned one) beside ours in the C1 row is a closed box: BEAN
+ *  times u (our system's world width / SLOT.w, the unit of every C1 item; BEAN itself for a one-slot-wide system), its
+ *  bubble its rect, at the row slot's top-left (layoutAsRoot). Not a SLOT-size region with a centred bean: that is wider
+ *  than a narrow system of ours and drawn lower than the row top. */
+function closeEmptySystem(node: ViewNode, u: number): void {
+  node.w = BEAN.w * u;
+  node.h = BEAN.h * u;
+  node.bubble = { x: node.x, y: node.y, w: node.w, h: node.h };
+  delete node.headerH;
+}
+
+/** p42 L5b (b1238): another own system of the C1 row (not ours) with a saved slot goes where the user put it. The holder
+ *  frame: world units from the C1 origin (where our system always sits), scale 1 (the systems are placed with parent scale 1); rx,ry = the
+ *  top-left of the SLOT centred on the system (as every saved slot, viewer/edit.js localOf). Only the place is read: its
+ *  size stays its own fit (rw,rh, bx,by unused). The subtree is placed again at the new spot (place). Never stale. */
+function moveToSavedSlot(node: ViewNode, sized: Map<ViewNode, Sized>, slot: SlotSize): void {
+  const sv = node.savedLayout;
+  if (!sv) return;
+  const dx = sv.rx + SLOT.w / 2 - (node.x + node.w / 2);
+  const dy = sv.ry + SLOT.h / 2 - (node.y + node.h / 2);
+  node.x += dx;
+  node.y += dy;
+  if (node.children.length > 0) place(node, node.scale ?? 1, 1, sized, slot);
+  else if (node.bubble) node.bubble = { ...node.bubble, x: node.bubble.x + dx, y: node.bubble.y + dy };
+  log('layout', 'system moved to its saved slot', { id: node.id, x: node.x, y: node.y });
+}
+
+// C1 B1 (b831): the holder's outside items around the row of own systems (placeOutside). A saved slot on an outside item is
+// ignored (they are placed by rule only, PLAN Q7). EXT-3 (b330): an external that holds containers is a box of its own:
+// measured first (the normal measure), sized at a scale that fits its region into one slot and never past our system's
+// size, placed BESIDE the row of own systems by placeOutside (the side column), then its children laid out inside it with
+// the normal place. Any other outside item with children keeps its place in the row below, its region fitted into its rect
+// and centred. Bubbles stay rects. p42: an own system (kind 'system') is in the row, laid out as a system, never here.
+function layoutOutside(holder: ViewNode, systems: ViewNode[], edges: ViewEdge[], sized: Map<ViewNode, Sized>, stale: Stale | null, layer: Map<ViewNode, SiblingPair[]> | null, slot: SlotSize): void {
+  const ours = systems[0];
+  const boxes = new Map<ViewNode, { w: number; h: number }>();
   for (const o of holder.children) {
-    if (o === system) continue;
+    if (systems.includes(o)) continue;   // p42: an own system is laid out as a system (layoutTree), never squeezed
     if (stale && o.savedLayout) log('layout', 'outside savedLayout ignored', { id: o.id });
     if (o.children.length === 0) continue;
     measure(o, sized, stale, layer, slot);
+    if (o.kind !== 'external') continue;
     const r = sized.get(o)!.r;
-    const box = { x: o.x, y: o.y, w: o.w, h: o.h };
-    const K = Math.min(box.w / r.w, box.h / r.h);
-    o.w = r.w * K;
-    o.h = r.h * K;
-    o.x = box.x + (box.w - o.w) / 2;
-    o.y = box.y + (box.h - o.h) / 2;
+    // EXT-3 (b330): the box's scale fits its region into one slot (as the system's) and never makes it larger than our system
+    const K = Math.min(fitScale(r.w, r.h, slot), ours.w / r.w, ours.h / r.h);
+    boxes.set(o, { w: r.w * K, h: r.h * K });
+  }
+  placeOutside(holder, systems, edges, boxes);
+  for (const o of holder.children) {
+    if (systems.includes(o) || o.children.length === 0) continue;
+    const r = sized.get(o)!.r;
+    let K = o.w / r.w;
+    if (!boxes.has(o)) {   // any other outside item with children: its region fitted into its row rect and centred
+      const box = { x: o.x, y: o.y, w: o.w, h: o.h };
+      K = Math.min(box.w / r.w, box.h / r.h);
+      o.w = r.w * K;
+      o.h = r.h * K;
+      o.x = box.x + (box.w - o.w) / 2;
+      o.y = box.y + (box.h - o.h) / 2;
+    }
     place(o, K, K, sized, slot);
     o.bubble = { x: o.x, y: o.y, w: o.w, h: o.h };
   }

@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Container, RunCommand } from '../types';
+import type { Container } from '../types';
+import type { TestRunner } from './testRunCommand';
 import type { LanguageDescriptor, TestRunnerProbe } from './define';
-import { LANGUAGES } from './registry';
+import { activeRegistry } from './registry';
 import { getHandlers, handlerFor } from './index';
 import { log } from '../log';
 
@@ -11,18 +12,12 @@ import { log } from '../log';
 // command template. Config `tests.command` wins over detection. The command runs in the container root, so
 // `{file}` is relative to it. No runner and no config: no command (never a guessed default).
 
-/** The runner of one container and language: a command template, or why there is none. */
-export type TestRunner =
-  | { id: string; template: string; cwd: string; name: (name: string) => string }
-  | { id: null; reason: string };
+// Web tier 1 (b1263): TestRunner and testRunCommand live in testRunCommand.ts (no language import); re-exported here.
+export { testRunCommand } from './testRunCommand';
+export type { TestRunner } from './testRunCommand';
 
 /** The ` (2)`, ` (3)` a repeated case name gets in the outline (T26-4); runners know only the written title. */
 const DEDUPE_SUFFIX = / \(\d+\)$/;
-const PLACEHOLDER = /\{(file|name|nameRegex)\}/g;
-
-const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** Safe inside double quotes in a POSIX shell (and unquoted, for names without spaces). */
-const escapeShell = (s: string): string => s.replace(/[\\"$`]/g, '\\$&');
 
 /** Files of the container root that a probe looks at (sorted entry names). */
 function probeFiles(entries: string[], probe: TestRunnerProbe, lang: LanguageDescriptor): string[] {
@@ -39,7 +34,7 @@ function probeFiles(entries: string[], probe: TestRunnerProbe, lang: LanguageDes
  * else the first runner of the language's descriptor whose probe matches a file of the container root.
  */
 export function detectTestRunner(repoRoot: string, container: Container, languageId: string, command?: string): TestRunner {
-  const lang = LANGUAGES.handlers[languageId];
+  const lang = activeRegistry().handlers[languageId];
   if (!lang) throw new Error(`Unknown language: ${languageId}`);
   const spec = lang.testRunner;
   const name = (n: string): string => {
@@ -58,20 +53,6 @@ export function detectTestRunner(repoRoot: string, container: Container, languag
   if (runner) return { id: runner.id, template: runner.command, cwd, name };
   const looked = spec ? `no ${spec.runners.map((r) => r.id).join(', ')} found` : 'no runner known';
   return { id: null, reason: `${languageId} tests in ${cwd}: ${spec?.unknown ?? looked}; set config tests.command` };
-}
-
-/**
- * The command that runs the case `name` (outline name) of the test file `file` (repo-relative), or null when the
- * runner is unknown. Placeholders: {file} relative to the container root, {name} as the runner writes it,
- * {nameRegex} the same as a regular expression; each escaped for a double-quoted shell word.
- */
-export function testRunCommand(runner: TestRunner, file: string, name: string): RunCommand | null {
-  if (runner.id === null) return null;
-  const root = runner.cwd === '.' ? '' : `${runner.cwd}/`;
-  if (!file.startsWith(root)) throw new Error(`test file ${file} is outside the container root ${runner.cwd}`);
-  const runName = runner.name(name);
-  const values: Record<string, string> = { file: file.slice(root.length), name: runName, nameRegex: escapeRegex(runName) };
-  return { command: runner.template.replace(PLACEHOLDER, (_m, key: string) => escapeShell(values[key])), cwd: runner.cwd };
 }
 
 /** The runner of a test file in no container, or in a language the scan does not read. */

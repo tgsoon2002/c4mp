@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { loadQueryContext } from '../src/query/context';
 import type { QueryContext } from '../src/query/context';
@@ -9,20 +8,13 @@ import { getModel } from '../src/query/elements';
 import { formatDeps } from '../src/query/format';
 import { runSnapshot } from '../src/pipeline';
 import { historyDir, saveToHistory } from '../src/history/store';
+import { tmpDir } from './helpers/tmp';
+import { copyFixtureInto } from './helpers/fixtures';
 
 // b467: `c4pm deps <element> --files` = the import lines behind each arrow (usesFiles / usedByFiles).
 
-const FIX = path.join(__dirname, 'fixtures');
-const tmps: string[] = [];
-afterAll(() => { for (const t of tmps) fs.rmSync(t, { recursive: true, force: true }); });
-
-function copy(name: string): string {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-qdfiles-'));
-  tmps.push(tmp);
-  const repo = path.join(tmp, name);   // the folder name is the repo name (pyshop's container id)
-  fs.cpSync(path.join(FIX, name), repo, { recursive: true });
-  return repo;
-}
+// the folder name is the repo name (pyshop's container id)
+const copy = (name: string): string => copyFixtureInto(name, path.join(tmpDir('c4pm-qdfiles-'), name));
 
 const PLAN = `specification {
   element system
@@ -145,8 +137,7 @@ describe('depsOf with files (b467)', () => {
 describe('Snapshot.imports stays in memory (b467)', () => {
   it('runSnapshot has it; snapshot.json and a history save do not', () => {
     const repo = copy('sample');
-    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-qdfiles-out-'));
-    tmps.push(out);
+    const out = tmpDir('c4pm-qdfiles-out-');
     const snap = runSnapshot({ repo, out, quiet: true });
     expect(snap.imports!.length).toBeGreaterThan(0);
     expect(JSON.parse(fs.readFileSync(path.join(out, 'snapshot.json'), 'utf8'))).not.toHaveProperty('imports');

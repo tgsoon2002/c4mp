@@ -33,6 +33,7 @@ import { ensureInternalDirFor, requireProject } from '../outputs';
 import { isObj } from '../util/obj';
 import { UID_KEY } from '../util/uid';
 import { readFileOutline } from './codeEdit';
+import { releaseTree } from '../languages/treesitter';
 import type { FileRead } from './codeEdit';
 import { loadPlanState, reparsePlan, runWrite } from './planState';
 import type { PlanState } from './planState';
@@ -90,6 +91,7 @@ function codeRef(repoRoot: string, text: string, what: string): { outline: FileO
   let file: FileRead;
   try {
     file = readFileOutline(repoRoot, {}, link.path);
+    releaseTree(file.tree);   // b800: only the outline is used
   } catch (e) {
     if (e instanceof EditError) return refuse(`${what} '${text}': ${e.message}`);
     throw e;

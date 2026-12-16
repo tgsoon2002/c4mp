@@ -1,6 +1,6 @@
 import { boardPage, sampleBoard, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
-import { serializeText } from './helpers/viewer-harness';
+import { all, byClass as classIn, serializeText } from './helpers/viewer-harness';
 
 // P16-B27: the Dashboard view of the board drawer (fake DOM).
 
@@ -8,13 +8,8 @@ let p: BoardPage;
 let B: any;
 
 const body = () => (p.sandbox.document as any).getElementById('board-drawer-body');
-const find = (root: any, pred: (n: any) => boolean): any[] => {
-  const out: any[] = [];
-  const walk = (n: any) => (n.children || []).forEach((c: any) => { if (c.tagName && pred(c)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
-const byClass = (root: any, cls: string) => find(root, n => n.classList.contains(cls));
+const find = (root: any, pred: (n: any) => boolean): any[] => all(root, pred);
+const byClass = (root: any, cls: string): any[] => classIn(root, cls);
 const draw = (entry?: any) => B.views.dashboard(body(), entry || B.data.boards.find((b: any) => b.id === 'sprint'));
 // section title -> { row label -> count }
 const counts = (title: string): Record<string, number> => {

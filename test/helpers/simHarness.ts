@@ -1,37 +1,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { Command } from 'commander';
+import { captureCli } from './cliCapture';
 import { registerSimCommands } from '../../src/cli/sim';
 import { simFileFor } from '../../src/sim/load';
 import { requireProject } from '../../src/outputs';
 import { makeRepo, writeSource } from './planEditHarness';
-import type { CliRun } from './planEditHarness';
 
-/** In-process runner of `c4pm sim ...` (registerSimCommands only), as runBoardCli. */
-export async function runSimCli(args: string[]): Promise<CliRun> {
-  const program = new Command();
-  program.exitOverride();
-  registerSimCommands(program);
-  const out: string[] = [];
-  const err: string[] = [];
-  const log = console.log;
-  const error = console.error;
-  console.log = (...a: unknown[]) => { out.push(a.join(' ')); };
-  console.error = (...a: unknown[]) => { err.push(a.join(' ')); };
-  process.exitCode = undefined;
-  try {
-    await program.parseAsync(['node', 'c4pm', 'sim', ...args]);
-  } catch (e) {
-    err.push(e instanceof Error ? e.message : String(e));
-    process.exitCode = 1;
-  } finally {
-    console.log = log;
-    console.error = error;
-  }
-  const code = typeof process.exitCode === 'number' ? process.exitCode : 0;
-  process.exitCode = undefined;
-  return { stdout: out.join('\n'), stderr: err.join('\n'), code };
-}
+/** In-process runner of `c4pm sim ...` (registerSimCommands only). */
+export const runSimCli = captureCli(registerSimCommands, ['sim']);
 
 /** A small shop plan: a person, a screen with a control, a component with a planned function, a store with records. */
 export const SIM_PLAN = `model {

@@ -34,29 +34,14 @@
   }
 
   function row(r) {
-    const b = el('button', 'bd-search-result');
+    const b = el('button', 'bd-search-result ui-item');
     b.type = 'button';
-    b.style.display = 'block';
-    b.style.width = '100%';
-    b.style.padding = '8px 12px';
-    b.style.border = 'none';
-    b.style.background = 'none';
-    b.style.textAlign = 'left';
-    b.style.cursor = 'pointer';
-    b.style.borderBottom = '1px solid var(--line)';
-    b.style.fontSize = '13px';
-    const top = el('div');
-    top.style.fontWeight = '500';
+    const top = el('div', 'pn-search-name');
     const kind = r.it.kind || '?';
-    const chip = el('span', 'bd-kind' + (/^[a-z-]+$/.test(kind) ? ' bk-' + kind : ''), kind.charAt(0).toUpperCase());
-    chip.style.display = 'inline-block';
-    top.appendChild(chip);
+    top.appendChild(el('span', 'bd-kind' + (/^[a-z-]+$/.test(kind) ? ' bk-' + kind : ''), kind.charAt(0).toUpperCase()));
     top.appendChild(el('span', 'bd-id', ' ' + r.it.id + ' '));   // the class carries the style; the spaces keep the pieces apart when read as text
     top.appendChild(el('span', 'bd-t', r.it.title));
-    const sub = el('div', 'bd-st', r.it.status + ' · ' + r.entry.name);
-    sub.style.fontSize = '12px';
-    sub.style.color = 'var(--muted)';
-    sub.style.marginTop = '2px';
+    const sub = el('div', 'bd-st pn-search-detail ui-sub', r.it.status + ' · ' + r.entry.name);
     b.appendChild(top);
     b.appendChild(sub);
     return { el: b, pick: () => { B.open(); B.select(r.it.id); } };   // the panel clears the box and the results after the pick
@@ -66,12 +51,7 @@
   function rows(q, test) {
     const found = matches(q, test);
     if (!found.length) return [];
-    const label = el('div', 'bd-search-label', 'Board items');
-    label.style.padding = '6px 12px 2px';
-    label.style.fontSize = '11px';
-    label.style.color = 'var(--muted)';
-    label.style.textTransform = 'uppercase';
-    return [{ el: label }].concat(found.map(row));
+    return [{ el: el('div', 'bd-search-label ui-sub-sm', 'Board items') }].concat(found.map(row));
   }
 
   window.C4PM_SEARCH.registerSearchProvider({

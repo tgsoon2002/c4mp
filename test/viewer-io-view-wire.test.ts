@@ -1,6 +1,6 @@
 import { renderViewHtml } from '../src/page/html';
 import { buildNavView } from '../src/view/navLayout';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { loadViewer, SETTINGS_IDS } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { NavEntry, NavModel, NavPart, NavWireframe } from '../src/types';
 
@@ -49,9 +49,8 @@ function page(withWire: boolean, patch: boolean) {
     html = html.replace(EXPORT, () => FAKE);
   }
   const calls: Array<{ items: Array<{ fqn: string; html: string; viewport: { w: number; h: number } }>; rules: boolean }> = [];
-  const h = runViewerScripts(html, { extraIds: ['btn-gear', 'settings-pop'], globals: { __calls: calls, __boxes: BOXES, location: { href: 'file:///x.html#io', hash: '#io' } } });
-  const w = h.sandbox.window as any;
-  return { h, w, V: w.C4PM_IOVIEW, calls };
+  const h = loadViewer(html, { extraIds: SETTINGS_IDS, hash: '#io', globals: { __calls: calls, __boxes: BOXES } });
+  return { h, w: h.w, V: h.w.C4PM_IOVIEW, calls };
 }
 function drawOnce(w: any, s = 1) {   // the harness canvas is 1200 x 800 (C4PM_CAM.offScreen reads it): every frame stays on it
   const texts: string[] = [];

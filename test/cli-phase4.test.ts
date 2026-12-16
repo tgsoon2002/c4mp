@@ -1,10 +1,12 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { execFileSync, spawnSync } from 'child_process';
 import { loadConfig, initConfig } from '../src/config';
 import { installHooks, uninstallHooks } from '../src/hooks';
 import { runCli } from './helpers/runCli';
+import { tmpDir } from './helpers/tmp';
+import { copyFixture } from './helpers/fixtures';
+import { gitInit, gitCommit } from './helpers/gitRepo';
 
 describe('CLI Phase 4 Tests', () => {
   const fixtureDir = path.resolve(__dirname, 'fixtures/sample');
@@ -13,33 +15,24 @@ describe('CLI Phase 4 Tests', () => {
 
   describe('config commands', () => {
     it('should initialize config', () => {
-      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-test-'));
-      try {
-        const configPath = initConfig(tmpDir);
-        expect(fs.existsSync(configPath)).toBe(true);
-        const content = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-        expect(content).toEqual({
-          languages: ['typescript'],
-          ignore: [],
-          store: null,
-          sprint: null,
-          failOn: 'none',
-          architectureDir: null,
-          viewOnCommit: true,
-        });
-      } finally {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-      }
+      const configPath = initConfig(tmpDir('c4pm-test-'));
+      expect(fs.existsSync(configPath)).toBe(true);
+      const content = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      expect(content).toEqual({
+        languages: ['typescript'],
+        ignore: [],
+        store: null,
+        sprint: null,
+        failOn: 'none',
+        architectureDir: null,
+        viewOnCommit: true,
+      });
     });
 
     it('should throw when initializing config twice', () => {
-      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-test-'));
-      try {
-        initConfig(tmpDir);
-        expect(() => initConfig(tmpDir)).toThrow();
-      } finally {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-      }
+      const dir = tmpDir('c4pm-test-');
+      initConfig(dir);
+      expect(() => initConfig(dir)).toThrow();
     });
 
     it('should load default config', () => {
@@ -62,143 +55,90 @@ describe('CLI Phase 4 Tests', () => {
 
   describe('hooks', () => {
     it('should install and uninstall hooks', () => {
-      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-git-'));
-      try {
-        // Initialize git repo
-        execFileSync('git', ['init'], { cwd: tmpDir });
-        execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpDir });
-        execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tmpDir });
+      const dir = gitInit(tmpDir('c4pm-git-'));
 
-        // Install hooks
-        const store = path.join(os.tmpdir(), 'c4pm-store');
-        const hookFiles = installHooks(tmpDir, { store });
-        expect(hookFiles.length).toBe(2);
-        for (const hookFile of hookFiles) {
-          expect(fs.existsSync(hookFile)).toBe(true);
-        }
-
-        // Uninstall hooks
-        const uninstalled = uninstallHooks(tmpDir);
-        expect(uninstalled.length).toBeGreaterThan(0);
-      } finally {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
+      // Install hooks
+      const store = path.join(os.tmpdir(), 'c4pm-store');
+      const hookFiles = installHooks(dir, { store });
+      expect(hookFiles.length).toBe(2);
+      for (const hookFile of hookFiles) {
+        expect(fs.existsSync(hookFile)).toBe(true);
       }
+
+      // Uninstall hooks
+      const uninstalled = uninstallHooks(dir);
+      expect(uninstalled.length).toBeGreaterThan(0);
     });
   });
 
   describe('CLI commands', () => {
     it('should show config init usage', () => {
-      const result = runCli(['config', 'init', '--help'], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['config', 'init', '--help']);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('Write a default .c4mprc.json');
     });
 
     it('should show config show usage', () => {
-      const result = runCli(['config', 'show', '--help'], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['config', 'show', '--help']);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('Print the effective settings');
     });
 
     it('should show status usage', () => {
-      const result = runCli(['status', '--help'], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['status', '--help']);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('--repo');
     });
 
     it('should show watch usage', () => {
-      const result = runCli(['watch', '--help'], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['watch', '--help']);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('--repo');
     });
 
     it('should show install-hooks usage', () => {
-      const result = runCli(['install-hooks', '--help'], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['install-hooks', '--help']);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('--repo');
     });
 
     it('should show uninstall-hooks usage', () => {
-      const result = runCli(['uninstall-hooks', '--help'], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['uninstall-hooks', '--help']);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('--repo');
     });
 
     it('should check with --fail-on critical and exit 0', () => {
-      const result = runCli(['check', '--repo', phofastDir, '--fail-on', 'none'], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['check', '--repo', phofastDir, '--fail-on', 'none']);
       expect(result.status).toBe(0);
     });
 
     it('should diff with --format github', () => {
-      const snapshotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-test-'));
-      try {
-        // Create two test snapshots
-        const snap1 = {
-          schemaVersion: 1,
-          meta: { tool: 'c4pm', repoPath: fixtureDir, repoName: 'test', createdAt: '2024-01-01T00:00:00Z', git: null },
-          system: { id: 'test', name: 'Test' },
-          containers: [],
-          components: [],
-          files: [],
-          componentEdges: [],
-          externals: [],
-          stats: { containers: 0, components: 0, files: 0, codeElements: 0, componentEdges: 0, unresolvedImports: 0 },
-        };
+      const snapshotDir = tmpDir('c4pm-test-');
+      // Create two test snapshots
+      const snap = (createdAt: string) => ({
+        schemaVersion: 1,
+        meta: { tool: 'c4pm', repoPath: fixtureDir, repoName: 'test', createdAt, git: null },
+        system: { id: 'test', name: 'Test' },
+        containers: [],
+        components: [],
+        files: [],
+        componentEdges: [],
+        externals: [],
+        stats: { containers: 0, components: 0, files: 0, codeElements: 0, componentEdges: 0, unresolvedImports: 0 },
+      });
+      const snap1Path = path.join(snapshotDir, 'snap1.json');
+      const snap2Path = path.join(snapshotDir, 'snap2.json');
+      fs.writeFileSync(snap1Path, JSON.stringify(snap('2024-01-01T00:00:00Z')));
+      fs.writeFileSync(snap2Path, JSON.stringify(snap('2024-01-02T00:00:00Z')));
 
-        const snap2 = {
-          schemaVersion: 1,
-          meta: { tool: 'c4pm', repoPath: fixtureDir, repoName: 'test', createdAt: '2024-01-02T00:00:00Z', git: null },
-          system: { id: 'test', name: 'Test' },
-          containers: [],
-          components: [],
-          files: [],
-          componentEdges: [],
-          externals: [],
-          stats: { containers: 0, components: 0, files: 0, codeElements: 0, componentEdges: 0, unresolvedImports: 0 },
-        };
-
-        const snap1Path = path.join(snapshotDir, 'snap1.json');
-        const snap2Path = path.join(snapshotDir, 'snap2.json');
-
-        fs.writeFileSync(snap1Path, JSON.stringify(snap1));
-        fs.writeFileSync(snap2Path, JSON.stringify(snap2));
-
-        const result = runCli(['diff', '--a', snap1Path, '--b', snap2Path, '--format', 'github'], {
-          cwd: path.resolve(__dirname, '..'),
-          encoding: 'utf8',
-        });
-        expect(result.status).toBe(0);
-        expect(result.stdout).toContain('### c4mp drift');
-      } finally {
-        fs.rmSync(snapshotDir, { recursive: true, force: true });
-      }
+      const result = runCli(['diff', '--a', snap1Path, '--b', snap2Path, '--format', 'github']);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('### c4mp drift');
     });
 
     it('should run status on phofast', () => {
-      const result = runCli(['status', '--repo', phofastDir], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['status', '--repo', phofastDir]);
       expect(result.status).toBe(0);
       const lines = result.stdout.split('\n').filter(line => line.trim().length > 0);
       // Should have 4 lines: Snapshot, History, Plan, Config
@@ -217,10 +157,7 @@ describe('CLI Phase 4 Tests', () => {
     });
 
     it('should run status on phofast with --sprint S15', () => {
-      const result = runCli(['status', '--repo', phofastDir, '--sprint', 'S15'], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['status', '--repo', phofastDir, '--sprint', 'S15']);
       expect(result.status).toBe(0);
       const lines = result.stdout.split('\n').filter(line => line.trim().length > 0);
       // Should have 4 lines: Snapshot, History, Plan, Config
@@ -233,65 +170,33 @@ describe('CLI Phase 4 Tests', () => {
     });
 
     it('should run status on pyshop with python language', () => {
-      const result = runCli(['status', '--repo', pyshopDir, '--lang', 'python'], {
-        cwd: path.resolve(__dirname, '..'),
-        encoding: 'utf8',
-      });
+      const result = runCli(['status', '--repo', pyshopDir, '--lang', 'python']);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('Snapshot:');
     });
 
     it('should snapshot pyshop with python', () => {
-      const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-test-'));
-      try {
-        const result = runCli(['snapshot', '--repo', pyshopDir, '--lang', 'python', '--out', outDir], {
-          cwd: path.resolve(__dirname, '..'),
-          encoding: 'utf8',
-        });
-        expect(result.status).toBe(0);
-        expect(result.stdout).toContain('pyshop');
-        expect(result.stdout).toContain('components');
-      } finally {
-        fs.rmSync(outDir, { recursive: true, force: true });
-      }
+      const result = runCli(['snapshot', '--repo', pyshopDir, '--lang', 'python', '--out', tmpDir('c4pm-test-')]);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('pyshop');
+      expect(result.stdout).toContain('components');
     });
 
     it('should use package.json name for snapshots command', () => {
-      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-test-'));
-      const tmpStore = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-store-'));
-      try {
-        // Copy the fixture's contents into the temp dir (GNU `cp -r src/ dst/` would nest it as dst/sample)
-        fs.cpSync(fixtureDir, tmpDir, { recursive: true });
+      // The fixture's contents in a git repo with one commit
+      const repo = gitInit(copyFixture('sample', 'c4pm-test-'));
+      gitCommit(repo, 'Initial commit');
+      const tmpStore = tmpDir('c4pm-store-');
 
-        // Initialize git repo
-        execFileSync('git', ['init'], { cwd: tmpDir });
-        execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpDir });
-        execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tmpDir });
+      // Run history command to create snapshots
+      const historyResult = runCli(['history', '--repo', repo, '--max', '1', '--store', tmpStore]);
+      expect(historyResult.status).toBe(0);
 
-        // Make initial commit
-        execFileSync('git', ['add', '.'], { cwd: tmpDir });
-        execFileSync('git', ['commit', '-m', 'Initial commit'], { cwd: tmpDir });
-
-        // Run history command to create snapshots
-        const historyResult = runCli(['history', '--repo', tmpDir, '--max', '1', '--store', tmpStore], {
-          cwd: path.resolve(__dirname, '..'),
-          encoding: 'utf8',
-        });
-        expect(historyResult.status).toBe(0);
-
-        // Run snapshots command with absolute path
-        const snapshotsResult = runCli(['snapshots', '--repo', tmpDir, '--store', tmpStore], {
-          cwd: path.resolve(__dirname, '..'),
-          encoding: 'utf8',
-        });
-        expect(snapshotsResult.status).toBe(0);
-        expect(snapshotsResult.stdout).toContain('1 snapshots in');
-        expect(snapshotsResult.stdout).toContain('sample-shop');
-
-      } finally {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-        fs.rmSync(tmpStore, { recursive: true, force: true });
-      }
+      // Run snapshots command with absolute path
+      const snapshotsResult = runCli(['snapshots', '--repo', repo, '--store', tmpStore]);
+      expect(snapshotsResult.status).toBe(0);
+      expect(snapshotsResult.stdout).toContain('1 snapshots in');
+      expect(snapshotsResult.stdout).toContain('sample-shop');
     });
   });
 });

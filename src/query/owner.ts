@@ -1,7 +1,8 @@
 import { claimMatches, ownerIdOf, SPECIFICITY } from '../c4/ownership';
-import type { Claim, ClaimKind, SnapshotFile } from '../types';
+import type { Claim, ClaimKind, CodeElement, SnapshotFile } from '../types';
 import { QueryError } from './errors';
 import { fileOf } from './context';
+import { planIdOf } from './elements';
 import type { PlanView, QueryContext } from './context';
 
 /** Who owns a file or function: a component, the auto "shared" bucket, or nobody. */
@@ -41,7 +42,8 @@ function refFor(ctx: PlanView & { snapshot?: QueryContext['snapshot'] }, id: str
 /**
  * Owner of `file` (no `name`) or of function `name` in `file`.
  * Claim mode + name: `Ownership.owner['file#name']`. Claim mode, no name: `Ownership.fileOwner[file]`,
- * else the file's `componentId` (its dominant owner). Folder mode: the file's `componentId`.
+ * else the file's `componentId` (its dominant owner). Folder mode: the file's `componentId`,
+ * given as the fqn of the plan component it stands for when there is one (planIdOf, b1281).
  * Unknown file, function or owner id throw QueryError('not-found').
  * Duplicate names in one file (Python property getter + setter) share one key, so both return the same owner.
  */
@@ -51,7 +53,12 @@ export function ownerOf(ctx: QueryContext, file: string, name?: string): OwnerRe
 
   const id = ownerIdOf(ctx.claimMode ? ctx.ownership : null, snapshotFile, name === undefined ? undefined : ownedName(snapshotFile, name));
   if (id === undefined) throw new QueryError('not-found', `No function '${name}' in '${file}'`);
-  return refFor(ctx, id);
+  const owner = refFor(ctx, id);
+  return owner.kind === 'component' ? { ...owner, id: planIdOf(ctx, owner.id) } : owner;
+}
+/** b681: the owner of a code element. A value has no claim or plan element of its own, so it takes the file owner (D7). */
+export function ownerOfElement(ctx: QueryContext, file: string, e: CodeElement): OwnerRef {
+  return e.kind === 'value' ? ownerOf(ctx, file) : ownerOf(ctx, file, e.name);
 }
 
 /** b782: the name ownership knows for `name` in `file`: a nested function's outer element, else `name` itself. */

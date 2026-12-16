@@ -1,14 +1,16 @@
 import type { LanguageHandler } from '../types';
-import { LANGUAGES } from './registry';
+import { activeRegistry } from './registry';
 import { FILE_ONLY_ID } from '../constants';
-
-const allHandlers: Record<string, LanguageHandler> = LANGUAGES.handlers;
+import { noteOnce } from '../env';
+import { movesToPack, movingToPackNote } from './builtin';
 
 /**
  * Get language handlers by their ids.
- * Throws if any id is unknown.
+ * Throws if any id is unknown (not registered), or before the languages are prepared (registry activeRegistry).
+ * LP-9a: a built-in language that moves to a pack prints its note on stderr (env.ts noteOnce: once, never with --json).
  */
 export function getHandlers(ids: string[]): LanguageHandler[] {
+  const allHandlers: Record<string, LanguageHandler> = activeRegistry().handlers;
   const handlers: LanguageHandler[] = [];
   for (const id of ids) {
     if (id === FILE_ONLY_ID) continue;
@@ -16,6 +18,8 @@ export function getHandlers(ids: string[]): LanguageHandler[] {
     if (!handler) {
       throw new Error(`Unknown language: ${id}`);
     }
+    // LP-9a (b1200): the built-in copy of a language that moves to a pack says so, once per language per process.
+    if (handler.pack === undefined && movesToPack(id)) noteOnce(`moving-to-pack:${id}`, movingToPackNote(id));
     handlers.push(handler);
   }
   return handlers;

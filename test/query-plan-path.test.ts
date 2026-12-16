@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { loadQueryContext } from '../src/query/context';
 import type { QueryContext } from '../src/query/context';
@@ -7,11 +6,12 @@ import { planPath } from '../src/query/planPath';
 import { formatPlanPath } from '../src/query/format';
 import { QueryError } from '../src/query/errors';
 import { runCli } from './helpers/runCli';
+import { fixture, copyFixture } from './helpers/fixtures';
 
 // b469: `c4pm plan path <from> <to>` on fixture layers-path: Entry points > Services > Engines > Readers, Foundation shared.
 // Arrows: cli -> query, cli -> workspace (skips two layers), tool -> query, query -> workspace, query -> checks,
 // checks -> files, checks/render -> types; loose -> workspace (no subregion); page (container Web) -> workspace.
-const FIX = path.join(__dirname, 'fixtures', 'layers-path');
+const FIX = fixture('layers-path');
 const C = (id: string): string => `app.core.${id}`;
 
 describe('planPath', () => {
@@ -84,8 +84,7 @@ describe('planPath', () => {
   });
 
   it('no plan: unlayered', () => {
-    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-planpath-')));
-    fs.cpSync(FIX, dir, { recursive: true });
+    const dir = copyFixture('layers-path', 'c4pm-planpath-');
     fs.rmSync(path.join(dir, 'c4'), { recursive: true });
     const bare = loadQueryContext(dir);
     expect(bare.plan).toBeNull();
@@ -96,8 +95,7 @@ describe('planPath', () => {
 
 describe('c4pm plan path (CLI)', () => {
   it('prints the route; the suggested command runs once <name> is filled in', () => {
-    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-planpath-cli-')));
-    fs.cpSync(FIX, dir, { recursive: true });
+    const dir = copyFixture('layers-path', 'c4pm-planpath-cli-');
     const r = runCli(['plan', 'path', 'Cli', 'Workspace', '--repo', dir, '--json']);
     expect(r.stderr).toBe('');
     const json = JSON.parse(r.stdout);

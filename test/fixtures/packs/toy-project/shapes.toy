@@ -1,0 +1,22 @@
+import math
+
+UNIT = 1.0
+
+
+class Shape:
+    def __init__(self, name):
+        self.name = name
+
+    def area(self):
+        return 0.0
+
+
+@register
+class Circle(Shape):
+    def __init__(self, r):
+        super().__init__("circle")
+        self.r = r
+
+    @property
+    def area(self):
+        return math.pi * self.r * self.r

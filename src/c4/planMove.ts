@@ -2,7 +2,7 @@ import * as path from 'path';
 import type { FqnMap, Plan, PlanElement } from '../types';
 import { log } from '../log';
 import { isReservedId, localId } from '../names';
-import { splitLines } from '../util/text';
+import { lineBreakCount, splitLinesAnyEol } from '../util/text';
 import { IDENT_RE } from './editAdd';
 import { linesInsideStrings, locateElement, locateExtendBlocks, locateRefs, type BlockSpans } from './editMeta';
 import { parentKindsOf } from '../plan/kinds';
@@ -40,8 +40,9 @@ export type MoveResult =
 
 
 const orList = (xs: string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`);
-const lineOf = (text: string, off: number): number => (text.slice(0, off).match(/\n/g) ?? []).length + 1;
-const lineCount = (text: string): number => (text.match(/\n/g) ?? []).length;
+// b1212: lines as the reader counts them (LF, CRLF or a lone CR).
+const lineOf = (text: string, off: number): number => lineBreakCount(text.slice(0, off)) + 1;
+const lineCount = (text: string): number => lineBreakCount(text);
 const isUnder = (ref: string, root: string): boolean => ref === root || ref.startsWith(root + '.');
 // A link the parser resolves against the .c4 file's folder (links.ts parseLink): not a URL, not an absolute path.
 const isRelativeLink = (raw: string): boolean =>
@@ -153,8 +154,8 @@ function takenProblems(byId: Map<string, PlanElement[]>, m: FqnMap): string[] {
 function reindent(text: string, startLine: number, endLine: number, kid: string, eol: string): string {
   const inString = linesInsideStrings(text);
   if (inString === null) throw new Error('unterminated string');   // planMove refuses such texts first
-  const lines = splitLines(text);
-  const content = (ln: number) => (lines[ln - 1] ?? '').replace(/\r?\n$/, '');
+  const lines = splitLinesAnyEol(text);
+  const content = (ln: number) => (lines[ln - 1] ?? '').replace(/(\r\n|\r|\n)$/, '');
   const old = /^[ \t]*/.exec(content(startLine))![0];
   let out = '';
   for (let ln = startLine; ln <= endLine; ln++) {
@@ -265,7 +266,7 @@ export function planMove(texts: Map<string, string>, plan: Plan, req: { roots: s
     del.set(r.span.file, set);
   }
   const work = new Map(texts);
-  for (const [file, set] of del) work.set(file, splitLines(texts.get(file)!).filter((_, i) => !set.has(i)).join(''));
+  for (const [file, set] of del) work.set(file, splitLinesAnyEol(texts.get(file)!).filter((_, i) => !set.has(i)).join(''));
 
   // Insert: one block of all roots that share a landing block (argument order), files edited from the end.
   const groups = new Map<string, { landing: Landing; roots: MoveRoot[] }>();
@@ -329,7 +330,7 @@ function moveNotes(
         text: unchanged ? `${r.el.id} is already the last child of ${parent}: no change` : `${r.el.id} already under ${parent}: moved to the end`,
       });
     }
-    const lines = splitLines(texts.get(r.span.file)!);
+    const lines = splitLinesAnyEol(texts.get(r.span.file)!);
     let top = r.span.startLine;
     while (top > 1 && isCommentLine(lines[top - 2]) && !roots.some(o => o.span.file === r.span.file && top - 1 >= o.span.startLine && top - 1 <= o.span.endLine)) top--;
     if (top < r.span.startLine) {

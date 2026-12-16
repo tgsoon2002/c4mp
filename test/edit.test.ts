@@ -556,6 +556,59 @@ describe('C1 holder (b832)', () => {
     expect(Object.keys(out.nodes)).toEqual(['c']);
   });
 
+  // p42 L5b (b1238, K 2026-12-10): another own system (T, after ours S) moves: by its header when open, as a whole when
+  // closed; freely (no clamp in the holder) and never resized; exported in the holder frame (world, scale 1: rx,ry = the
+  // SLOT centred on it). Ours, the persons and the externals stay fixed.
+  const withSecond = () => {
+    const t = holderTree();
+    const k = mk('k', 2100, 200, 60, 40);
+    const T = mk('T', 2000, 100, 600, 400, [k], 30);
+    const E0 = mk('E0', 2700, 100, 100, 40);   // an empty planned system: closed, its bubble its rect
+    T.kind = 'system'; k.kind = 'container'; E0.kind = 'system';
+    T.scale = 0.5; k.scale = 0.5; E0.scale = 1;
+    E0.bubble = { x: 2700, y: 100, w: 100, h: 40 };
+    [T, E0].forEach(n => { n.parent = t.H; t.H.children.push(n); });
+    k.parent = T;
+    [T, k, E0].forEach(n => { n._R = { x: n.x * 2, y: n.y * 2, w: n.w * 2, h: n.h * 2 }; });
+    T._tv = 1; k._tv = 0; E0._tv = 0;
+    return { ...t, T, k, E0, all: [...t.all, T, k, E0] };
+  };
+
+  test('p42 L5b: a second own system moves (header when open, whole when closed); ours still does not; no grip on it', () => {
+    const { S, T, E0 } = withSecond();
+    const R = T._R;
+    expect(E.editTarget({ x: R.x + 50, y: R.y + 10 }, [S, T], T, cam)).toEqual({ type: 'move', n: T });    // header band
+    expect(E.editTarget({ x: R.x + R.w + 3, y: R.y + 50 }, [S, T], null, cam)).toBeNull();                // no resize grip
+    expect(E.editTarget({ x: S._R.x + 50, y: S._R.y + 10 }, [S, T], S, cam)).toBeNull();                  // ours: fixed
+    expect(E.editTarget({ x: E0._R.x + 5, y: E0._R.y + 5 }, [S, T], E0, cam)).toMatchObject({ n: E0 });   // closed: moves
+  });
+
+  test('p42 L5b: a dragged second system moves freely with its subtree (no clamp, no placed bean); export in the holder frame', () => {
+    const { H, S, T, k, E0, all } = withSecond();
+    const orig = snapOf(all);
+    E.applyDrag({ type: 'move', n: T, start: { x: 0, y: 0 }, r0: rect(T) }, { x: -6000, y: 2000 }, cam);   // -3000, +1000 world
+    expect(rect(T)).toEqual({ x: -1000, y: 1100, w: 600, h: 400 });            // past the holder's left edge: not clamped
+    expect(rect(k)).toEqual({ x: -900, y: 1200, w: 60, h: 40 });
+    expect(T.bubbleMoved).toBeUndefined();
+    expect([H.x, H.y, H.w, H.h]).toEqual([0, 0, 2000, 1500]);
+    E.applyDrag({ type: 'moveBubble', n: E0, start: { x: 0, y: 0 }, r0: rect(E0) }, { x: 200, y: 4000 }, cam);
+    expect(rect(E0)).toEqual({ x: 2800, y: 2100, w: 100, h: 40 });
+    expect(E0.bubble).toEqual({ x: 2800, y: 2100, w: 100, h: 40 });
+    const out = E.exportLayout(all, orig);
+    expect(Object.keys(out.nodes).sort()).toEqual(['E0', 'T']);               // k keeps its offset in T: not listed; S never
+    expect(out.nodes.T).toEqual({ rx: -1000 + 300 - 150, ry: 1100 + 200 - 75, rw: 1200, rh: 800 });   // SLOT centred, world units
+    expect(out.nodes.E0).toEqual({ rx: 2800 + 50 - 150, ry: 2100 + 20 - 75, rw: 100, rh: 40 });
+    expect(S.x).toBe(100);
+  });
+
+  test('p42 L5b: a second system grown by its container (not moved, no saved slot) is not exported', () => {
+    const { T, k, all } = withSecond();
+    const orig = snapOf(all);
+    E.applyDrag({ type: 'resize', n: k, rx: true, ry: false, start: { x: 0, y: 0 }, r0: rect(k) }, { x: 2000, y: 0 }, cam);
+    expect(T.x + T.w).toBeGreaterThan(2600);                                  // grown right
+    expect(Object.keys(E.exportLayout(all, orig).nodes)).toEqual(['k']);
+  });
+
   test('growParents: the component grown past the system grows the system; the holder never changes', () => {
     const { H, S, c } = holderTree();
     E.applyDrag({ type: 'resize', n: c, rx: true, ry: false, start: { x: 0, y: 0 }, r0: rect(c) }, { x: 4000, y: 0 }, cam); // +2000 world

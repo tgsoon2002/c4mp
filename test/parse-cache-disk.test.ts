@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { loadQueryContext } from '../src/query/context';
-import { clearParseCache, parseCacheStats } from '../src/parseCache';
+import { addContentHashes, clearParseCache, parseCacheStats } from '../src/parseCache';
+import type { FileOutline } from '../src/types';
 import { repoCacheDir } from '../src/util/userCache';
 
 // QS-2 (b676): queries keep parsed files on disk (per-user cache), so the next process skips parsing.
@@ -18,6 +19,13 @@ describe('disk parse cache', () => {
     return JSON.stringify({ ...snap, meta: { ...snap.meta, createdAt: '' } });
   };
   const diskFile = () => path.join(repoCacheDir(dir)!, 'parse-cache.json');
+  // SCAN-3: the file is a header line `{ format, tool, sha1 }` and the body (the entries) on the second line.
+  const readDisk = () => {
+    const text = fs.readFileSync(diskFile(), 'utf8');
+    const at = text.indexOf('\n');
+    return { header: JSON.parse(text.slice(0, at)), body: text.slice(at + 1) };
+  };
+  const writeDisk = (header: object, body: string) => fs.writeFileSync(diskFile(), `${JSON.stringify(header)}\n${body}`);
 
   beforeEach(() => {
     clearParseCache();
@@ -60,25 +68,37 @@ describe('disk parse cache', () => {
     clearParseCache();
     expect(query()).toBe(expected);
     expect(parseCacheStats().misses).toBe(3);
-    expect(JSON.parse(fs.readFileSync(diskFile(), 'utf8')).format).toBe(7);
+    expect(readDisk().header.format).toBe(19);
+    expect(JSON.parse(readDisk().body)).toBeInstanceOf(Object);
   });
 
   // 2: outlines without content hashes (b568); 3: C++ outlines read before the macro retry and nested classes (b573, b575);
-  // 4: calls without positions and ownUses (b682); 5: Python files without calls (b592); 6: outlines without nested (b782).
-  it.each([2, 3, 4, 5, 6])('a format-%i cache file is ignored; the new outlines carry hashes', (format) => {
+  // 4: calls without positions and ownUses (b682); 5: Python files without calls (b592); 6: outlines without nested (b782);
+  // 7: outlines without values (b681); 8: keys without the language pack (LP-4a); 10: one JSON object, no sha1 (SCAN-3).
+  it.each([2, 3, 4, 5, 6, 7, 8, 10])('a format-%i cache file is ignored; the new outlines carry hashes', (format) => {
     query();
-    const data = JSON.parse(fs.readFileSync(diskFile(), 'utf8'));
-    fs.writeFileSync(diskFile(), JSON.stringify({ ...data, format }));
+    const { header, body } = readDisk();
+    if (format === 10) fs.writeFileSync(diskFile(), JSON.stringify({ format, tool: header.tool, entries: JSON.parse(body) }));
+    else writeDisk({ ...header, format }, body);
     clearParseCache();
     const snap = loadQueryContext(dir).snapshot;
     expect(parseCacheStats()).toEqual({ hits: 0, misses: 3 });
     expect(snap.files.every((f) => /^[0-9a-f]{16}$/.test(f.hash ?? '') && f.elements.every((e) => /^[0-9a-f]{16}$/.test(e.hash ?? '')))).toBe(true);
   });
 
+  it('addContentHashes hashes values too, also when the file has no elements', () => {
+    const outline: FileOutline = {
+      file: 'v.ts', lineCount: 2, parseError: false, elements: [],
+      values: [{ name: 'a', kind: 'value', startLine: 1, endLine: 2, lineCount: 2 }],
+    };
+    addContentHashes(outline, 'const a = [\n  1];\n');
+    expect(outline.values!.every((v) => /^[0-9a-f]{16}$/.test(v.hash ?? ''))).toBe(true);
+  });
+
   it('a cache file of another c4pm version is ignored', () => {
     query();
-    const data = JSON.parse(fs.readFileSync(diskFile(), 'utf8'));
-    fs.writeFileSync(diskFile(), JSON.stringify({ ...data, tool: 'c4pm@0.0.0' }));
+    const { header, body } = readDisk();
+    writeDisk({ ...header, tool: 'c4pm@0.0.0' }, body);
     clearParseCache();
     query();
     expect(parseCacheStats()).toEqual({ hits: 0, misses: 3 });

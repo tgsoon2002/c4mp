@@ -10,50 +10,18 @@ import { listStoreFiles, scanStoreHits } from '../schema/storeScan';
 import type { StoreHit } from '../schema/storeScan';
 import { fieldLocation } from '../schema/types';
 import type { SchemaModel } from '../schema/types';
+import { errorText } from '../util/text';
+import type { StorageState, StoreState } from './storeFacts';
 
 // STOR-2 (b334), S3 of the phase 23/24 plan: one walk over the plan's stores, the reader of each detected once, and the
 // result the storage rules and the view share. A store that cannot be read is an entry with `error`, never a throw.
 
 export type { FieldDiff, FieldDiffKind } from './fieldDiff';
 
-/** One plan store and what its reader finds. */
-export interface StoreState {
-  element: PlanElement;
-  /** Id of the reader used; null when none fits or none could be chosen. */
-  reader: string | null;
-  /** null when no reader fits, it found no files, or `error` is set. */
-  model: SchemaModel | null;
-  /** Why the store could not be read (unknown reader, ambiguous technology, live reader, a limit, a reader failure). Reported by the caller. */
-  error?: string;
-  /** STOR-3: why the store has no code files (no reader fits its technology, or the reader found none). Absent when read or `error`. */
-  reason?: string;
-  /** Reader ids involved in `error`: all that matched when the technology is ambiguous. Absent when no error. */
-  candidates?: string[];
-  /**
-   * Repo-relative files that hold the store's records (including `alsoIn` locations) or their fields (fieldLocation: a
-   * later SQL migration that only ALTERs a table counts, b614); sorted, unique. Empty without a model.
-   */
-  files: string[];
-  /** The plan's records under the store against the model; null without a model. */
-  matching: RecordMatching | null;
-  /** Field differences of every matched record, in matching order. Empty without a model. */
-  fieldDiffs: FieldDiff[];
-}
-
-/**
- * b611: the store was read without error and has no code (no reader fits, or the reader found no files). The one test for
- * "no code": checkStorage's missing-store and the storage view's planOnly store both use it. A store with `error` is not it.
- */
-export const storeHasNoCode = (s: StoreState): boolean => s.error === undefined && s.model === null;
-
-export interface StorageState {
-  /** Plan stores, in plan order. */
-  stores: StoreState[];
-  /** What every static reader finds in the repo (for stores the plan lacks). [] when the scan failed (`hitsError`). */
-  hits: StoreHit[];
-  /** STOR-3 (S10): the message of a reader failure during the repo scan; reported as store-unreadable, never dropped. */
-  hitsError?: string;
-}
+// Web tier 1 (b1263): StoreState, StorageState and storeHasNoCode live in storeFacts.ts (no reader import) and are
+// re-exported here, so the old import path keeps working.
+export { storeHasNoCode } from './storeFacts';
+export type { StoreState, StorageState } from './storeFacts';
 
 export interface StorageStateInput {
   repoRoot: string;
@@ -87,7 +55,7 @@ export function buildStorageState(plan: Plan, input: StorageStateInput): Storage
     try {
       read = readResolved(repoRoot, files, desc, resolved);
     } catch (err) {
-      return { ...empty, reader: resolved.reader.id, error: err instanceof Error ? err.message : String(err), candidates: [resolved.reader.id] };
+      return { ...empty, reader: resolved.reader.id, error: errorText(err), candidates: [resolved.reader.id] };
     }
     if (!read.model) return { ...empty, reader: read.reader, ...(read.reason !== undefined ? { reason: read.reason } : {}) };
     const model = read.model;
@@ -99,7 +67,7 @@ export function buildStorageState(plan: Plan, input: StorageStateInput): Storage
   try {
     return { stores, hits: scanStoreHits(repoRoot, files, registry) };
   } catch (err) {
-    return { stores, hits: [], hitsError: err instanceof Error ? err.message : String(err) };
+    return { stores, hits: [], hitsError: errorText(err) };
   }
 }
 

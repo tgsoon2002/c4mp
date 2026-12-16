@@ -8,6 +8,8 @@ export interface FileLockOptions {
   maxAgeMs?: number;
   /** Sleep between two tries (default 200 ms). */
   pollMs?: number;
+  /** b714: called once, when the lock is first found held by a live holder (its `pid time`, null when not in that form). */
+  onWait?: (holder: { pid: number; time: number } | null) => void;
 }
 
 /** The lock stayed held by another live holder for the whole wait. `code` is 'ELOCKBUSY'. */
@@ -18,11 +20,31 @@ export class LockBusyError extends Error {
     /** The holder's pid, or null when the lock file is empty or not in the `pid time` form. */
     readonly holderPid: number | null,
     waitedMs: number,
+    /** b1112: what the lock file held when given up (says why the holder is unknown); omitted: not said. */
+    holderText?: string | null,
   ) {
-    super(`lock ${lockFile} is held by ${holderPid === null ? 'an unknown holder (empty lock file)' : `pid ${holderPid}`}; waited ${waitedMs} ms`);
+    super(`lock ${lockFile} is held by ${holderPid === null ? `an unknown holder${unknownWhy(holderText)}` : `pid ${holderPid}`}; waited ${waitedMs} ms`);
     this.name = 'LockBusyError';
   }
 }
+
+/**
+ * b1112: why a lock's holder is unknown, from the lock's text: ` (empty lock file)`, ` (lock file cannot be read)` or
+ * ` (lock file is not in the '<pid> <time>' form)`; '' when the text was not given.
+ */
+function unknownWhy(text: string | null | undefined): string {
+  if (text === undefined) return '';
+  if (text === null) return ' (lock file cannot be read)';
+  return text === '' ? ' (empty lock file)' : ` (lock file is not in the '<pid> <time>' form)`;
+}
+
+/**
+ * b733: an EMPTY lock file older than this is stale. tryCreate writes `<pid> <time>` right after its 'wx' create
+ * (microseconds apart), so a lock still empty after 5 s is a taker killed in between, not one about to write.
+ * 5 s leaves room for a busy or swapping machine; a live taker stalled longer than that between the two calls
+ * can lose its lock to another taker (accepted, like the check-then-unlink race below).
+ */
+const EMPTY_LOCK_STALE_MS = 5_000;
 
 /** What a lock file held when it was looked at: its text (null = could not be read) and its mtime. */
 interface Seen {
@@ -37,8 +59,9 @@ interface Seen {
  *
  * Take: create the file with 'wx' (fails when it exists) and write `<pid> <time ms>` into it.
  * When it exists, the holder is read: the lock is stale when that pid is dead (`process.kill(pid, 0)` gives ESRCH;
- * EPERM means alive) or the time is older than maxAgeMs. An empty or unreadable lock (its creator may not have
- * written yet) counts as held until its mtime is older than maxAgeMs. A stale lock is removed only if it still holds
+ * EPERM means alive) or the time is older than maxAgeMs. An empty lock (its creator may not have written yet) counts
+ * as held until its mtime is older than EMPTY_LOCK_STALE_MS (5 s; b733), an unreadable one or one in another form
+ * until its mtime is older than maxAgeMs. A stale lock is removed only if it still holds
  * what was read (re-read right before unlink), then the take is tried again. A held lock is polled every pollMs
  * until waitMs, then LockBusyError (names the file and the holder pid).
  * Two waiters breaking the same stale lock: the content check keeps one from removing the lock the other just took,
@@ -47,11 +70,26 @@ interface Seen {
  * Any other file error is thrown unchanged.
  */
 export function withFileLock<T>(lockFile: string, fn: () => T, opts: FileLockOptions = {}): T {
+  const release = acquireFileLock(lockFile, opts);
+  try {
+    return fn();
+  } finally {
+    release();
+  }
+}
+
+/**
+ * b714/b715: take the lock as withFileLock does and return its release (removes the lock only while it still holds our
+ * content; a second call does nothing). For a holder that cannot wrap its work in one synchronous fn: the CLI holds the
+ * project write lock from before its action until after it (src/util/writeLock.ts).
+ */
+export function acquireFileLock(lockFile: string, opts: FileLockOptions = {}): () => void {
   const waitMs = opts.waitMs ?? 10 * 60_000;
   const maxAgeMs = opts.maxAgeMs ?? 30 * 60_000;
   const pollMs = opts.pollMs ?? 200;
   const own = `${process.pid} ${Date.now()}`;
   const start = Date.now();
+  let told = false;
 
   while (!tryCreate(lockFile, own)) {
     const seen = look(lockFile);
@@ -62,16 +100,21 @@ export function withFileLock<T>(lockFile: string, fn: () => T, opts: FileLockOpt
       continue;
     }
     const waited = Date.now() - start;
-    if (waited >= waitMs) throw new LockBusyError(lockFile, holderOf(seen.text)?.pid ?? null, waited);
+    if (waited >= waitMs) throw new LockBusyError(lockFile, holderOf(seen.text)?.pid ?? null, waited, seen.text);
+    if (!told) {
+      told = true;
+      opts.onWait?.(holderOf(seen.text));
+    }
     sleep(Math.min(pollMs, waitMs - waited));
   }
 
-  try {
-    return fn();
-  } finally {
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
     const now = look(lockFile);
     if (now && now.text === own) removeIfPresent(lockFile);
-  }
+  };
 }
 
 /** Create the lock with our content; false when it already exists. A failed write removes the half-made lock. */
@@ -121,6 +164,8 @@ function holderOf(text: string | null): { pid: number; time: number } | null {
 
 function isStale(seen: Seen, maxAgeMs: number): boolean {
   const holder = holderOf(seen.text);
+  // b733: an empty lock is a taker killed between its 'wx' create and its write (microseconds apart)
+  if (seen.text === '') return Date.now() - seen.mtimeMs > Math.min(EMPTY_LOCK_STALE_MS, maxAgeMs);
   if (!holder) return Date.now() - seen.mtimeMs > maxAgeMs;
   return Date.now() - holder.time > maxAgeMs || !isAlive(holder.pid);
 }

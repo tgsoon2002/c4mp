@@ -12,6 +12,8 @@
 
   const KIND_LETTER = { task: 'T', feature: 'F', issue: 'I', bug: 'B', decision: 'D', question: 'Q' };
   const EXTRA = 'status:';   // collapse key prefix of an extra column (a status that no group shows)
+  // b1265: a page made from the plan texts alone is read-only: no drag, no Alt+arrow move, no group add / delete / reorder, so nothing is ever pending
+  const READ_ONLY = !!(window.C4PM_DATA && window.C4PM_DATA.noCode);
 
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -264,20 +266,20 @@
     bar.hidden = !cmds.length && !report;
     if (bar.hidden) return bar;
     if (cmds.length) {
-      const row = el('div', 'row');
+      const row = el('div', 'row ui-row');
       row.appendChild(el('strong', null, cmds.length + ' pending change' + (cmds.length === 1 ? '' : 's')));
       row.appendChild(el('span', null, LIVE ? '- not saved yet.' : '- this page cannot write files. Copy the commands and run them in a terminal.'));
       const pre = el('pre', null, cmds.join('\n'));
       if (LIVE) {
-        const save = el('button', 'kb-save', 'Save');
+        const save = el('button', 'kb-save ui-ctl', 'Save');
         save.type = 'button';
         save.addEventListener('click', () => saveBoardEdits(save));
         row.appendChild(save);
       }
-      const copy = el('button', 'kb-copy', 'Copy commands');
+      const copy = el('button', 'kb-copy ui-ctl', 'Copy commands');
       copy.type = 'button';
       copy.addEventListener('click', () => copyCommands(copy, pre, cmds.join('\n')));
-      const drop = el('button', 'kb-discard', 'Discard');
+      const drop = el('button', 'kb-discard ui-ctl', 'Discard');
       drop.type = 'button';
       drop.addEventListener('click', discard);
       row.appendChild(copy);
@@ -286,15 +288,15 @@
       bar.appendChild(pre);
     }
     if (report) {
-      const row = el('div', 'row');
+      const row = el('div', 'row ui-row');
       const pre = el('pre', null, report.lines.join('\n'));
       if (report.stopped && report.notRun.length) {   // the commands that did not run, to run by hand
-        const copy = el('button', 'kb-copy', cmds.length ? 'Copy not-run commands' : 'Copy commands');
+        const copy = el('button', 'kb-copy ui-ctl', cmds.length ? 'Copy not-run commands' : 'Copy commands');
         copy.type = 'button';
         copy.addEventListener('click', () => copyCommands(copy, pre, report.notRun.join('\n')));
         row.appendChild(copy);
       }
-      const close = el('button', 'kb-close', 'Close');
+      const close = el('button', 'kb-close ui-ctl', 'Close');
       close.type = 'button';
       close.addEventListener('click', () => { report = null; redraw(); });
       row.appendChild(close);
@@ -316,18 +318,18 @@
   function card(entry, it, cols) {
     const sel = B.selectedId() === it.id;
     const isMoved = moved.has(it.id);
-    const c = el('div', 'kb-card' + (sel ? ' selected' : '') + (isMoved ? ' moved' : ''));
+    const c = el('div', 'kb-card ui-ctl' + (sel ? ' selected' : '') + (isMoved ? ' moved' : ''));
     c.dataset.id = it.id;
     c.tabIndex = 0;
-    c.draggable = true;
+    c.draggable = !READ_ONLY;
     c.setAttribute('aria-label', it.id + ' ' + it.title + (isMoved ? ', moved (pending)' : ''));
-    c.title = 'Drag to another column, or press Alt+Left / Alt+Right';
+    if (!READ_ONLY) c.title = 'Drag to another column, or press Alt+Left / Alt+Right';
     const l1 = el('div', 'bd-line');
     l1.appendChild(el('span', 'bd-kind bk-' + (KIND_LETTER[it.kind] ? it.kind : 'task'), KIND_LETTER[it.kind] || '?'));
     l1.appendChild(el('span', 'kb-id', it.id));
-    l1.appendChild(el('span', 'bd-title', ''));
+    l1.appendChild(el('span', 'bd-title ui-ellipsis', ''));
     const known = it.status === 'planned' || it.status === 'in-progress' || it.status === 'done' || it.status === 'abandoned';
-    const stChip = el('span', 'kb-status' + (known ? ' st-' + it.status : ''), it.status || '');
+    const stChip = el('span', 'kb-status ui-pill' + (known ? ' st-' + it.status : ''), it.status || '');
     stChip.title = 'status: ' + (it.status || 'unknown');
     l1.appendChild(stChip);
     const n = (it.linked || []).length;
@@ -336,14 +338,14 @@
     l1.appendChild(lk);
     c.appendChild(l1);
     c.appendChild(el('div', 'kb-ct', it.title));
-    const l2 = el('div', 'bd-sub kb-sub');
+    const l2 = el('div', 'bd-sub kb-sub ui-row');
     l2.appendChild(it.owner ? el('span', null, it.owner) : el('span', 'bd-unassigned', 'unassigned'));
-    if (it.size) l2.appendChild(el('span', 'bd-size', it.size));
-    if (it.due) l2.appendChild(el('span', 'bd-due' + (B.isOverdue(it) ? ' over' : ''), 'due ' + it.due.slice(5)));
+    if (it.size) l2.appendChild(el('span', 'bd-size ui-pill', it.size));
+    if (it.due) l2.appendChild(el('span', 'bd-due ui-pill' + (B.isOverdue(it) ? ' over' : ''), 'due ' + it.due.slice(5)));
     if (it.parent) l2.appendChild(el('span', null, '↑ ' + it.parent));
     const bl = blockers(it);
     if (bl.length) {
-      const m = el('span', 'kb-blocked', 'blocked');
+      const m = el('span', 'kb-blocked ui-pill', 'blocked');
       m.title = 'waits for ' + bl.map(d => d.id).join(', ');
       l2.appendChild(m);
     }
@@ -353,7 +355,7 @@
     c.addEventListener('keydown', e => {
       if (!e || e.target !== c) return;
       if (e.key === 'Enter' || e.key === ' ') { if (e.preventDefault) e.preventDefault(); B.select(it.id); return; }
-      if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (e.altKey && !READ_ONLY && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         // keyboard alternative to the drag: the next / previous column that accepts drops
         if (e.preventDefault) e.preventDefault();
         const drops = cols.filter(x => !x.extra);
@@ -362,7 +364,7 @@
         if (to && moveCard(entry, it.id, to.id)) { redraw(it.id); }
       }
     });
-    c.addEventListener('dragstart', e => {
+    if (!READ_ONLY) c.addEventListener('dragstart', e => {
       drag = { id: it.id, entryId: entry.id };
       if (e && e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'card:' + it.id); } catch (x) { /* ignore */ } }
       c.classList.add('dragging');
@@ -373,7 +375,7 @@
 
   function column(entry, col, cols) {
     const closed = B.isCollapsed(entry.id, col.id);
-    const box = el('div', 'kb-col' + (closed ? ' closed' : '') + (col.extra ? ' extra' : ''));
+    const box = el('div', 'kb-col ui-card' + (closed ? ' closed' : '') + (col.extra ? ' extra' : ''));
     box.dataset.gid = col.id;
     const head = el('div', 'kb-head');
     head.tabIndex = 0;
@@ -382,11 +384,11 @@
     head.setAttribute('aria-label', col.name + ', ' + col.items.length + (col.items.length === 1 ? ' item, ' : ' items, ') + (closed ? 'collapsed' : 'expanded'));
     head.title = closed ? 'Click to expand' : 'Click to collapse';
     head.appendChild(el('span', 'kb-twist', closed ? '▸' : '▾'));
-    head.appendChild(el('span', 'kb-name', col.name));
+    head.appendChild(el('span', 'kb-name ui-ellipsis', col.name));
     head.appendChild(el('span', 'kb-count', String(col.items.length)));
     const toggle = () => B.toggleCollapsed(entry.id, col.id);
     head.addEventListener('click', toggle);
-    if (!col.extra && !col.status && !col.items.length) {   // an empty custom group can be deleted
+    if (!READ_ONLY && !col.extra && !col.status && !col.items.length) {   // an empty custom group can be deleted
       const x = el('button', 'kb-x', '×');
       x.type = 'button';
       x.title = 'Delete this empty group';
@@ -400,7 +402,7 @@
     head.addEventListener('keydown', e => {
       if (!e || (e.target && e.target !== head)) return;   // a key on the delete button is its own
       if (e.key === 'Enter' || e.key === ' ') { if (e.preventDefault) e.preventDefault(); toggle(); return; }
-      if (e.altKey && !col.extra && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (e.altKey && !READ_ONLY && !col.extra && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         // keyboard alternative to dragging the head: swap with the next / previous group
         if (e.preventDefault) e.preventDefault();
         const drops = cols.filter(x => !x.extra);
@@ -413,7 +415,7 @@
         }
       }
     });
-    if (!col.extra) {   // drag the head to reorder the groups
+    if (!READ_ONLY && !col.extra) {   // drag the head to reorder the groups
       head.draggable = true;
       head.addEventListener('dragstart', e => {
         drag = { kind: 'col', id: col.id, entryId: entry.id };
@@ -426,7 +428,7 @@
     const list = el('div', 'kb-list');
     col.items.forEach(it => list.appendChild(card(entry, it, cols)));
     box.appendChild(list);
-    if (!col.extra) {   // every group takes drops, a collapsed strip too; an extra (status-only) column does not
+    if (!READ_ONLY && !col.extra) {   // every group takes drops, a collapsed strip too; an extra (status-only) column does not
       const accepts = () => !!drag && drag.entryId === entry.id;
       const isCol = () => drag.kind === 'col';
       // a head dropped on the left half goes before this group, on the right half after it
@@ -468,8 +470,8 @@
     cols.forEach(col => area.appendChild(column(ge, col, cols)));
     let input = null;
     if (adding === entry.id) {
-      const box = el('div', 'kb-col kb-new');
-      input = el('input');
+      const box = el('div', 'kb-col kb-new ui-card');
+      input = el('input', 'ui-field');
       input.type = 'text';
       input.placeholder = 'Group name, then Enter';
       input.setAttribute('aria-label', 'New group name');
@@ -488,7 +490,7 @@
       box.appendChild(input);
       box.appendChild(msg);
       area.appendChild(box);
-    } else {
+    } else if (!READ_ONLY) {
       const add = el('button', 'kb-add', '+ Group');
       add.type = 'button';
       add.title = 'Add a group (column)';

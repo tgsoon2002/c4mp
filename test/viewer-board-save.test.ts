@@ -1,5 +1,6 @@
 import { boardPage, sampleBoard, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
+import { all, byClass as classIn } from './helpers/viewer-harness';
 
 // b645 (SV11b): Save of the Kanban pending bar in a served page. C4PM_LIVE.request is a fake that the test answers by hand.
 
@@ -13,13 +14,8 @@ window.C4PM_LIVE = { generation: 1, stamps: { plan: 'p1', board: 's1' }, setting
   request: function (m, p, b) { return new Promise(function (res, rej) { window.__calls.push({ m: m, p: p, b: b, res: res, rej: rej }); }); } };`;
 
 const body = () => (p.sandbox.document as any).getElementById('board-drawer-body');
-const find = (root: any, pred: (n: any) => boolean): any[] => {
-  const out: any[] = [];
-  const walk = (n: any) => (n.children || []).forEach((c: any) => { if (c.tagName && pred(c)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
-const byClass = (root: any, cls: string) => find(root, n => n.classList.contains(cls));
+const find = (root: any, pred: (n: any) => boolean): any[] => all(root, pred);
+const byClass = (root: any, cls: string): any[] => classIn(root, cls);
 const col = (gid: string) => byClass(body(), 'kb-col').find((c: any) => c.dataset.gid === gid);
 const head = (gid: string) => byClass(col(gid), 'kb-head')[0];
 const card = (id: string) => byClass(body(), 'kb-card').find((c: any) => c.dataset.id === id);

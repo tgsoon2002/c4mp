@@ -3,6 +3,7 @@ import { buildView } from '../src/page/html';
 import { runCheck } from '../src/query/check';
 import { makeRepo, writeSource } from './helpers/planEditHarness';
 import type { ViewNode } from '../src/types';
+import { allNodes } from './helpers/viewModelBuild';
 
 // b908: a plan component with role 'foundation' reaches the page data as meta.role and usedByCount.
 const PLAN = (uRole = '', extra = '', uLink = '../../../../src/u.ts#u'): string => [
@@ -41,8 +42,7 @@ function modelOf(plan: string, files: Record<string, string> = FILES): { root: s
   const r = makeRepo('c4pm-view-found-', { 'a.c4': plan });
   roots.push(r.root);
   for (const [rel, text] of Object.entries(files)) writeSource(r.root, r.planDir, rel, text);
-  const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
-  return { root: r.root, nodes: all(buildView({ repo: r.root }).model.root) };
+  return { root: r.root, nodes: allNodes(buildView({ repo: r.root }).model.root) };
 }
 const byId = (nodes: ViewNode[], id: string) => nodes.find((n) => n.id === id)!;
 afterAll(() => roots.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));

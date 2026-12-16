@@ -2,8 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vm from 'vm';
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { byId, type HarnessResult, loadViewer, SETTINGS_IDS, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { ViewModel } from '../src/types';
 import { withFakeView, FAKE_STORAGE_ROOT } from './helpers/fake-view';
@@ -13,11 +12,9 @@ import { withFakeView, FAKE_STORAGE_ROOT } from './helpers/fake-view';
 const SCREENS = ['shop.web.login', 'shop.web.home', 'shop.web.cart', 'shop.mobile.mhome'];
 
 function load(model: ViewModel, hash: string, page: (html: string) => string = x => x): { h: HarnessResult; loc: { href: string; hash: string } } {
-  const loc = { href: 'file:///x.html' + hash, hash };
-  const h = runViewerScripts(page(renderViewHtml(model)), { extraIds: ['btn-gear', 'settings-pop'], globals: { location: loc } });
-  return { h, loc };
+  const h = loadViewer(page(renderViewHtml(model)), { extraIds: SETTINGS_IDS, hash });
+  return { h, loc: h.loc! };
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const walk = (n: any): string[] => [n.id, ...(n.children || []).flatMap(walk)];
 
 describe('mode switch (#io)', () => {

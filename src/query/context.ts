@@ -1,6 +1,8 @@
 import * as path from 'path';
 import { openProject } from '../scan/project';
-import { planFor, scanWithPlan } from '../scan/planScan';
+import { planFor, planScanSession } from '../scan/planScan';
+import type { CollectCalls } from '../pipeline';
+import type { ScanSession } from '../scan/session';
 import { extractClaims, isClaimModePlan, resolveOwnership } from '../c4/ownership';
 import type {
   C4pmConfig, Claim, CodeElement, Ownership, ParseIssue, Plan, Snapshot, SnapshotFile,
@@ -9,6 +11,7 @@ import { elementsNamed } from '../languages/treesitter';
 import { readerExtensions } from '../schema/readers';
 import { QueryError } from './errors';
 import { repoCacheDir } from '../util/userCache';
+import { errorText } from '../util/text';
 
 /** Everything a read-only query needs: one config, one scan, the plan and (claim mode) the ownership. */
 export interface QueryContext {
@@ -23,12 +26,19 @@ export interface QueryContext {
   builtAt: string;
   /** '' until P15-T1c sets it. */
   fingerprint: string;
+  /** SCAN-4: the fingerprint without the .c4 plan files ('' until withFingerprint sets it). */
+  codeFingerprint: string;
+  /**
+   * SCAN-4 (rule 2): the scan session the snapshot came from (core kept with this context's calls). Other commands of the
+   * same process (MCP check, status) ask it instead of scanning again; a context rebuilt after a plan-only edit reuses it.
+   */
+  session: ScanSession;
   /** STOR-4 (b336, A17): the storage readers' file extensions ('.sql', ...), so the fingerprint also follows those files. */
   extraExtensions: string[];
 }
 
 /** Which calls the scan keeps (scanWithPlan's option): true = the calls of every file, 'tests' = of the test files only. */
-type ScanCalls = NonNullable<Parameters<typeof scanWithPlan>[3]>['collectCalls'];
+type ScanCalls = CollectCalls | undefined;
 
 /** b683: the plan part of a context, read without the scan: the plan, its claims, claim mode. */
 export type PlanView = Pick<QueryContext, 'plan' | 'claims' | 'claimMode'>;
@@ -40,7 +50,7 @@ function step<T>(fn: () => T): T {
   } catch (err) {
     if (err instanceof QueryError) throw err;
     // b728: keep the original error as `cause`, so its stack is not lost; formatError / errorJson print code and message only.
-    const out = new QueryError('scan-failed', err instanceof Error ? err.message : String(err)) as QueryError & { cause?: unknown };
+    const out = new QueryError('scan-failed', errorText(err)) as QueryError & { cause?: unknown };
     out.cause = err;
     throw out;
   }
@@ -59,10 +69,12 @@ function planViewOf(root: string, config: C4pmConfig): PlanView {
  * Config/scan/plan-parse errors throw QueryError('scan-failed'); plan issues are returned in planIssues.
  * `collectCalls` (internal, no CLI option): which calls the scan keeps; default true (every file, for calls/callers).
  * Plan editing's remove passes 'tests', the scan the page build makes.
+ * `session` (SCAN-4): a scan session to reuse (the previous context's, when only .c4 files changed: the code is not
+ * scanned again, the new plan gets its own snapshot); it must keep at least `collectCalls`.
  */
 export function loadQueryContext(
   repoRoot: string,
-  opts?: { cli?: Partial<C4pmConfig>; sprint?: string; collectCalls?: ScanCalls },
+  opts?: { cli?: Partial<C4pmConfig>; sprint?: string; collectCalls?: ScanCalls; session?: ScanSession },
 ): QueryContext {
   const root = path.resolve(repoRoot);
   const cli: Partial<C4pmConfig> | undefined = opts?.sprint
@@ -71,13 +83,25 @@ export function loadQueryContext(
 
   // Project & scan opens the project, reads the plan and scans it with the plan (calls of every file kept by default).
   const { config } = step(() => openProject(root, cli));
-  return contextOf(root, config, opts?.collectCalls ?? true);
+  return contextOf(root, config, opts?.collectCalls ?? true, undefined, opts?.session);
 }
 
-/** The scan part of loadQueryContext, for a project already opened (`config`): plan, scan, claims and ownership. */
-function contextOf(root: string, config: C4pmConfig, collectCalls: ScanCalls, view: PlanView = planViewOf(root, config)): QueryContext {
+/**
+ * The scan part of loadQueryContext, for a project already opened (`config`): plan, scan, claims and ownership.
+ * SCAN-4: the scan is a session's (planScanSession, the same scan as scanWithPlan), kept in the context; `reuse` = a
+ * session to take instead of opening one.
+ */
+function contextOf(
+  root: string,
+  config: C4pmConfig,
+  collectCalls: ScanCalls,
+  view: PlanView = planViewOf(root, config),
+  reuse?: ScanSession,
+): QueryContext {
   const { plan, claims, claimMode } = view;
-  const snapshot = step(() => scanWithPlan(root, config, plan ?? undefined, { collectCalls, parseCacheDir: repoCacheDir(root) }));
+  const calls: CollectCalls = collectCalls ?? false;
+  const session = reuse ?? planScanSession(root, config, { collectCalls: calls, parseCacheDir: repoCacheDir(root) });
+  const snapshot = step(() => session.snapshotFor(plan ?? undefined, { calls }));
 
   const ownership = claimMode ? resolveOwnership(claims, snapshot.files, snapshot.fileEdges) : null;
 
@@ -92,6 +116,8 @@ function contextOf(root: string, config: C4pmConfig, collectCalls: ScanCalls, vi
     claimMode,
     builtAt: snapshot.meta.createdAt,
     fingerprint: '',
+    codeFingerprint: '',
+    session,
     extraExtensions: readerExtensions(),
   };
 }

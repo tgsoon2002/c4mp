@@ -11,7 +11,9 @@ export const LEGACY_DATA_DIR = '.c4pm';
 export const ENV_PREFIX = 'C4MP_';
 export const LEGACY_ENV_PREFIX = 'C4PM_';
 
-export const TOOL_VERSION = `${CMD_NAME}@${pkg.version}`;
+/** The running c4mp version (package.json "version"); a pack's `engines.c4mp` range is checked against it (LP-2). */
+export const PRODUCT_VERSION: string = pkg.version;
+export const TOOL_VERSION = `${CMD_NAME}@${PRODUCT_VERSION}`;
 
 /** Phase 35 A: true when `tool` is this version's tool string under the current or the legacy command name. */
 export function isCurrentTool(tool: string): boolean {
@@ -31,8 +33,8 @@ export function findMarkedBlock(text: string): { start: number; end: number; beg
   return null;
 }
 
-// Per-language data (LANGUAGE_IDS, SOURCE_EXTENSIONS and the other extension lists, LANGUAGE_MANIFESTS,
-// LANGUAGE_IGNORE_DIRS) lives in src/languages/registry.ts; ASSET_EXTENSIONS in src/languages/typescript/resolve.ts.
+// Per-language data (ids, extension lists, manifests, ignore dirs) are functions of the active language registry
+// (src/languages/registry.ts; built-in list in src/languages/builtin.ts); ASSET_EXTENSIONS in src/languages/typescript/resolve.ts.
 // This file is Foundation: it imports only Foundation files (types), never a language module or the importer.
 
 // Directory names skipped everywhere. Dot-directories (.git, .github, ...) are also always skipped.

@@ -1,10 +1,9 @@
 import path from 'path';
-import { parseC4 } from '../src/plan/parser';
 import { isClaimModePlan } from '../src/c4/ownership';
 import { buildViewModel } from '../src/view/model';
-import { buildSnapshot } from '../src/snapshot/build';
 import { runSnapshot } from '../src/index';
-import { Plan, BuildInput, FileOutline, SnapshotMeta, ViewModel, ViewNode } from '../src/types';
+import { Plan, FileOutline, ViewModel } from '../src/types';
+import { allNodes, findNode, fn, outline, planFrom as planIn, snapshotFor } from './helpers/viewModelBuild';
 
 // P14-T44a: a plan element with no code yet shows in folder mode (ViewNode.planOnly).
 const C4_FILE = '../plans/shop.c4';
@@ -32,26 +31,10 @@ const GREENFIELD = [
   '}',
 ].join('\n');
 
-function planFrom(text: string): Plan {
-  const r = parseC4(text, C4_FILE);
-  return { files: [C4_FILE], elements: r.elements.sort((a, b) => a.id.localeCompare(b.id)), relations: r.relations, issues: r.issues };
-}
+const planFrom = (text: string): Plan => planIn(text, C4_FILE);
 
-function modelFor(plan: Plan, outlines: FileOutline[] = []): ViewModel {
-  const meta: SnapshotMeta = { tool: 'c4pm@0.1.0', repoPath: '/test/shop', repoName: 'Shop', createdAt: '2026-01-01T00:00:00.000Z', git: null };
-  const input: BuildInput = { meta, containers: [], components: [], outlines, imports: [], componentEdges: [], fileEdges: [] };
-  return buildViewModel(buildSnapshot(input, plan), 'test', plan, new Map());
-}
-
-function allNodes(n: ViewNode, out: ViewNode[] = []): ViewNode[] {
-  out.push(n);
-  n.children.forEach((c) => allNodes(c, out));
-  return out;
-}
-
-function nodeById(m: ViewModel, id: string): ViewNode | undefined {
-  return allNodes(m.root).find((n) => n.id === id);
-}
+const modelFor = (plan: Plan, outlines: FileOutline[] = []): ViewModel =>
+  buildViewModel(snapshotFor(plan, { meta: { repoPath: '/test/shop', repoName: 'Shop' }, containers: [], outlines }), 'test', plan, new Map());
 
 describe('plan-only containers and components in folder mode (P14-T44a)', () => {
   it('greenfield plan: 2 container and 3 component nodes, all planOnly, under their plan container', () => {
@@ -63,17 +46,17 @@ describe('plan-only containers and components in folder mode (P14-T44a)', () => 
       'shop.api.orders',
       'shop.web.cart',
     ]);
-    expect(nodeById(m, 'shop.api')?.children.map((c) => c.id).sort()).toEqual(['shop.api.auth', 'shop.api.orders']);
-    expect(nodeById(m, 'shop.web')?.children.map((c) => c.id)).toEqual(['shop.web.cart']);
+    expect(findNode(m.root, 'shop.api')?.children.map((c) => c.id).sort()).toEqual(['shop.api.auth', 'shop.api.orders']);
+    expect(findNode(m.root, 'shop.web')?.children.map((c) => c.id)).toEqual(['shop.web.cart']);
   });
 
   it('greenfield plan: status and owner pills in meta; weight 1; plan origin', () => {
     const m = modelFor(planFrom(GREENFIELD));
-    const auth = nodeById(m, 'shop.api.auth');
+    const auth = findNode(m.root, 'shop.api.auth');
     expect(auth?.meta).toEqual({ status: 'done', owner: 'kien' });
     expect(auth?.weight).toBe(1);
     expect(auth?.origin?.kind).toBe('plan');
-    expect(nodeById(m, 'shop.api.orders')?.meta).toBeUndefined();
+    expect(findNode(m.root, 'shop.api.orders')?.meta).toBeUndefined();
   });
 
   it('plan whose elements all match scanned code (sample fixture): no planOnly nodes, container ids unchanged', () => {
@@ -90,8 +73,7 @@ describe('plan-only containers and components in folder mode (P14-T44a)', () => 
   });
 
   it('claim-mode plan: no planOnly nodes (claim path untouched)', () => {
-    const fn = (name: string, s: number, e: number) => ({ name, kind: 'function' as const, startLine: s, endLine: e, lineCount: e - s + 1 });
-    const outlines: FileOutline[] = [{ file: 'scripts/run.ts', lineCount: 5, parseError: false, elements: [fn('runAll', 1, 5)] }];
+    const outlines = [outline('scripts/run.ts', [fn('runAll', 1, 5)])];
     const claimText = [
       'model {',
       "  shop = system 'Shop' {",
@@ -113,11 +95,6 @@ describe('plan-only containers and components in folder mode (P14-T44a)', () => 
 // P14-T44c-a: a folder-mode plan component that already stands for a scanned component gets no planOnly twin.
 // The plan file sits in the generate-c4 folder, so '../../../../x' links resolve to repo-root 'x'.
 const SHOP_FILE = '.c4pm/projects/sample-shop/plan/api.c4';
-
-function planIn(text: string, file: string): Plan {
-  const r = parseC4(text, file);
-  return { files: [file], elements: r.elements.sort((a, b) => a.id.localeCompare(b.id)), relations: r.relations, issues: r.issues };
-}
 
 function comp(id: string, title: string, link?: string): string[] {
   return [`      ${id} = component '${title}' {`, ...(link ? [`        link ${link}`] : []), '      }'];
@@ -165,39 +142,39 @@ describe('folder-mode plan component that stands for a scanned component (P14-T4
       const names = container.children.filter((n) => n.kind === 'component').map((n) => n.name);
       expect(new Set(names).size).toBe(names.length);
     }
-    expect(nodeById(m, 'api/lib')?.origin?.kind).toBe('scanned');
-    expect(nodeById(m, 'web/_root')?.origin?.kind).toBe('scanned');
+    expect(findNode(m.root, 'api/lib')?.origin?.kind).toBe('scanned');
+    expect(findNode(m.root, 'web/_root')?.origin?.kind).toBe('scanned');
   });
 
   it('a plan component with no link and no matching folder keeps its planOnly node (origin plan)', () => {
     const plan = folderPlan([...comp('auth', 'Auth', '../../../../api/src/auth/'), ...comp('jobs', 'Jobs')]);
     const m = buildViewModel(sampleSnapshot(), 'sample', plan, new Map());
     for (const id of ['sample_shop.api.auth', 'sample_shop.api.jobs']) {
-      expect(nodeById(m, id)?.planOnly).toBe(true);
-      expect(nodeById(m, id)?.origin?.kind).toBe('plan');
+      expect(findNode(m.root, id)?.planOnly).toBe(true);
+      expect(findNode(m.root, id)?.origin?.kind).toBe('plan');
     }
   });
 
   it('two plan components linking the same folder: the first (by id) stands for it, the second keeps a planOnly node', () => {
     const plan = folderPlan([...comp('lib', 'Lib', '../../../../api/src/lib/'), ...comp('lib2', 'Lib two', '../../../../api/src/lib/')]);
     const m = buildViewModel(sampleSnapshot(), 'sample', plan, new Map());
-    expect(nodeById(m, 'sample_shop.api.lib')).toBeUndefined();
-    expect(nodeById(m, 'sample_shop.api.lib2')?.planOnly).toBe(true);
-    expect(nodeById(m, 'api/lib')?.origin?.kind).toBe('scanned');
+    expect(findNode(m.root, 'sample_shop.api.lib')).toBeUndefined();
+    expect(findNode(m.root, 'sample_shop.api.lib2')?.planOnly).toBe(true);
+    expect(findNode(m.root, 'api/lib')?.origin?.kind).toBe('scanned');
   });
 
   it('a file link inside a sub-folder of a scanned folder (exact match, not inside) keeps its planOnly node', () => {
     const plan = folderPlan([...comp('auth', 'Auth', '../../../../api/src/lib/auth/index.ts')]);
     const m = buildViewModel(sampleSnapshot(), 'sample', plan, new Map());
-    expect(nodeById(m, 'sample_shop.api.auth')?.planOnly).toBe(true);
-    expect(nodeById(m, 'api/lib')?.planOnly).toBeUndefined();
+    expect(findNode(m.root, 'sample_shop.api.auth')?.planOnly).toBe(true);
+    expect(findNode(m.root, 'api/lib')?.planOnly).toBeUndefined();
   });
 
   it('plan root_files with no links stands for scanned _root: no twin', () => {
     const plan = folderPlan([...comp('root_files', 'Root files')]);
     const m = buildViewModel(sampleSnapshot(), 'sample', plan, new Map());
-    expect(nodeById(m, 'sample_shop.api.root_files')).toBeUndefined();
-    expect(nodeById(m, 'api/_root')?.origin?.kind).toBe('scanned');
+    expect(findNode(m.root, 'sample_shop.api.root_files')).toBeUndefined();
+    expect(findNode(m.root, 'api/_root')?.origin?.kind).toBe('scanned');
   });
 
   // B14: the stand-in carries the plan's title, status, id and relations onto the scanned node.
@@ -213,11 +190,11 @@ describe('folder-mode plan component that stands for a scanned component (P14-T4
     ]);
     plan.relations.push({ from: 'sample_shop.api.lib', to: 'sample_shop.api.models', label: 'reads', source: { file: SHOP_FILE, line: 99 } });
     const m = buildViewModel(sampleSnapshot(), 'sample', plan, new Map());
-    const n = nodeById(m, 'api/lib');
+    const n = findNode(m.root, 'api/lib');
     expect(n?.name).toBe('Library');
     expect(n?.meta?.status).toBe('in-progress');
     expect(n?.planId).toBe('sample_shop.api.lib');
-    expect(nodeById(m, 'sample_shop.api.lib')).toBeUndefined();
+    expect(findNode(m.root, 'sample_shop.api.lib')).toBeUndefined();
     expect(m.relations).toEqual([expect.objectContaining({ from: 'api/lib', to: 'api/models', label: 'reads' })]);
     expect(m.edges.some((e) => e.from === 'api/lib' && e.to === 'api/models')).toBe(true);
   });
@@ -227,8 +204,8 @@ describe('folder-mode plan component that stands for a scanned component (P14-T4
       const plan = folderPlan([...comp('lib', 'Lib', '../../../../api/src/lib/')]);
       plan.elements.find((e) => e.id === 'sample_shop.api.lib')!.links[0].path = link;
       const m = buildViewModel(sampleSnapshot(), 'sample', plan, new Map());
-      expect(nodeById(m, 'sample_shop.api.lib')).toBeUndefined();
-      expect(nodeById(m, 'api/lib')?.origin?.kind).toBe('scanned');
+      expect(findNode(m.root, 'sample_shop.api.lib')).toBeUndefined();
+      expect(findNode(m.root, 'api/lib')?.origin?.kind).toBe('scanned');
     }
   });
 });

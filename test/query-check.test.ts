@@ -1,5 +1,3 @@
-import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { runCheck } from '../src/query/check';
 import { checkPlan, compareFindings } from '../src/c4/check';
@@ -8,14 +6,8 @@ import { loadWireframes } from '../src/c4/wireframeFiles';
 import { runSnapshot } from '../src/pipeline';
 import { loadConfig } from '../src/config';
 import { configOptsFor, pickScanConfig } from '../src/outputs';
-
-const FIX = path.join(__dirname, 'fixtures');
-
-function copyFixture(name: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-check-'));
-  fs.cpSync(path.join(FIX, name), dir, { recursive: true });
-  return fs.realpathSync(dir);
-}
+import { copyFixture } from './helpers/fixtures';
+import { makeTree, tmpDir } from './helpers/tmp';
 
 describe('runCheck', () => {
   let phofast: string;
@@ -54,8 +46,7 @@ describe('runCheck', () => {
   });
 
   it('returns null when the repo has no .c4 files', () => {
-    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-check-empty-'));
-    fs.writeFileSync(path.join(empty, 'a.ts'), 'export const a = 1;\n');
+    const empty = makeTree(tmpDir('c4pm-check-empty-'), { 'a.ts': 'export const a = 1;\n' });
     expect(runCheck(empty, {}, {})).toBeNull();
   });
 

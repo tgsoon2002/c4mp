@@ -1,6 +1,6 @@
 import path from 'path';
-import { buildView, renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { buildView } from '../src/page/html';
+import { loadViewer, runViewerScripts } from './helpers/viewer-harness';
 import { BOARD_EXTRA_IDS, sampleBoard } from './helpers/viewer-board-fixture';
 
 // SV8 (b795): controls.js and board-kanban.js register an unsaved-edits check with C4PM_LIVE.dirty at their load.
@@ -20,7 +20,7 @@ function samplePage(globals?: Record<string, unknown>) {
 function boardPageWith(globals: Record<string, unknown>) {
   const { model } = buildView({ repo: path.join(__dirname, 'fixtures/sample-v2') });
   model.board = sampleBoard(model);
-  return runViewerScripts(renderViewHtml(model), { extraIds: BOARD_EXTRA_IDS, globals });
+  return loadViewer(model, { extraIds: BOARD_EXTRA_IDS, globals });
 }
 
 describe('C4PM_LIVE.dirty checks (SV8)', () => {

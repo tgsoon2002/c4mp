@@ -336,7 +336,8 @@
     // 3. records: box, header, rows
     recs.forEach(rc => {
       if (!vis(rc)) return;
-      const n = rc.node, origin = n.storage && n.storage.origin, on = !lit || lit.has(rc), isSel = !!named && named.has(rc);
+      // b1265: when no code was read every record is 'plan': no mark, it says nothing about the code
+      const n = rc.node, origin = window.C4PM_DATA.noCode ? undefined : n.storage && n.storage.origin, on = !lit || lit.has(rc), isSel = !!named && named.has(rc);
       const alpha = on ? 1 : 0.28;
       ctx.globalAlpha = alpha;
       rrect(ctx, rc.x, rc.y, rc.w, rc.h, 8); ctx.fillStyle = C.panel; ctx.fill();

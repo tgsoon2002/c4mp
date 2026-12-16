@@ -1,0 +1,54 @@
+{
+  "files": [
+    {
+      "elements": [
+        {
+          "endLine": 11,
+          "kind": "class",
+          "lineCount": 5,
+          "name": "Config",
+          "startLine": 7
+        },
+        {
+          "endLine": 13,
+          "kind": "class",
+          "lineCount": 1,
+          "name": "Stack",
+          "startLine": 13
+        },
+        {
+          "endLine": 38,
+          "kind": "function",
+          "lineCount": 24,
+          "name": "values",
+          "startLine": 15
+        },
+        {
+          "endLine": 54,
+          "kind": "function",
+          "lineCount": 14,
+          "name": "types",
+          "startLine": 41
+        }
+      ],
+      "file": "new_expr.go",
+      "handler": "go",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "time",
+            "status": "external"
+          },
+          "spec": "time"
+        }
+      ],
+      "lineCount": 54,
+      "parseError": false
+    }
+  ],
+  "languages": [
+    "go"
+  ]
+}

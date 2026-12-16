@@ -1,18 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { type HarnessResult, loadViewer, SEARCH_IDS, serializeText, SETTINGS_IDS, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { ViewModel } from '../src/types';
 
 // P20-T5-P (b263): IO view polish - panel title, uid row spacing, no repeated control label, status pill.
 
-function load(model: ViewModel, hash = '#io') {
-  const loc = { href: 'file:///x.html' + hash, hash };
-  return runViewerScripts(renderViewHtml(model), { extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'], globals: { location: loc } });
-}
-const win = (h: HarnessResult) => h.sandbox.window as any;
+const load = (model: ViewModel, hash = '#io') => loadViewer(model, { extraIds: [...SETTINGS_IDS, ...SEARCH_IDS], hash });
 const text = (h: HarnessResult) => serializeText(h.panel);
 
 describe('IO view polish (b263)', () => {

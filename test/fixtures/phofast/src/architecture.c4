@@ -8,7 +8,7 @@ specification {
 model {
   customer = person 'Customer'
   kitchen  = person 'Kitchen staff'
-  stripe   = system 'Stripe' {
+  stripe   = external 'Stripe' {
     description 'External card payments'
   }
 

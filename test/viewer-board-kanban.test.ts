@@ -1,6 +1,6 @@
 import { boardPage, sampleBoard, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
-import { serializeText } from './helpers/viewer-harness';
+import { serializeText, all, byClass as classIn } from './helpers/viewer-harness';
 
 // P16-B25: the Kanban view of the board drawer, static part (fake DOM).
 
@@ -9,13 +9,8 @@ let B: any;
 
 const body = () => (p.sandbox.document as any).getElementById('board-drawer-body');
 // own tree walk: the harness querySelector trips over text nodes
-const find = (root: any, pred: (n: any) => boolean): any[] => {
-  const out: any[] = [];
-  const walk = (n: any) => (n.children || []).forEach((c: any) => { if (c.tagName && pred(c)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
-const byClass = (root: any, cls: string) => find(root, n => n.classList.contains(cls));
+const find = (root: any, pred: (n: any) => boolean): any[] => all(root, pred);
+const byClass = (root: any, cls: string): any[] => classIn(root, cls);
 const cols = () => byClass(body(), 'kb-col');
 const col = (gid: string) => cols().find((c: any) => c.dataset.gid === gid);
 const cardIds = (gid: string) => byClass(col(gid), 'kb-card').map((c: any) => c.dataset.id);

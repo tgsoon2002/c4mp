@@ -1,8 +1,8 @@
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../syntax';
 import type { CodeElement, FileOutline } from '../types';
 import { ANNOTATION_LINE } from '../languages/testCases';
-import { TEST_NAME_SEP } from '../languages/typescript/tests';
-import { elementsNamed } from '../languages/treesitter';
+import { TEST_NAME_SEP } from '../names';
+import { elementsNamed, valuesNamed } from '../languages/treesitter';
 import { EditError } from './errors';
 
 // Phase 32 (ED-1): which lines an edit touches. Lines are 1-based and inclusive, as in CodeElement.
@@ -32,6 +32,7 @@ export function elementSpan(outline: FileOutline, lines: string[], name: string)
     const unicode = name.split(ASCII_TEST_SEP).join(TEST_NAME_SEP);
     matches = elementsNamed(outline, unicode);
   }
+  if (matches.length === 0) matches = valuesNamed(outline, name);   // b1021: a top-level value, only when no element has the name
   if (matches.length === 0) throw new EditError('not-found', `No function, class, method or test '${name}' in '${outline.file}'`);
   if (matches.length > 1) {
     throw new EditError(
@@ -67,19 +68,26 @@ export function removalSpan<T extends LineRange>(span: T, lines: string[]): T {
 /** Nodes that hold statements: the walk up from a test case stops there. */
 const BLOCK_TYPES = new Set(['statement_block', 'program', 'class_body']);
 
+/** The syntax node at the first non-blank column of the 1-based `line` (the first token on it), or null past the end of the file. */
+export function nodeAtLineStart(tree: Tree, line: number): SyntaxNode | null {
+  const row = line - 1;
+  const lineText = tree.rootNode.text.split('\n')[row];
+  if (lineText === undefined) return null;
+  const column = lineText.length - lineText.trimStart().length;   // leading whitespace is ASCII: chars = bytes
+  return tree.rootNode.descendantForPosition({ row, column });
+}
+
 /**
  * TS/JS: a test case or describe block (whose recorded lines are its callback's, see addTestCases) widened to the
  * whole `it(...)` / `describe(...)` statement: from the first token on its first line up to the first
  * `expression_statement`, when that one holds all its lines. Otherwise (no statement before the enclosing block, or
  * one that ends early, as in `foo(); it(...)`), the element's own lines.
  */
-export function testStatementSpan(tree: Parser.Tree, element: Pick<CodeElement, 'startLine' | 'endLine'>): LineRange {
+export function testStatementSpan(tree: Tree, element: Pick<CodeElement, 'startLine' | 'endLine'>): LineRange {
   const own: LineRange = { start: element.startLine, end: element.endLine };
   const row = element.startLine - 1;
-  const lineText = tree.rootNode.text.split('\n')[row];
-  if (lineText === undefined) return own;
-  const column = lineText.length - lineText.trimStart().length;   // leading whitespace is ASCII: chars = bytes
-  let node: Parser.SyntaxNode | null = tree.rootNode.descendantForPosition({ row, column });
+  let node: SyntaxNode | null = nodeAtLineStart(tree, element.startLine);
+  if (!node) return own;
   // Stop at the first statement up the chain, and never leave the enclosing block: in `const t = it(...)` the
   // describe statement above is not the case's.
   while (node && !BLOCK_TYPES.has(node.type)) {

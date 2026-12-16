@@ -1,23 +1,12 @@
 import { buildViewModel } from '../src/view/model';
 import { buildSnapshot } from '../src/snapshot/build';
-import { Plan, PlanElement, BuildInput, FileOutline, SnapshotMeta, ViewNode } from '../src/types';
+import { Component, Plan, PlanElement, FileOutline } from '../src/types';
+import { allNodes, fn, outline, snapshotInput } from './helpers/viewModelBuild';
 
 // P14-T29a: fileOnly flag on file nodes / ViewFile, and claim-mode file slices from Ownership.fileOwner.
-const meta: SnapshotMeta = {
-  tool: 'c4pm@0.1.0',
-  repoPath: '/test/repo',
-  repoName: 'fo-app',
-  createdAt: '2026-01-01T00:00:00.000Z',
-  git: null,
-};
-const containers = [{ id: 'app', name: 'App', path: '.', tech: 'Java', manifest: null }];
-const fn = (name: string, start: number, end: number) => ({
-  name,
-  kind: 'function' as const,
-  startLine: start,
-  endLine: end,
-  lineCount: end - start + 1,
-});
+const input = (outlines: FileOutline[], components: Component[] = []) =>
+  snapshotInput({ meta: { repoName: 'fo-app' }, containers: [{ id: 'app', name: 'App', path: '.', tech: 'Java', manifest: null }], components, outlines });
+const fileOnly = (file: string, lineCount: number): FileOutline => ({ ...outline(file, [], lineCount), fileOnly: true });
 
 function el(id: string, links: { path: string; name: string | null }[]): PlanElement {
   return {
@@ -33,20 +22,16 @@ function el(id: string, links: { path: string; name: string | null }[]): PlanEle
   };
 }
 
-function flatten(n: ViewNode): ViewNode[] {
-  return [n, ...n.children.flatMap(flatten)];
-}
-
 describe('fileOnly in the view model (P14-T29a)', () => {
   it('folder mode: file node has fileOnly:true and no children', () => {
     const outlines: FileOutline[] = [
-      { file: 'svc/A.java', lineCount: 12, parseError: false, elements: [], fileOnly: true },
-      { file: 'svc/b.ts', lineCount: 3, parseError: false, elements: [fn('b', 1, 3)] },
+      fileOnly('svc/A.java', 12),
+      outline('svc/b.ts', [fn('b', 1, 3)]),
     ];
     const comp = { id: 'app/svc', name: 'Svc', containerId: 'app', path: 'svc', files: ['svc/A.java', 'svc/b.ts'] };
-    const snap = buildSnapshot({ meta, containers, components: [comp], outlines, imports: [], componentEdges: [], fileEdges: [] });
+    const snap = buildSnapshot(input(outlines, [comp]));
     const m = buildViewModel(snap, 's');
-    const nodes = flatten(m.root);
+    const nodes = allNodes(m.root);
     const a = nodes.find((n) => n.id === 'svc/A.java')!;
     expect(a.fileOnly).toBe(true);
     expect(a.children).toEqual([]);
@@ -66,16 +51,15 @@ describe('fileOnly in the view model (P14-T29a)', () => {
       issues: [],
     };
     const outlines: FileOutline[] = [
-      { file: 'src/o.ts', lineCount: 5, parseError: false, elements: [fn('create', 1, 5)] },
-      { file: 'src/p.ts', lineCount: 5, parseError: false, elements: [fn('run', 1, 5)] },
-      { file: 'java/Order.java', lineCount: 40, parseError: false, elements: [], fileOnly: true },
-      { file: 'java/Lost.java', lineCount: 7, parseError: false, elements: [], fileOnly: true },
+      outline('src/o.ts', [fn('create', 1, 5)]),
+      outline('src/p.ts', [fn('run', 1, 5)]),
+      fileOnly('java/Order.java', 40),
+      fileOnly('java/Lost.java', 7),
     ];
-    outlines.push({ file: 'js/plain.js', lineCount: 9, parseError: false, elements: [] });   // parsed, just no functions
-    const input: BuildInput = { meta, containers, components: [], outlines, imports: [], componentEdges: [], fileEdges: [] };
-    const snap = buildSnapshot(input, plan);
+    outlines.push(outline('js/plain.js', [], 9));   // parsed, just no functions
+    const snap = buildSnapshot(input(outlines), plan);
     const m = buildViewModel(snap, 's', plan);
-    const nodes = flatten(m.root);
+    const nodes = allNodes(m.root);
 
     it('owned zero-function file: slice child, Files entry owned and flagged fileOnly', () => {
       const comp = nodes.find((n) => n.id === 'app.orders')!;
@@ -122,13 +106,12 @@ describe('fileOnly in the view model (P14-T29a)', () => {
       issues: [],
     };
     const claimed: FileOutline[] = [
-      { file: 'src/o.ts', lineCount: 5, parseError: false, elements: [fn('create', 1, 5)] },
-      { file: 'java/Order.java', lineCount: 40, parseError: false, elements: [], fileOnly: true },
+      outline('src/o.ts', [fn('create', 1, 5)]),
+      fileOnly('java/Order.java', 40),
     ];
     const build = (outlines: FileOutline[]) => {
-      const input: BuildInput = { meta, containers, components: [], outlines, imports: [], componentEdges: [], fileEdges: [] };
-      const m = buildViewModel(buildSnapshot(input, plan), 's', plan);
-      return { m, nodes: flatten(m.root) };
+      const m = buildViewModel(buildSnapshot(input(outlines), plan), 's', plan);
+      return { m, nodes: allNodes(m.root) };
     };
 
     it('only owned zero-function files: no Unassigned box at all', () => {
@@ -138,7 +121,7 @@ describe('fileOnly in the view model (P14-T29a)', () => {
     });
 
     it('unassigned function plus owned zero-function file: file absent from emptyFiles and origins', () => {
-      const { nodes } = build([...claimed, { file: 'loose/x.ts', lineCount: 4, parseError: false, elements: [fn('stray', 1, 4)] }]);
+      const { nodes } = build([...claimed, outline('loose/x.ts', [fn('stray', 1, 4)])]);
       const box = nodes.find((n) => n.kind === 'unassigned')!;
       expect(box).toBeDefined();
       expect(box.children.map((c) => c.name)).toEqual(['stray']);
@@ -148,7 +131,7 @@ describe('fileOnly in the view model (P14-T29a)', () => {
     });
 
     it('ownerless zero-function file: Unassigned box kept, file in emptyFiles and origins', () => {
-      const { nodes } = build([...claimed, { file: 'java/Lost.java', lineCount: 7, parseError: false, elements: [], fileOnly: true }]);
+      const { nodes } = build([...claimed, fileOnly('java/Lost.java', 7)]);
       const box = nodes.find((n) => n.kind === 'unassigned')!;
       expect(box).toBeDefined();
       expect(box.emptyFiles).toEqual(['java/Lost.java']);
@@ -159,8 +142,8 @@ describe('fileOnly in the view model (P14-T29a)', () => {
     it('unassigned function plus ownerless and owned zero-function files: detail counts only ownerless files', () => {
       const { nodes } = build([
         ...claimed,
-        { file: 'loose/x.ts', lineCount: 4, parseError: false, elements: [fn('stray', 1, 4)] },
-        { file: 'java/Lost.java', lineCount: 7, parseError: false, elements: [], fileOnly: true },
+        outline('loose/x.ts', [fn('stray', 1, 4)]),
+        fileOnly('java/Lost.java', 7),
       ]);
       const box = nodes.find((n) => n.kind === 'unassigned')!;
       expect(box.emptyFiles).toEqual(['java/Lost.java']);
@@ -169,11 +152,11 @@ describe('fileOnly in the view model (P14-T29a)', () => {
   });
 
   it('snapshot without any fileOnly: no node or file entry has the key', () => {
-    const outlines: FileOutline[] = [{ file: 'svc/b.ts', lineCount: 3, parseError: false, elements: [fn('b', 1, 3)] }];
+    const outlines: FileOutline[] = [outline('svc/b.ts', [fn('b', 1, 3)])];
     const comp = { id: 'app/svc', name: 'Svc', containerId: 'app', path: 'svc', files: ['svc/b.ts'] };
-    const snap = buildSnapshot({ meta, containers, components: [comp], outlines, imports: [], componentEdges: [], fileEdges: [] });
+    const snap = buildSnapshot(input(outlines, [comp]));
     const m = buildViewModel(snap, 's');
-    expect(flatten(m.root).some((n) => 'fileOnly' in n)).toBe(false);
+    expect(allNodes(m.root).some((n) => 'fileOnly' in n)).toBe(false);
     expect(m.files.some((f) => 'fileOnly' in f)).toBe(false);
   });
 });

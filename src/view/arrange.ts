@@ -19,6 +19,9 @@ export const EXT_BOX = { w: 150, h: 56 }; // an external (or any other outside i
 export const OUT_GAP = 30;
 export const OUT_ITEM_GAP = 20; // free space between two items of a row, and between two rows
 export const OUT_MIN_W = 40; // a row narrows its items down to this width to stay as wide as the system, then wraps
+// p42 (b1230): free space between two own systems side by side at C1 (layoutTree's system row), same units (times u).
+// The demo's gaps (60 for a 630-wide system, 50 for a 470-wide one) are about 30 here.
+export const SYS_GAP = 30;
 
 export interface Slot { x: number; y: number }
 export interface SlotSize { w: number; h: number }   // b128: a slot size; every function below defaults to SLOT
@@ -29,9 +32,14 @@ export interface Arrangement { slots: Slot[] }
 // The ONLY region-size formula in the code base. A leaf (no slots) is its own slot.
 export function regionFromSlots(slots: Slot[], slot: SlotSize = SLOT): { w: number; h: number } {
   if (slots.length === 0) return { w: slot.w, h: slot.h };
-  const w = Math.max(...slots.map(s => s.x + slot.w)) + PAD;
-  const h = Math.max(...slots.map(s => s.y + slot.h)) + PAD;
-  return { w, h };
+  // b574: a loop, not Math.max(...spread): a spread of 100k+ arguments overflows the stack.
+  let w = -Infinity;
+  let h = -Infinity;
+  for (const s of slots) {
+    if (s.x + slot.w > w) w = s.x + slot.w;
+    if (s.y + slot.h > h) h = s.y + slot.h;
+  }
+  return { w: w + PAD, h: h + PAD };
 }
 
 // Contain-fit scale of a region into one slot.
@@ -53,16 +61,24 @@ export function regionScaleFor(w: number, h: number, slot: SlotSize = SLOT): num
 // Grid of `count` slots. Tries every column count and keeps the one whose region aspect is closest to TARGET_ASPECT.
 export function arrangeSlots(count: number, slot: SlotSize = SLOT): Arrangement {
   if (count <= 0) return { slots: [] };
-  let best: { slots: Slot[]; w: number; h: number; score: number } | null = null;
+  const cols = gridCols(count, slot);
+  const { w, h } = gridExtent(count, cols, slot);
+  log('layout', 'arrange', { count, w, h });
+  return { slots: gridSlots(count, cols, slot) };
+}
+
+// b574: the column count arrangeSlots picks for `count` slots (count >= 1): the one whose region aspect is closest to
+// TARGET_ASPECT, the first on a tie. Each count is scored from the grid's extent (gridExtent, the numbers regionFromSlots
+// takes from the slots), so no candidate grid is built (it used to build them all: count^2 slots, 12M at 3.5k files).
+// The packed page (page/packData.ts) records it for a parent whose children sit in this grid.
+export function gridCols(count: number, slot: SlotSize = SLOT): number {
+  let best: { cols: number; score: number } | null = null;
   for (let cols = 1; cols <= count; cols++) {
-    const slots = gridSlots(count, cols, slot);
-    const { w, h } = regionFromSlots(slots, slot);
+    const { w, h } = gridExtent(count, cols, slot);
     const score = Math.abs(Math.log(w / h / TARGET_ASPECT));
-    if (best === null || score < best.score - 1e-12) best = { slots, w, h, score };
+    if (best === null || score < best.score - 1e-12) best = { cols, score };
   }
-  const chosen = best!;
-  log('layout', 'arrange', { count, w: chosen.w, h: chosen.h });
-  return { slots: chosen.slots };
+  return best!.cols;
 }
 
 // Phase 28 LK-G: the "stack" of a container with plan subregions. FRAME_HEAD = the label band of a subregion's frame, free above
@@ -129,6 +145,19 @@ function gridSlots(count: number, cols: number, slot: SlotSize, dy = 0, dx = 0):
     slots.push({ x: PAD + dx + col * slot.w + centre, y: HEAD + PAD + dy + row * slot.h });
   }
   return slots;
+}
+
+// b574: regionFromSlots(gridSlots(count, cols, slot), slot) without building the slots. The widest slot of a row is its
+// last; the first row is full when there is more than one row, the last row is centred (gridSlots' own formulas), and
+// the lowest slots are in the last row.
+function gridExtent(count: number, cols: number, slot: SlotSize): { w: number; h: number } {
+  const rows = Math.ceil(count / cols);
+  const inLastRow = count - (rows - 1) * cols;
+  const centre = ((cols - inLastRow) * slot.w) / 2;
+  let right = PAD + 0 + (inLastRow - 1) * slot.w + centre + slot.w;
+  if (rows > 1) right = Math.max(right, PAD + 0 + (cols - 1) * slot.w + 0 + slot.w);
+  const bottom = HEAD + PAD + 0 + (rows - 1) * slot.h + slot.h;
+  return { w: right + PAD, h: bottom + PAD };
 }
 
 // SR2 (b457): the slots of `count` boxes inside a hand-placed subregion frame (parent-local units): a grid under the label

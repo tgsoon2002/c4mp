@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { runSnapshot } from '../src/pipeline';
 import { checkPlan } from '../src/c4/check';
+import { parsePlanTexts } from '../src/plan/parser';
 import type { PlanElement, PlanFinding, PlanRelation } from '../src/types';
 
 // P20-T2: screen-family elements need no code link when done; duplicate fqn is a finding.
@@ -74,7 +75,70 @@ describe('relation-target-missing (b130)', () => {
     expect(findings.map(f => f.id)).toEqual([from]);
   });
 
-  it('a relation from a non-screen origin is not checked', () => {
-    expect(run([rel('w.k', 'w.nope'), rel('w.k2', 'w.k')])).toEqual([]);
+  // b727: every relation is checked now, not only those from a screen, command, route or tool.
+  it('b727: a relation from a component to an unknown fqn: one warning; component to component: none', () => {
+    expect(run([rel('w.k', 'w.nope'), rel('w.k2', 'w.k')])).toEqual([
+      { severity: 'warning', rule: 'relation-target-missing', id: 'w.k', message: `w.k: relation to 'w.nope' (test.c4:7) matches no plan element` },
+    ]);
+  });
+
+  it('b727: an unknown source gets its own warning, on the target; both ends unknown give two', () => {
+    expect(run([rel('w.gone', 'w.k')])).toEqual([
+      { severity: 'warning', rule: 'relation-target-missing', id: 'w.k', message: `w.k: relation from 'w.gone' (test.c4:7) matches no plan element` },
+    ]);
+    expect(run([rel('w.a', 'w.b')]).map(f => [f.id, f.message])).toEqual([
+      ['w.a', `w.a: relation to 'w.b' (test.c4:7) matches no plan element`],
+      ['w.b', `w.b: relation from 'w.a' (test.c4:7) matches no plan element`],
+    ]);
+  });
+
+  it('b727: a person or an external end is a plan element: none', () => {
+    const actors = [...els, element('u', 'person'), element('pay', 'external')];
+    const f = checkPlan({ files: [], elements: actors, relations: [rel('u', 'w.s'), rel('w.k', 'pay')], issues: [] }, runSnapshot({ repo: ROOT, write: false, quiet: true }), ROOT);
+    expect(f.filter(x => x.rule === 'relation-target-missing')).toEqual([]);
+  });
+});
+
+describe('extend-target-missing (b727)', () => {
+  const findings = (text: string) => {
+    const plan = parsePlanTexts(ROOT, new Map([['p.c4', text]]));
+    expect(plan.issues).toEqual([]);
+    return checkPlan(plan, runSnapshot({ repo: ROOT, write: false, quiet: true }), ROOT)
+      .filter(x => x.rule === 'extend-target-missing' || x.rule === 'relation-target-missing');
+  };
+
+  it('an extend of an unknown fqn (top level, in model, in a body): one warning per block with its line', () => {
+    const text = [
+      'model {',
+      "  shop = system 'Shop' {",
+      "    api = container 'Api' {",
+      '      extend shop.gone { }',
+      '    }',
+      '  }',
+      "  extend shop.nope { orders = component 'Orders' }",
+      '}',
+      "extend nope2 { web = container 'Web' }",
+    ].join('\n');
+    expect(findings(text)).toEqual([
+      { severity: 'warning', rule: 'extend-target-missing', id: 'nope2', message: 'nope2: extend (p.c4:9) matches no plan element' },
+      { severity: 'warning', rule: 'extend-target-missing', id: 'shop.gone', message: 'shop.gone: extend (p.c4:4) matches no plan element' },
+      { severity: 'warning', rule: 'extend-target-missing', id: 'shop.nope', message: 'shop.nope: extend (p.c4:7) matches no plan element' },
+    ]);
+  });
+
+  it('an extend of a plan element (also one an extend adds) and relations between plan elements: none', () => {
+    const text = [
+      'model {',
+      "  shop = system 'Shop' { api = container 'Api' }",
+      "  extend shop.api { orders = component 'Orders' }",
+      "  extend shop.api.orders { pay = component 'Pay' }",
+      '  shop.api.orders -> shop.api.orders.pay',
+      '}',
+    ].join('\n');
+    expect(findings(text)).toEqual([]);
+  });
+
+  it('a plan without extend blocks has no extends field (plan objects stay equal)', () => {
+    expect('extends' in parsePlanTexts(ROOT, new Map([['p.c4', "model { a = system 'A' }"]]))).toBe(false);
   });
 });

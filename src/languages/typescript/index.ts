@@ -2,7 +2,8 @@ import { defineLanguage, type TestRunnerProbe } from '../define';
 import { parseSource } from './language';
 import { extractOutline } from './outline';
 import { extractCalls } from './calls';
-import { addTestCases, TEST_NAME_SEP } from './tests';
+import { addTestCases } from './tests';
+import { TEST_NAME_SEP } from '../../names';
 import { extractImports } from './imports';
 import { createResolver } from './resolve';
 
@@ -19,9 +20,9 @@ export const typescriptHandler = defineLanguage({
   extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
   parse: (code, file) => parseSource(code, file).tree,
   smoke: [
-    { label: 'typescript', pkg: 'tree-sitter-typescript', key: 'typescript', want: ['function_declaration', 'class_declaration'],
+    { label: 'typescript', grammar: 'typescript', want: ['function_declaration', 'class_declaration'],
       snippet: 'import { a } from "./a";\nexport function add(x: number, y: number): number { return x + y; }\nexport class Box { size = 1; }\n' },
-    { label: 'tsx', file: 'smoke.tsx', pkg: 'tree-sitter-typescript', key: 'tsx', want: ['function_declaration', 'class_declaration', 'jsx_element'],
+    { label: 'tsx', file: 'smoke.tsx', grammar: 'tsx', want: ['function_declaration', 'class_declaration', 'jsx_element'],
       snippet: 'export function App() { return <div>hi</div>; }\nexport class Box {}\n' },
   ],
   outline: extractOutline,

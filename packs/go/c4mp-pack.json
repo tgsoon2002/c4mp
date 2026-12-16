@@ -1,0 +1,13 @@
+{
+  "name": "@c4mp/lang-go",
+  "version": "0.1.1",
+  "apiVersion": 1,
+  "engines": { "c4mp": ">=0.11.0" },
+  "main": "dist/index.js",
+  "languages": ["go"],
+  "grammars": [
+    { "name": "go", "file": "grammars/go.wasm", "sha256": "f76c26848db3f4a61f16b499e6c27e52294a98a5a45ea016c05b12e1272fdecb" }
+  ],
+  "description": "Go language pack for c4mp: outline, imports, resolver (go.mod, go.work), calls, tests and the go test runner",
+  "license": "Apache-2.0"
+}

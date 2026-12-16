@@ -1,17 +1,9 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
+import { byId as el, type HarnessResult, loadViewer, SEARCH_IDS, serializeText, SETTINGS_IDS, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 
 // P20-T5-E (b259): panel, search and legend follow the view (arch / io). Sample: test/fixtures/nav-view/sample.json.
 
-function load(hash: string) {
-  const loc = { href: 'file:///x.html' + hash, hash };
-  const h = runViewerScripts(renderViewHtml(loadSample()), { extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'], globals: { location: loc } });
-  return { h, loc };
-}
-const win = (h: HarnessResult) => h.sandbox.window as any;
-const el = (h: HarnessResult, id: string): FakeEl => (h.sandbox.document as any).getElementById(id);
+const load = (hash: string) => { const h = loadViewer(loadSample(), { extraIds: [...SETTINGS_IDS, ...SEARCH_IDS], hash }); return { h, loc: h.loc! }; };
 const panelText = (h: HarnessResult) => serializeText(h.panel);
 const type = (h: HarnessResult, q: string) => {
   h.search.value = q;

@@ -9,6 +9,8 @@ import { loadPlanState } from '../src/services/planState';
 import { textStamp } from '../src/util/stamp';
 import { makeBoardRepo } from './helpers/boardHarness';
 import { serveCall, writeHeaders } from './helpers/serveCall';
+import { writeLockFileOf } from '../src/util/writeLock';
+import { requireProject } from '../src/outputs';
 
 // SV18 (b644, b645, b646): the three write routes through the guarded services.
 const LAYOUT = { version: 2, nodes: { 'app.api': { rx: 1, ry: 2, rw: 3, rh: 4 } } };
@@ -49,7 +51,7 @@ const tmp = (p: string): string => fs.realpathSync(fs.mkdtempSync(path.join(os.t
 
 describe('c4pm serve write routes (SV18)', () => {
   it('enumerate: every write route has a case below', () => {
-    expect(SERVE_ROUTES.filter((r) => r.method !== 'GET').map((r) => r.path)).toEqual(['/api/export', '/api/layout', '/api/board', '/api/settings']);
+    expect(SERVE_ROUTES.filter((r) => r.method !== 'GET' && r.path !== '/api/shutdown').map((r) => r.path)).toEqual(['/api/export', '/api/layout', '/api/board', '/api/settings']);
   });
 
   describe('api/layout', () => {
@@ -110,6 +112,42 @@ describe('c4pm serve write routes (SV18)', () => {
       expect(r.json.results[0].written).toBe(true);
       expect(JSON.parse(repo.text()).boards[0].items.find((i: any) => i.id === 'b5').status).toBe('done');
       expect(r.json.stamp).toBe(stamp(repo.text()));
+    });
+
+    it('b714: waits for another c4mp write without blocking reads (api/boot answers meanwhile), then writes', async () => {
+      const repo = makeBoardRepo('c4pm-sw-bl-');
+      const lock = writeLockFileOf(requireProject(repo.root).projectDir);
+      fs.writeFileSync(lock, `${process.ppid} ${Date.now()}`);   // a live process that is not us
+      const s = await start({ root: repo.root });
+      const write = s.post('/api/board', { expect: stamp(repo.text()), ops: [{ op: 'set', id: 'b5', fields: { status: 'done' } }] });
+      await new Promise((r) => setTimeout(r, 150));
+      const boot = await serveCall(s.port, { method: 'GET', path: '/api/boot', headers: writeHeaders(s.port, s.token) });
+      expect(boot.status).toBe(200);
+      fs.unlinkSync(lock);
+      const r = await write;
+      expect(r.status).toBe(200);
+      expect(JSON.parse(repo.text()).boards[0].items.find((i: any) => i.id === 'b5').status).toBe('done');
+      expect(fs.existsSync(lock)).toBe(false);
+    });
+
+    it('b714: held for the whole bounded wait: 409 with the message, nothing written', async () => {
+      const repo = makeBoardRepo('c4pm-sw-bb-');
+      const before = repo.text();
+      const lock = writeLockFileOf(requireProject(repo.root).projectDir);
+      fs.writeFileSync(lock, `${process.ppid} ${Date.now()}`);
+      const old = process.env.C4MP_WRITE_WAIT;
+      process.env.C4MP_WRITE_WAIT = '0.3';
+      try {
+        const s = await start({ root: repo.root });
+        const r = await s.post('/api/board', { expect: stamp(repo.text()), ops: [{ op: 'set', id: 'b5', fields: { status: 'done' } }] });
+        expect(r.status).toBe(409);
+        expect(r.json.message).toMatch(/^another c4mp write is running \(pid \d+\); gave up after 0s, nothing was written/);
+        expect(repo.text()).toBe(before);
+      } finally {
+        if (old === undefined) delete process.env.C4MP_WRITE_WAIT;
+        else process.env.C4MP_WRITE_WAIT = old;
+        fs.rmSync(lock, { force: true });
+      }
     });
 
     it('wrong expect: 409, nothing written', async () => {

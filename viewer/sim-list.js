@@ -20,7 +20,8 @@
   const SIM = window.C4PM_SIM;   // undefined on a page without s-items: the section only (see the end of this file)
 
   const KEY = 'c4mp.simsOpen';
-  const EMPTY = 'No simulations yet. Add one with c4mp sim add (or ask an AI agent through the MCP sim tools).';
+  const READ_ONLY = !!(window.C4PM_DATA && window.C4PM_DATA.noCode);   // b1265: a page made from the plan texts alone names no command
+  const EMPTY = READ_ONLY ? 'No simulations.' : 'No simulations yet. Add one with c4mp sim add (or ask an AI agent through the MCP sim tools).';
   const HINT_TAIL = 'Esc: clear the selection, then the simulation\nSimulations (bottom left): select = path · ▶ = present';
 
   function el(tag, cls, text) {
@@ -89,7 +90,7 @@
     // The folder: from the first s-item's file; no s-item (the page has no file to read it from): the generic project path.
     const dir = sims[0] && typeof sims[0].file === 'string' ? sims[0].file.replace(/[^/]*$/, '') : '';
     const where = dir || (sims.length ? 'the sim/ folder of the project' : '.c4pm/projects/<project>/sim/');
-    els.body.appendChild(el('div', 'sims-foot', 's-items live in ' + where + ' · written on demand (AI or by hand), never by a scan'));
+    if (sims.length || !READ_ONLY) els.body.appendChild(el('div', 'sims-foot', 's-items live in ' + where + ' · written on demand (AI or by hand), never by a scan'));
     if (reveal && selRow && selRow.scrollIntoView) selRow.scrollIntoView({ block: 'nearest' });
   }
 

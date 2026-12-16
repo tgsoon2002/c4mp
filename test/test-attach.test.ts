@@ -258,11 +258,13 @@ describe('readers', () => {
 });
 
 describe('other languages: file imports (folder mode)', () => {
-  it('every PHP case (no calls) reaches what its file imports; touches are components', () => {
+  it('PHP (b594: calls): a case attaches by what it calls: Order::free() is an element, a call through the typed helper (a stub or a constructor) the component', () => {
     const php = attachTests(inputOf(path.join(FIX, 'phpshop'), { languages: ['php'] }));
-    expect([...php.attachments.values()].map((a) => [a.testId, a.level, a.target, a.via])).toEqual(
-      ['testPays', 'it_is_free', 'refunds'].map((n) => [`tests/OrderTest.php#OrderTest.${n}`, 'component', 'phpshop/models', 'imports']),
-    );
+    expect([...php.attachments.values()].map((a) => [a.testId, a.level, a.target, a.via])).toEqual([
+      ['tests/OrderTest.php#OrderTest.testPays', 'component', 'phpshop/models', 'calls'],
+      ['tests/OrderTest.php#OrderTest.it_is_free', 'element', 'src/Models/Order.php#Order.free', 'calls'],
+      ['tests/OrderTest.php#OrderTest.refunds', 'component', 'phpshop/models', 'calls'],
+    ]);
   });
 });
 

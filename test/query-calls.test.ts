@@ -1,13 +1,10 @@
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { loadQueryContext } from '../src/query/context';
 import { callersOf, callsOf, callStats } from '../src/query/calls';
 import { QueryError } from '../src/query/errors';
 import { buildTools } from '../src/mcp/tools';
 import { formatCallers } from '../src/query/format';
-import { CLI_JS } from './helpers/runCli';
+import { runCli } from './helpers/runCli';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 // P8: calls / callers on a small TypeScript repo covering each resolution rule once.
 const FILES: Record<string, string> = {
@@ -71,11 +68,7 @@ export function wide() { const é = 'ü'; return target(); }
 };
 
 let repo: string;
-beforeAll(() => {
-  repo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-calls-'));
-  for (const [f, text] of Object.entries(FILES)) fs.writeFileSync(path.join(repo, f), text);
-});
-afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
+beforeAll(() => { repo = makeTree(tmpDir('c4pm-calls-'), FILES); });
 
 const names = (refs: { name: string; file: string }[]): string[] => refs.map((r) => `${r.file}#${r.name}`);
 
@@ -159,7 +152,7 @@ describe('callers: call-site positions (b682)', () => {
 
 describe('CLI --json and MCP return the same object', () => {
   it.each([['calls', 'app.ts#run'], ['callers', 'lib.ts#helper']])('%s %s', async (cmd, fn) => {
-    const cli = spawnSync(process.execPath, [CLI_JS, cmd, fn, '--repo', repo, '--json'], { encoding: 'utf8' });
+    const cli = runCli([cmd, fn, '--repo', repo, '--json']);
     expect(cli.status).toBe(0);
     const tool = buildTools(repo, {}).find((t) => t.name === cmd)!;
     const res = (await tool.handler({ function: fn })) as { content: { text: string }[] };
@@ -174,11 +167,7 @@ describe('Python repo: calls and callers (b592)', () => {
     'app.py': 'from lib import helper, Repo\nimport lib\n\n\ndef run():\n    repo = Repo()\n    repo.save()\n    lib.helper()\n    print(helper())\n',
   };
   let py: string;
-  beforeAll(() => {
-    py = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-pycalls-q-'));
-    for (const [f, text] of Object.entries(PY)) fs.writeFileSync(path.join(py, f), text);
-  });
-  afterAll(() => fs.rmSync(py, { recursive: true, force: true }));
+  beforeAll(() => { py = makeTree(tmpDir('c4pm-pycalls-q-'), PY); });
   const pyCtx = () => loadQueryContext(py, { cli: { languages: ['python'] } });
 
   it('traces from-import, instance, self and module.attr calls; the constructor stays unresolved, print external', () => {
@@ -190,7 +179,7 @@ describe('Python repo: calls and callers (b592)', () => {
   });
 
   it.each([['calls', 'app.py#run'], ['callers', 'lib.py#helper']])('CLI --json and MCP: %s %s', async (cmd, fn) => {
-    const cli = spawnSync(process.execPath, [CLI_JS, cmd, fn, '--repo', py, '--lang', 'python', '--json'], { encoding: 'utf8' });
+    const cli = runCli([cmd, fn, '--repo', py, '--lang', 'python', '--json']);
     expect(cli.status).toBe(0);
     const tool = buildTools(py, { languages: ['python'] }).find((t) => t.name === cmd)!;
     const res = (await tool.handler({ function: fn })) as { content: { text: string }[] };

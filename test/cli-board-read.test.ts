@@ -1,14 +1,13 @@
 import * as fs from 'fs';
 import { runBoardCli, makeBoardRepo } from './helpers/boardHarness';
 import type { BoardRepo } from './helpers/boardHarness';
-import { listing } from './helpers/planEditHarness';
+import { listing } from './helpers/tmp';
 import { NO_BOARD_MESSAGE } from '../src/cli/common';
 
 // P18-PB3: board show, tree, for. In-process on a tmp repo with a plan and a board file.
 
 let repo: BoardRepo;
 beforeEach(() => { repo = makeBoardRepo('c4mp-pb3-'); });
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const run = (...args: string[]) => runBoardCli([...args, '--repo', repo.root]);
 
@@ -98,7 +97,6 @@ describe('read-only and no board file', () => {
     expect(repo.text()).toBe(bytes);
   });
   it('no board file: the Phase 16 message, exit 0, nothing created', async () => {
-    fs.rmSync(repo.root, { recursive: true, force: true });
     repo = makeBoardRepo('c4mp-pb3b-', null);
     const before = listing(repo.root);
     for (const a of [['show', 'b1'], ['tree', 'b1'], ['for', 'app.api']]) {

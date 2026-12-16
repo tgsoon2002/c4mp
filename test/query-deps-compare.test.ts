@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { loadQueryContext } from '../src/query/context';
 import type { QueryContext } from '../src/query/context';
@@ -11,25 +10,15 @@ import { runSnapshot } from '../src/pipeline';
 import { historyDir, saveToHistory } from '../src/history/store';
 import { runCli } from './helpers/runCli';
 import type { GitInfo } from '../src/types';
+import { tmpDir, listing } from './helpers/tmp';
+import { copyFixtureInto } from './helpers/fixtures';
 
 // b468: `c4pm deps <element> --compare <ref>` = per target box, the weight at a stored snapshot -> now.
 // Stored snapshots are plan-less (as `c4pm history` stores them); the store is a temp folder given as config `store`.
 
-const FIX = path.join(__dirname, 'fixtures');
-const tmps: string[] = [];
-afterAll(() => { for (const t of tmps) fs.rmSync(t, { recursive: true, force: true }); });
-
-function tmpDir(): string {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-qdcmp-'));
-  tmps.push(d);
-  return d;
-}
-
 function copy(name: string): { repo: string; store: string } {
-  const dir = tmpDir();
-  const repo = path.join(dir, name);
-  fs.cpSync(path.join(FIX, name), repo, { recursive: true });
-  return { repo, store: path.join(dir, 'store') };
+  const dir = tmpDir('c4pm-qdcmp-');
+  return { repo: copyFixtureInto(name, path.join(dir, name)), store: path.join(dir, 'store') };
 }
 
 const git = (n: number): GitInfo => ({
@@ -153,8 +142,7 @@ describe('deps --compare through the real CLI (b468)', () => {
     save(repo, store, 1);
     fs.writeFileSync(path.join(repo, 'api/src/routes/extra.ts'), "import { OrderService } from '../services/orderService';\nexport const s = new OrderService();\n");
     save(repo, store, 2);
-    const listing = (): string[] => fs.readdirSync(repo, { recursive: true }).map(String).sort();
-    const before = listing();
+    const before = listing(repo);
     const r = runCli(['deps', 'api/routes', '--repo', repo, '--compare', 'prev', '--store', store, '--json']);
     expect([r.status, r.stderr]).toEqual([0, '']);
     const obj = JSON.parse(r.stdout);
@@ -166,6 +154,6 @@ describe('deps --compare through the real CLI (b468)', () => {
     const bad = runCli(['deps', 'api/routes', '--repo', repo, '--compare', 'nope', '--store', store]);
     expect([bad.status, bad.stdout]).toEqual([1, '']);
     expect(bad.stderr).toMatch(/^error: invalid: Unknown snapshot ref 'nope'/);
-    expect(listing()).toEqual(before);
+    expect(listing(repo)).toEqual(before);
   }, 120000);
 });

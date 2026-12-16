@@ -46,6 +46,7 @@
       drift_added: v('--drift-added'), drift_grew: v('--drift-grew'), drift_shrank: v('--drift-shrank'),
       drift_changed: v('--drift-changed'), drift_renamed: v('--drift-renamed'),
       findings: v('--findings'),
+      here: v('--here'),   // E9 S4: "you are here" ring and label
       tests: v('--tests'), testsSoft: v('--tests-soft'),   // Phase 26 (T26-10): the test count pill
       // Phase 25 (UI4, b754): simulation overlays (sim-map.js): teal path, new row, changed cell, unverified step
       flow: v('--flow'), added: v('--added'), changed: v('--changed'), unver: v('--unver'),
@@ -110,6 +111,15 @@
   // colour (RED_BG) is a dark fill that would vanish on the blueprint, so it uses RED_FG.
   const regionColor = n => (n.kind === 'unassigned' ? RED_FG : getNodeColor(n));
 
+  // EXT-3 (b330): a box an external holds (its services, and what they hold): never ours, drawn in the external style with no
+  // status word (K6). isExternalBox: the external itself or such a box (an open one gets the external region style).
+  function heldByExternal(n) {
+    for (let p = n && n.parent; p; p = p.parent) if (p.kind === 'external') return true;
+    return false;
+  }
+  const isExternalBox = n => n.kind === 'external' || heldByExternal(n);
+  const EXTERNAL_REGION_TINT = 0.14;   // the external colour over the blueprint of an open external box
+
   // ===== TEXT AND TAGS =====
   // Canvas drawing helpers
   // `add` (C1 C1, b833): add the rounded box to the current path instead of starting a new one (a person's head and body are one path)
@@ -143,6 +153,8 @@
   // tags (auto-shared / split-file / unassigned-function) are drawn on the map itself -- owner and
   // sprint show in the detail panel (T6), not as map pills, matching the mock's actual behavior.
   function tagsFor(n) {
+    // EXT-3 (b330, K6): what an external holds shows no status word at all; the external itself only its Planned pill (C1 C1, b833)
+    if (heldByExternal(n)) return [];
     const t = [];
     if (n.meta && STATUS[n.meta.status]) {
       const [l, fg, bg] = STATUS[n.meta.status];
@@ -158,7 +170,7 @@
       const [l, fg, bg] = STATUS.planned;
       t.push({ t: l, fg, bg });
     }
-    return t;
+    return n.kind === 'external' ? t.filter(p => p.t === STATUS.planned[0]) : t;
   }
 
   // Draw a node's small status/attention pills, ported from the mock's `drawTags`. Returns the rect they cover (null: none).
@@ -294,6 +306,46 @@
     ctx.globalAlpha = a;
   }
 
+  // Phase 17 E9 S2: the small "open this file" icon in the top-right corner of a box that has a file, drawn only when the page
+  // sits in a VS Code host (a browser has no editor) and the box is at least OPEN_ICON_MIN_W px wide on screen. It is the touch
+  // path (no Alt key). The circle is OPEN_ICON_R px, the hit radius OPEN_ICON_HIT px, both from the corner inset OPEN_ICON_INSET.
+  const OPEN_ICON_R = 8, OPEN_ICON_HIT = 10, OPEN_ICON_INSET = 14, OPEN_ICON_MIN_W = 90;
+  const OPEN_ICON_INK = '#0b5fd0';
+  const openIconCentre = rect => ({ x: rect.x + rect.w - OPEN_ICON_INSET, y: rect.y + OPEN_ICON_INSET });
+
+  function drawOpenIcon(ctx, rect, active) {
+    const c = openIconCentre(rect);
+    ctx.save();
+    ctx.shadowColor = 'transparent';   // the box's own shadow may still be set
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, OPEN_ICON_R, 0, Math.PI * 2);
+    ctx.fillStyle = active ? OPEN_ICON_INK : 'rgba(255,255,255,.92)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = OPEN_ICON_INK;
+    ctx.stroke();
+    // the glyph: a small arrow leaving a corner (open)
+    ctx.beginPath();
+    ctx.moveTo(c.x - 3, c.y + 3);
+    ctx.lineTo(c.x + 3, c.y - 3);
+    ctx.moveTo(c.x - 1, c.y - 3);
+    ctx.lineTo(c.x + 3, c.y - 3);
+    ctx.lineTo(c.x + 3, c.y + 1);
+    ctx.strokeStyle = active ? '#ffffff' : OPEN_ICON_INK;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Pure: is the point on the open icon of this node's box? False for a node with no file or a box too narrow to show it.
+  function openIconHit(node, rect, px) {
+    if (!node || !node.file || !rect || rect.w < OPEN_ICON_MIN_W) return false;
+    const c = openIconCentre(rect);
+    return Math.hypot(px.x - c.x, px.y - c.y) <= OPEN_ICON_HIT;
+  }
+
+  // A VS Code host and a box that shows the icon: the one test for drawing (drawBubble) so the hit (controls.js) agrees with it.
+  const showsOpenIcon = (n, R) => !!(n.file && R.w >= OPEN_ICON_MIN_W && window.C4PM_HOST && window.C4PM_HOST.kind !== 'browser');
+
   // PASS 3: one bubble (rounded shape in the kind colour, shadow, name + detail), drawn on top of
   // the edges.
   function drawBubble({ n, R, a: a0 }) {
@@ -308,7 +360,7 @@
     ctx.globalAlpha = a;
     // C1 C1 (b833): a person and an external are drawn as the demo draws them, at every zoom (no count pills on them)
     if (n.kind === 'person') drawPerson(n, R, a);
-    else if (n.kind === 'external') drawExternal(n, R, a);
+    else if (n.kind === 'external' || heldByExternal(n)) drawExternal(n, R, a);   // EXT-3 (b330): its services in its style too
     else {
       if (isDashed(n)) {
         // Planned: faint tint and a dashed outline, no shadow. The dash is reset right after the stroke.
@@ -338,9 +390,11 @@
       // b908: a foundation box's name is in the theme ink (c3ink would vanish on the dark glass)
       drawCountPills(n, R, a, drawBubbleText(n, R, a, isFoundation(n) ? { ink: C.ink } : undefined));
     }
+    // Phase 17 E9 S2: the open icon (VS Code host only, a box with a file, wide enough); lit while the pointer is over the box
+    if (showsOpenIcon(n, R)) drawOpenIcon(ctx, R, map.hoverId === n.id);
     if (hs) {
       // Glowing ring: solid when the c-item itself is lit, dashed when it only contains a lit one. It follows the drawn shape.
-      const glow = 6 + 6 * (0.5 + 0.5 * Math.sin(Date.now() / 220));
+      const glow = 6 + 6 * window.C4PM_CAM.pulse(Date.now());   // b893: steady under reduced motion
       ctx.globalAlpha = a;
       ctx.strokeStyle = BGLOW;
       ctx.shadowColor = BGLOW;
@@ -412,13 +466,14 @@
 
   // A closed external: a box in the external colour with a shadow and a dashed outline, the name and its technology (C3 b838; "external system" when none), and only a
   // "Planned" pill when its plan status is planned (K 2026-11-16, Q4). An external that holds containers opens like any region.
+  // EXT-3 (b330): a closed box an external holds (a service) is drawn the same way, grey, with no status word (K6).
   function drawExternal(n, R, a) {
     const ctx = st().map.ctx;
     const rad = Math.min(R.h / 2, 14);
     ctx.shadowColor = 'rgba(0,0,0,.18)';
     ctx.shadowBlur = 8;
     ctx.shadowOffsetY = 2;
-    ctx.fillStyle = getNodeColor(n);
+    ctx.fillStyle = n.kind === 'external' ? getNodeColor(n) : C.external;   // EXT-3 (b330): a service it holds is grey too
     rr(R.x, R.y, R.w, R.h, rad);
     ctx.fill();
     ctx.shadowColor = 'transparent';
@@ -429,8 +484,8 @@
     ctx.stroke();
     ctx.setLineDash([]);
     drawOverlays(n, R, a, true);
-    const planned = tagsFor(n).filter(t => t.t === STATUS.planned[0]);
-    drawBubbleText(n, R, a, { detail: n.detail || 'external system', tags: planned, ink: C.actorInk }); // C3 (b838): the technology when set
+    // C3 (b838): the technology when set. EXT-3 (b330): a service an external holds says 'external service' and has no pill (tagsFor)
+    drawBubbleText(n, R, a, { detail: n.detail || (n.kind === 'external' ? 'external system' : 'external service'), tags: tagsFor(n), ink: C.actorInk });
   }
 
   // Board-item highlight (P16-B30b). map.hi = Set of lit c-item node ids, or null. 'direct' = this node
@@ -453,6 +508,27 @@
     if (!map.hi) return false;
     for (const l of map.hi) if (within(id, l)) return true;
     return false;
+  }
+
+  // E9 S4: the label "you are here" above a box (a small pill in the here colour, the ink of a filled pill is white). Skipped when the box is tiny.
+  function hereLabel(rect, alpha) {
+    if (rect.w < 40) return;
+    const ctx = st().map.ctx;
+    const text = 'you are here';
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(text).width;
+    const bw = tw + 14, bh = 18;
+    const bx = rect.x, by = Math.max(0, rect.y - bh - 7);
+    ctx.fillStyle = C.here;
+    rr(bx, by, bw, bh, 9);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(text, bx + 7, by + bh / 2 + 0.5);
+    ctx.restore();
   }
 
   // Overlays drawn on top of a node's boxes, before its text: dashed attention border
@@ -535,6 +611,16 @@
         ctx.stroke();
       }
       ctx.globalAlpha = a;
+    }
+
+    // E9 S4: "you are here": the file open in the editor has this node as an owner (C4PM_MAP.setHere). Ring in the here colour + label above.
+    if (map.here && map.here.has(n.id)) {
+      ctx.globalAlpha = a;
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = C.here;
+      rr(x - 4, y - 4, w + 8, h + 8, r + 4);
+      ctx.stroke();
+      hereLabel(rect, a);
     }
 
     // Selected node accent outline
@@ -654,7 +740,7 @@
     const { map } = st();
     const CAM = window.C4PM_CAM;
     const target = CAM.openness(n);
-    n._tv = n._tv == null ? target : n._tv + (target - n._tv) * 0.25;
+    n._tv = n._tv == null || CAM.reduceMotion() ? target : n._tv + (target - n._tv) * 0.25;   // b893: reduced motion opens at once
     if (Math.abs(target - n._tv) < 0.004) n._tv = target; else map.animating = true;
     // b858: T = the fill transform of a following parent (camera.js followFill), null/undefined for every other box.
     // S2: a leaf of a following box gets its slot-sized card (camera.js leafCard) as the bubble end, before the transform.
@@ -695,12 +781,21 @@
     const k = T ? T.k : 1;   // b858: the scale of the fill transform this region is drawn under
 
     if (t > 0) {
-      const col = regionColor(n), rad = Math.min(16, w * 0.02);
+      // EXT-3 (b330): an open external (and an open box it holds) is drawn in the external style: a grey tint on the blueprint,
+      // no grid, a dashed border and header in the external colour, so it never reads as part of our system
+      const outside = isExternalBox(n);
+      const col = outside ? C.external : regionColor(n), rad = Math.min(16, w * 0.02);
       ctx.save();
       ctx.globalAlpha = a * t;
       ctx.fillStyle = C.bp;
       rr(x, y, w, h, rad);
       ctx.fill();
+      if (outside) {
+        ctx.globalAlpha = a * t * EXTERNAL_REGION_TINT;
+        ctx.fillStyle = C.external;
+        rr(x, y, w, h, rad);
+        ctx.fill();
+      }
       // blueprint grid, clipped to the region; only the on-screen part is stroked
       ctx.save();
       rr(x, y, w, h, rad);
@@ -713,14 +808,16 @@
       ctx.beginPath();
       for (let gx = x + Math.floor(Math.max(0, -x) / step) * step; gx < Math.min(x + w, map.cw); gx += step) { ctx.moveTo(gx, y); ctx.lineTo(gx, y + h); }
       for (let gy = y + Math.floor(Math.max(0, -y) / step) * step; gy < Math.min(y + h, map.ch); gy += step) { ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); }
-      ctx.stroke();
+      if (!outside) ctx.stroke();
       ctx.restore();
       ctx.globalAlpha = a * t;
       const lit = hiState(n);   // a selected board item touches this region or something inside it
       ctx.lineWidth = map.selectedId === n.id ? 3 : lit ? 2.6 : 1.6;
       ctx.strokeStyle = map.selectedId === n.id ? C.accent : lit ? BGLOW : isFoundation(n) ? foundationHue(n) : col;   // b908
+      if (outside) ctx.setLineDash([6, 4]);
       rr(x, y, w, h, rad);
       ctx.stroke();
+      ctx.setLineDash([]);
       drawOverlays(n, R, a * t);
       const hdr = drawHeader(n, x, y, w, h, a * t, col, k);
       if (map.headerRects) map.headerRects.push(...hdr);   // b841: drawLabels keeps relation labels off the header text
@@ -944,13 +1041,87 @@
     return first ? first + more : '';
   }
 
+  // p42 L5a (b1237, K 2026-12-10 "arc over the row"): an arrow between two own systems whose straight line would run through a
+  // third one (so it reads as that system's arrow) bends up and over the row instead. ARC_CLEAR: how far (screen px) the curve
+  // stays above the top of every system it passes over.
+  const ARC_CLEAR = 16;
+
+  // Does the segment p->q cross or touch the rect r? Liang-Barsky: clip the segment's t range [0, 1] by the rect's four sides.
+  function segHitsRect(p, q, r) {
+    const dx = q.x - p.x, dy = q.y - p.y;
+    let lo = 0, hi = 1;
+    const sides = [[-dx, p.x - r.x], [dx, r.x + r.w - p.x], [-dy, p.y - r.y], [dy, r.y + r.h - p.y]];
+    for (const [d, room] of sides) {
+      if (d === 0) { if (room < 0) return false; continue; }   // parallel to this side and outside it
+      const t = room / d;
+      if (d < 0) lo = Math.max(lo, t); else hi = Math.min(hi, t);
+      if (lo > hi) return false;
+    }
+    return true;
+  }
+
+  // The point at t of the cubic curve c = { p, c1, c2, q }.
+  function bezierAt(c, t) {
+    const u = 1 - t, a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+    return { x: a * c.p.x + b * c.c1.x + d * c.c2.x + e * c.q.x, y: a * c.p.y + b * c.c1.y + d * c.c2.y + e * c.q.y };
+  }
+
+  // An up-and-over cubic from p to q: control points straight above each end at one height Y, so it leaves p going up and comes
+  // down onto q. Y is the lowest height for which every point of the curve over a rect's x span is `margin` above that rect's top:
+  // y(t) = (1-t)^3 p.y + t^3 q.y + 3t(1-t) Y is linear in Y, so each checked t gives a bound on Y. Checked: 64 even steps plus
+  // the t of each rect's two x edges (x(t) = p.x + (q.x - p.x)(3t^2 - 2t^3) rises with t; found by halving).
+  function arcOver(p, q, rects, margin) {
+    const X = t => p.x + (q.x - p.x) * t * t * (3 - 2 * t);
+    const tAt = x => {   // the t where the curve is at x (clamped to the ends)
+      const up = q.x >= p.x;
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if ((X(m) < x) === up) lo = m; else hi = m; }
+      return (lo + hi) / 2;
+    };
+    let Y = Math.min(p.y, q.y, ...rects.map(r => r.y - margin));
+    const ts = [];
+    for (let i = 1; i < 64; i++) ts.push(i / 64);
+    rects.forEach(r => ts.push(tAt(r.x), tAt(r.x + r.w)));
+    ts.forEach(t => {
+      if (t <= 0 || t >= 1) return;
+      const x = X(t), k = 3 * t * (1 - t), base = (1 - t) ** 3 * p.y + t ** 3 * q.y;
+      rects.forEach(r => {
+        if (x < r.x - 1e-6 || x > r.x + r.w + 1e-6) return;
+        Y = Math.min(Y, (r.y - margin - base) / k);
+      });
+    });
+    return { p, c1: { x: p.x, y: Y }, c2: { x: q.x, y: Y }, q };
+  }
+
+  // The own system (kind 'system', a child of the C1 holder) that is n or holds n; null outside one (a person, an external, or no
+  // holder at all: C2/C3 roots).
+  function ownSystemOf(n) {
+    const holder = m => !!(m && window.C4PM_MODE && window.C4PM_MODE.isHolder(m.kind));
+    for (let cur = n; cur; cur = cur.parent) if (cur.kind === 'system' && holder(cur.parent)) return cur;
+    return null;
+  }
+
+  // The curve of the arrow A -> B (drawn rects ra, rb; straight ends p1, p2) when both ends sit in own systems, two different
+  // ones, and the straight line p1->p2 crosses another own system: from the top of ra up and over the crossed systems down to
+  // the top of rb (arcOver). null: the arrow stays straight (neighbours, inside one system, persons, externals).
+  function edgeArc(A, B, ra, rb, p1, p2) {
+    const sa = ownSystemOf(A), sb = ownSystemOf(B);
+    if (!sa || !sb || sa === sb) return null;
+    const crossed = sa.parent.children
+      .filter(s => s !== sa && s !== sb && s.kind === 'system')
+      .map(s => window.C4PM_CAM.scr(s))
+      .filter(r => segHitsRect(p1, p2, r));
+    if (!crossed.length) return null;
+    return arcOver({ x: ra.x + ra.w / 2, y: ra.y }, { x: rb.x + rb.w / 2, y: rb.y }, crossed, ARC_CLEAR);
+  }
+
   // Draw edges. `now` (an animation-frame timestamp) drives the glow pulse on edges touching the
   // selected node: cyan for edges leaving it, magenta for edges entering it (ported from the
   // mock's drawEdges); everything else dims once a selection exists, same as the mock.
   function drawEdges(now) {
     const { map } = st();
     const ctx = map.ctx;
-    const glow = 7 + 6 * (0.5 + 0.5 * Math.sin((now || 0) / 220));
+    const glow = 7 + 6 * window.C4PM_CAM.pulse(now);   // b893: steady under reduced motion
     const list = visibleEdges();
     map.edgeLabels = [];   // cut labels of this frame, for the hover title
     queued = { labels: [], counts: [] };   // C1 D2 (b836): this frame's labels for drawLabels
@@ -966,9 +1137,12 @@
       const tB = Math.min(Math.abs(rb.w / 2 / (dx || 1)), Math.abs(rb.h / 2 / (dy || 1)));
       if (!(tA + tB < 0.98)) return;
 
-      const p1 = { x: ca.x + dx * tA, y: ca.y + dy * tA };
-      const p2 = { x: cb.x - dx * tB, y: cb.y - dy * tB };
-      const ang = Math.atan2(dy, dx);
+      let p1 = { x: ca.x + dx * tA, y: ca.y + dy * tA };
+      let p2 = { x: cb.x - dx * tB, y: cb.y - dy * tB };
+      // p42 L5a (b1237): a straight line through another own system becomes an arc up and over the row (edgeArc; null: straight)
+      const curve = file ? null : edgeArc(A, B, ra, rb, p1, p2);
+      if (curve) { p1 = curve.p; p2 = curve.q; }
+      const ang = curve ? Math.atan2(p2.y - curve.c2.y, p2.x - curve.c2.x) : Math.atan2(dy, dx);   // the head follows the curve's end
       const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
 
       const lit = rel ? BGLOW : out ? GLOW_OUT : inn ? GLOW_IN : null;
@@ -986,7 +1160,8 @@
       else if (!hl) ctx.setLineDash([6, 4]);
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
+      if (curve) ctx.bezierCurveTo(curve.c1.x, curve.c1.y, curve.c2.x, curve.c2.y, p2.x, p2.y);
+      else ctx.lineTo(p2.x, p2.y);
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -1006,13 +1181,14 @@
       if (!(len > 90 && (totalWeight > 1 || labels.length) && !dim)) return;
       // C1 D2 (b836): a labelled arrow's label is drawn last, off every box (drawLabels, after the bubbles)
       if (labels.length) {
-        queued.labels.push({ labels, p1, p2, hl });
+        queued.labels.push({ labels, p1, p2, hl, curve });
         return;
       }
       // Count (weight > 1): the box sits on the middle of the visible edge and is cut (with an ellipsis) to the room between the
       // two rects (gapRoom), so it never covers a card; the full text is the canvas hover title (map.edgeLabels).
       const full = String(totalWeight);
-      const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+      const mid = curve ? bezierAt(curve, 0.5) : { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };   // b1237: the curve's middle
+      const mx = mid.x, my = mid.y;
       ctx.font = `400 11.5px ${SANS}`;
       const room = Math.min(LABEL_MAX_W, gapRoom(mx, my, LABEL_H / 2, [ra, rb]) * 2) - 12;
       const label = fitText(ctx, full, room);
@@ -1054,11 +1230,12 @@
     const taken = bubbles.filter(b => b.a >= 0.01).map(b => b.R).concat(queued.counts, map.headerRects || []);   // b841: and the open regions' header text
     ctx.save();
     ctx.font = `400 11.5px ${SANS}`;
-    queued.labels.forEach(({ labels, p1, p2, hl }) => {
+    queued.labels.forEach(({ labels, p1, p2, hl, curve }) => {
       const label = labelText(ctx, labels, LABEL_MAX_W - 12);
       if (!label) return;
       const lw = ctx.measureText(label).width + 12, hh = LABEL_H / 2;
-      const at = t => ({ x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t });
+      // p42 L5a (b1237): along a curved arrow (edgeArc) the spots are on the curve, its middle first
+      const at = t => curve ? bezierAt(curve, t) : { x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t };
       const hit = (b, q) => q.x - lw / 2 < b.x + b.w && q.x + lw / 2 > b.x && q.y - hh < b.y + b.h && q.y + hh > b.y;
       const t = LABEL_TS.find(t => !taken.some(b => hit(b, at(t))));
       if (t === undefined) return;
@@ -1074,8 +1251,8 @@
   window.C4PM_RENDER = {
     theme: { C: () => C, readColors, getNodeColor, regionColor, SANS, MONO, GLOW_OUT, GLOW_IN, BGLOW, BGLOW_INK, ARROW, STATUS },
     text: { rr, isSplitFile, tagsFor, drawTags, drawBubbleText, stubLabel, fitDetail },
-    beans: { drawBubble, drawOverlays, drawCountPills, hiState, drawPerson, drawExternal, shapePath, isFoundation, foundationHue, foundationOf, drawFoundationBox },
+    beans: { drawBubble, drawOverlays, drawCountPills, hiState, drawPerson, drawExternal, shapePath, isFoundation, foundationHue, foundationOf, drawFoundationBox, drawOpenIcon, openIconHit },
     regions: { stepNode, drawRegion, drawHeader, drawFrames, drawHandles },
-    edges: { rep, isAnc, within, inHi, foundationActive, visibleEdges, drawEdges, drawLabels, drawLabelBox, gapRoom, fitText, labelText },
+    edges: { rep, isAnc, within, inHi, foundationActive, visibleEdges, drawEdges, drawLabels, drawLabelBox, gapRoom, fitText, labelText, segHitsRect, bezierAt, arcOver, ownSystemOf, edgeArc },
   };
 })();

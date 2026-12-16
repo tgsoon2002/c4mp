@@ -5,14 +5,14 @@ import { checkStorage } from '../src/storage/checkStorage';
 import { listStoreFiles } from '../src/schema/storeScan';
 import { buildStorageView, STORAGE_ROOT } from '../src/view/storageModel';
 import type { Plan, ViewNode } from '../src/types';
+import { allNodes } from './helpers/viewModelBuild';
 
 // STOR-5 (b338): the storage-view tree (zones > stores > records > fields, FK edges field to field) on the reader fixtures.
 const FIX = path.join(__dirname, 'fixtures');
 const SCAN = { ignore: [], languages: ['typescript'] };
 
-const all = (n: ViewNode, out: ViewNode[] = []): ViewNode[] => { out.push(n); n.children.forEach((c) => all(c, out)); return out; };
 const byId = (root: ViewNode, id: string): ViewNode => {
-  const n = all(root).find((x) => x.id === id);
+  const n = allNodes(root).find((x) => x.id === id);
   if (!n) throw new Error(`no node ${id}`);
   return n;
 };
@@ -95,11 +95,11 @@ describe('buildStorageView', () => {
 
     it('STOR-5w (b609): records and fields only in the plan are planOnly; matched and code-only ones are not', () => {
       const store = view.root.children[0].children[0];
-      expect(all(store).filter((n) => n.planOnly).map((n) => n.id)).toEqual([
+      expect(allNodes(store).filter((n) => n.planOnly).map((n) => n.id)).toEqual([
         'app.api.db.users.prefs', 'app.api.db.users.prefs.theme', 'app.api.db.ghost', 'app.api.db.ghost.owner_id',
       ]);
       // planOnly = origin 'plan', for records and fields (the store keeps its plan origin and is not planOnly)
-      for (const n of all(store).slice(1)) expect(n.planOnly === true).toBe(n.storage!.origin === 'plan');
+      for (const n of allNodes(store).slice(1)) expect(n.planOnly === true).toBe(n.storage!.origin === 'plan');
       expect(store.planOnly).toBeUndefined();
     });
 
@@ -111,7 +111,7 @@ describe('buildStorageView', () => {
       expect(edge('db/schema/enrollment.ts#enrollments.class_id')).toEqual([{ from: 'db/schema/enrollment.ts#enrollments.class_id', to: 'db/schema/classes.ts#classes.id', weight: 1 }]);
       // the plan's fk 'users.id' names a field the plan does not list: no edge, the text stays
       expect(edge('app.api.db.ghost.owner_id')).toEqual([]);
-      const ids = all(view.root).map((n) => n.id);
+      const ids = allNodes(view.root).map((n) => n.id);
       expect(new Set(ids).size).toBe(ids.length);
       expect(view.edges.every((e) => ids.includes(e.from) && ids.includes(e.to))).toBe(true);
     });
@@ -131,7 +131,7 @@ describe('buildStorageView', () => {
     const records = view.root.children[0].children[0].children;
     expect(records.map((r) => [r.id, r.storage!.origin])).toEqual([['app.api.db.users', 'plan'], ['app.api.db.classes', 'plan'], ['app.api.db.ghost', 'plan']]);
     expect(records[0].file).toBeUndefined();
-    expect(all(view.root.children[0].children[0]).slice(1).every((n) => n.planOnly === true)).toBe(true);   // STOR-5w (b609)
+    expect(allNodes(view.root.children[0].children[0]).slice(1).every((n) => n.planOnly === true)).toBe(true);   // STOR-5w (b609)
     // b611: an unreadable store (error) is not "no code", so the store itself is not planOnly
     expect(view.root.children[0].children[0].planOnly).toBeUndefined();
   });
@@ -143,7 +143,7 @@ describe('buildStorageView', () => {
     expect(storeHasNoCode(state.stores[0])).toBe(true);
     expect(checkStorage(plan, state).map((f) => f.rule)).toContain('missing-store');
     const store = buildStorageView(plan, state)!.root.children[0].children[0];
-    expect(all(store).every((n) => n.planOnly === true)).toBe(true);
+    expect(allNodes(store).every((n) => n.planOnly === true)).toBe(true);
   });
 
   it('SQL migrations (schema-sql/pg) give the same shape', () => {
@@ -161,7 +161,7 @@ describe('buildStorageView', () => {
     expect(view.edges).toContainEqual({ from: `${usersFile}#users.manager_id`, to: `${usersFile}#users.id`, weight: 1, label: expect.stringMatching(/set null/i) });
     expect(view.edges).toContainEqual({ from: `${members.id}.class_id`, to: `${byId(view.root, 'app.api.db.classes').file}#classes.id`, weight: 1, label: expect.stringMatching(/cascade/i) });
     expect(byId(view.root, 'app.api.db.users.email').storage!.diff).toEqual(['type']);
-    const ids = all(view.root).map((n) => n.id);
+    const ids = allNodes(view.root).map((n) => n.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 });

@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { removeStaleExports } from '../src/scan/historyRun';
+import { tmpDir } from './helpers/tmp';
 
 // b735: export dirs of a killed history run (c4pm-export-<pid>-XXXXXX) are removed by the next run's sweep.
 describe('removeStaleExports (b735)', () => {
@@ -18,14 +19,11 @@ describe('removeStaleExports (b735)', () => {
     expect(() => process.kill(deadPid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
   });
   beforeEach(() => {
-    tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'b735-tmp-')));
+    tmpRoot = tmpDir('b735-tmp-');
     tmpdir = jest.spyOn(realOs, 'tmpdir').mockReturnValue(tmpRoot);
     expect(os.tmpdir()).toBe(tmpRoot);
   });
-  afterEach(() => {
-    tmpdir.mockRestore();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  });
+  afterEach(() => tmpdir.mockRestore());
 
   const mkdir = (name: string, ageMs = 0): void => {
     const dir = path.join(tmpRoot, name);

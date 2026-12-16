@@ -31,7 +31,6 @@ describe('c4pm plan move / rename on the layers plan (mentions in a doc, the boa
     const items = [{ id: 'b7', title: `Split ${ORDERS}` }];
     fs.writeFileSync(path.join(board, 'board.json'), JSON.stringify({ boards: [{ id: 'main', items }] }, null, 2));
   });
-  afterEach(() => fs.rmSync(repo.root, { recursive: true, force: true }));
 
   // [name, args, exit code, lines the output (stdout + stderr) holds, text it must not hold]
   it.each<[string, string[], number, string[], string[]?]>([
@@ -127,7 +126,6 @@ describe('wireframe files follow a moved or renamed screen (io-shop)', () => {
     fs.mkdirSync(path.join(repo.planDir, 'io'));
     fs.writeFileSync(path.join(repo.planDir, 'io', 'shop.web.home.html'), HOME_HTML);
   });
-  afterEach(() => fs.rmSync(repo.root, { recursive: true, force: true }));
 
   it.each<[string, string[], string]>([
     ['move to another container', ['move', 'shop.web.home', '--parent', 'shop.cli'], 'shop.cli.home'],
@@ -192,7 +190,6 @@ describe('LK-F replay (46a2c31^ + 5 plan move = 46a2c31)', () => {
       runs.push(JSON.parse(r.stdout));
     }
   }, 60000);
-  afterAll(() => fs.rmSync(repo.root, { recursive: true, force: true }));
 
   it('every move is written and the gate (fast mode) finds nothing new', () => {
     expect(runs.map(r => [r.ok, r.findings.new.length])).toEqual(LAYERS.map(() => [true, 0]));

@@ -17,6 +17,7 @@ import { timed } from '../log';
 import { isObj } from '../util/obj';
 import { didYouMean } from '../util/text';
 import { CMD_NAME } from '../constants';
+import { PREV_REF, itemIdByTitle, refName, resolveRef, titleQuery } from './refs';
 
 export interface OpOk {
   file: BoardFile;
@@ -218,7 +219,11 @@ export function findBoardGroup(board: Board, key: string): BoardGroup | undefine
 }
 
 function boardOrError(next: BoardFile, boardId: string): Board | OpError {
-  return next.boards.find((b) => b.id === boardId) ?? refuse(`no board '${boardId}' (boards: ${next.boards.map((b) => b.id).join(', ') || 'none'})`);
+  const found = next.boards.find((b) => b.id === boardId);
+  if (found) return found;
+  const ids = next.boards.map((b) => b.id);
+  const near = didYouMean(boardId, ids);   // b220
+  return refuse(`no board '${boardId}' (boards: ${ids.join(', ') || 'none'})${near ? `; did you mean '${near}'?` : ''}`);
 }
 
 /** D23: add a custom group (no `status`). The id is the slug of the name; a duplicate id or name is refused. A board without `groups` gets the three default groups written first, so they are not lost. */
@@ -292,7 +297,7 @@ export function renameBoard(file: BoardFile, boardId: string, to: { id?: string;
   const next = clone(file);
   const board = boardOrError(next, boardId);
   if ('error' in board) return board;
-  if (to.id === undefined && to.name === undefined) return refuse('say what to change: --id <new-id> and/or --name <text>');
+  if (to.id === undefined && to.name === undefined) return refuse(`say what to change: the new name (${CMD_NAME} board rename ${boardId} <name>), --id <new-id> and/or --name <text>`);
   const newId = to.id?.trim();
   const newName = to.name?.trim();
   if (newId !== undefined && !BOARD_ID_RE.test(newId)) return refuse(`board id '${newId}' must match ${BOARD_ID_RE}`);
@@ -338,12 +343,89 @@ export function deleteBoard(file: BoardFile, boardId: string, opts: { today: str
   return gated(file, next, [`delete board '${board.id}' (${board.name})${board.archived ? ' (archived)' : ''}`], opts.today);
 }
 
+/**
+ * b220: create an empty board. `name` is the display name (trimmed; omitted = the id). No `groups` key is written, so
+ * the board shows the three default groups, as a board made by `board add` does. Refused: an invalid id, an id that
+ * exists (an archived board too: unarchive or rename it), an empty name. `board rename` changes the name later.
+ */
+export function createBoard(file: BoardFile, boardId: string, name: string | undefined, opts: { today: string }): OpResult {
+  const next = clone(file);
+  const id = boardId.trim();
+  if (!BOARD_ID_RE.test(id)) return refuse(`board id '${id}' must match ${BOARD_ID_RE}`);
+  const taken = next.boards.find((b) => b.id === id);
+  if (taken) {
+    return refuse(taken.archived
+      ? `board '${id}' already exists and is archived; bring it back with ${CMD_NAME} board unarchive ${id}`
+      : `board '${id}' already exists (${taken.name}); to change its name use ${CMD_NAME} board rename ${id} <name>`);
+  }
+  const clean = name?.trim();
+  if (clean === '') return refuse('board name must not be empty');
+  const board: Board = { id, name: clean ?? id, items: [] };
+  next.boards.push(board);
+  return gated(file, next, [
+    `create board '${id}' (${board.name}): empty, groups ${defaultGroups().map((g) => g.name).join(', ')} (the defaults)`,
+  ], opts.today);
+}
+
+// ---------- docs rename (b446) ----------
+
+/** A docs path as the user typed it, cleaned: trimmed, no leading `./`, no trailing `/` (a folder may be given either way). */
+export function cleanDocPath(p: string): string {
+  return p.trim().replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
+}
+
+/** `p` renamed from `from` to `to`, path-segment aware: `p` is `from` itself or under the folder `from`; else undefined. */
+export function renamedDocPath(p: string, from: string, to: string): string | undefined {
+  if (p === from) return to;
+  return p.startsWith(`${from}/`) ? `${to}${p.slice(from.length)}` : undefined;
+}
+
+/**
+ * b446: `board docs rename <old> <new>`: every item's docs entry whose path is `from` (a file) or under `from/` (a
+ * folder) gets the path renamed, on every board (archived too). Path-segment aware: renaming `docs/a` leaves `docs/ab.md`.
+ * A renamed entry that lands on a path the item already lists is dropped (kept once, the first entry). `updated` is
+ * set on each changed item. Nothing matches = the same file back with one line saying so (a re-run is a no-op).
+ * Refuses a bad path (absolute, `..`, backslash: the docs rule) or old = new.
+ */
+export function renameDocPaths(file: BoardFile, oldPath: string, newPath: string, opts: { today: string }): OpResult {
+  const from = cleanDocPath(oldPath);
+  const to = cleanDocPath(newPath);
+  for (const [name, p] of [['<old>', from], ['<new>', to]] as const) {
+    const problem = boardDocProblem({ path: p });
+    if (problem) return refuse(`${name}: ${problem}`);
+  }
+  if (from === to) return refuse(`<old> and <new> are the same path '${from}'`);
+  const next = clone(file);
+  const lines: string[] = [];
+  let paths = 0;
+  let items = 0;
+  for (const board of next.boards) {
+    for (const item of board.items) {
+      if (!item.docs?.some((d) => d.path !== undefined && renamedDocPath(d.path, from, to) !== undefined)) continue;
+      const docs: BoardDoc[] = [];
+      for (const d of item.docs) {
+        const moved = d.path !== undefined ? renamedDocPath(d.path, from, to) : undefined;
+        const doc: BoardDoc = moved !== undefined ? { ...d, path: moved } : d;
+        if (moved !== undefined) { paths++; lines.push(`  ${item.id}  ${d.path} -> ${moved}`); }
+        if (docs.some((x) => sameDoc(x, doc))) lines.push(`  ${item.id}  ${doc.path ?? doc.url} was listed already: kept once`);
+        else docs.push(doc);
+      }
+      item.docs = docs;
+      item.updated = opts.today;
+      items++;
+    }
+  }
+  if (items === 0) return { file, lines: [`no docs entry is '${from}' or under '${from}/': nothing to rename`] };
+  const head = `rename docs path '${from}' -> '${to}': ${paths} path${paths === 1 ? '' : 's'} in ${items} item${items === 1 ? '' : 's'}:`;
+  return gated(file, next, [head, ...lines, `  updated: ${opts.today} on ${items} item${items === 1 ? '' : 's'}`], opts.today);
+}
+
 // ---------- bulk ----------
 
 const BULK_KEYS = ['ref', 'title', 'kind', 'status', 'owner', 'parent', 'parentRef', 'dependsOn', 'dependsOnRefs', 'links', 'tags', 'start', 'due', 'group', 'description', 'docs', 'outcome', 'size', 'sprint', 'priority'];
 const REF_RE = /^[A-Za-z0-9_-]+$/;
 
-export interface BulkMinted { index: number; id: string; ref?: string }
+export interface BulkMinted { index: number; id: string; ref?: string; /** b1163: quick-add, the line of the item */ line?: number }
 export interface BulkOk extends OpOk { minted: BulkMinted[] }
 
 /**
@@ -377,7 +459,8 @@ export function pickAddBoard(file: BoardFile, wanted: string | undefined, boardN
 /**
  * D20: create several items at once. `spec` = `{"items": [{title, kind, status?, owner?, parent?, parentRef?,
  * dependsOn?, dependsOnRefs?, links?, tags?, start?, due?, group?, ref?}]}`. `ref` is a local key; `parentRef` and
- * `dependsOnRefs` name it (forward references allowed); `parent` and `dependsOn` name items that already exist.
+ * `dependsOnRefs` name it (forward references allowed); `parent` and `dependsOn` name items that already exist, or (b1162,
+ * board/refs.ts) `@ref` / `@prev` (the item just before in the file) / `title:<text>` (the one existing item so titled).
  * Ids `b<max+1>` are minted in file order over the whole file. `boardId` omitted = the only open board (an empty
  * file gets `main`); an unknown id creates that board, as `board add` does. One bad item refuses the whole spec.
  * Link uids are NOT checked here (no plan); the CLI checks them.
@@ -444,14 +527,35 @@ export function expandBulk(file: BoardFile, spec: unknown, boardId: string | und
     const owner = str('owner');
     if (owner) item.owner = owner;
 
+    // b1162: `@x` / `@prev` name an item of this file, `title:<text>` the one existing item so titled (board/refs.ts).
+    // undefined = a plain id; null = refused (reported).
+    const named = (key: string, token: string): { id: string; fresh: boolean } | undefined | null => {
+      const ref = refName(token);
+      if (ref !== undefined) {
+        const id = resolveRef(ref, idOfRef, i > 0 ? ids[i - 1] : undefined);
+        if (id !== undefined) return { id, fresh: true };
+        bad(i, ref === PREV_REF ? `${key} '@prev': no item comes before this one in the file` : `${key} '@${ref}' matches no "ref" in the file`);
+        return null;
+      }
+      const title = titleQuery(token);
+      if (title === undefined) return undefined;
+      const m = itemIdByTitle(file, title);
+      if ('id' in m) return { id: m.id, fresh: false };
+      bad(i, `${key} ${m.error}${m.candidates.length > 0 ? ` ${m.candidates.join('; ')}` : ''}`);
+      return null;
+    };
+
     const parent = str('parent');
     const parentRef = str('parentRef');
+    const parentNamed = parent ? named('parent', parent) : undefined;
     if (parent && parentRef) bad(i, `give 'parent' or 'parentRef', not both`);
+    else if (parentNamed === null) { /* reported */ } else if (parentNamed?.fresh) item.parent = parentNamed.id;
     else if (parent) {
-      const home = existing.get(parent);
+      const pid = parentNamed?.id ?? parent;
+      const home = existing.get(pid);
       if (!home) bad(i, `parent '${parent}' is not an item`);
-      else if (home.board !== target) bad(i, `parent '${parent}' is in board '${home.board.id}', not in board '${target.id}'`);
-      else item.parent = parent;
+      else if (home.board !== target) bad(i, `parent '${parent}'${pid !== parent ? ` (${pid})` : ''} is in board '${home.board.id}', not in board '${target.id}'`);
+      else item.parent = pid;
     } else if (parentRef) {
       const pid = idOfRef.get(parentRef);
       if (pid === undefined) bad(i, `parentRef '${parentRef}' matches no "ref" in the file`);
@@ -459,8 +563,11 @@ export function expandBulk(file: BoardFile, spec: unknown, boardId: string | und
     }
 
     for (const dep of list('dependsOn')) {
-      if (!existing.has(dep)) bad(i, `dependsOn '${dep}' is not an item`);
-      else if (!item.dependsOn.includes(dep)) item.dependsOn.push(dep);
+      const n = named('dependsOn', dep);
+      if (n === null) continue;
+      const did = n?.id ?? dep;
+      if (!n?.fresh && !existing.has(did)) bad(i, `dependsOn '${dep}' is not an item`);
+      else if (!item.dependsOn.includes(did)) item.dependsOn.push(did);
     }
     for (const dr of list('dependsOnRefs')) {
       const did = idOfRef.get(dr);

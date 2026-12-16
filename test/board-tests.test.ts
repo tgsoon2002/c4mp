@@ -6,6 +6,8 @@ import { requireProject } from '../src/outputs';
 import * as queryContext from '../src/query/context';
 import type { ViewModel } from '../src/types';
 import { runBoardCli } from './helpers/boardHarness';
+import { boardItem, oneBoardFile } from './helpers/boardItems';
+import { makeTree } from './helpers/tmp';
 import { BOTH, ORDERS, PLACES, PLANNED_TESTS_EDIT, RENDERS, makeTestsRepo } from './helpers/tests-fixture';
 import { BOARD_EXTRA_IDS } from './helpers/viewer-board-fixture';
 import { runViewerScripts, serializeText } from './helpers/viewer-harness';
@@ -17,16 +19,14 @@ import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
 
 // The tests fixture with planned tests (PLANNED_TESTS_EDIT); b1 links a component, b2 a layer (its components), a component
 // and the plan-only one, b4 a container and a component inside it (each test once).
-const item = (id: string, links: string[]) => ({ id, title: `T ${id}`, kind: 'task', status: 'planned', dependsOn: [], links, tags: [] });
-const BOARD = { schemaVersion: 1, boards: [{ id: 'main', name: 'Main', items: [item('b1', ['u-orders']), item('b2', ['u-logic', 'u-pages', 'u-later']), item('b3', []), item('b4', ['u-orders', 'u-api'])] }] };
+const BOARD = oneBoardFile([boardItem('b1', { links: ['u-orders'] }), boardItem('b2', { links: ['u-logic', 'u-pages', 'u-later'] }),
+  boardItem('b3'), boardItem('b4', { links: ['u-orders', 'u-api'] })]);
 
 let repo: string;
 beforeAll(() => {
   repo = makeTestsRepo('c4pm-board-tests-', PLANNED_TESTS_EDIT);
   fs.mkdirSync(path.join(repo, '.git'));   // the anchor the board file lives under
-  const file = boardFileFor(requireProject(repo));
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(BOARD, null, 2) + '\n');
+  makeTree(repo, { [path.relative(repo, boardFileFor(requireProject(repo)))]: JSON.stringify(BOARD, null, 2) + '\n' });
 });
 afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
 

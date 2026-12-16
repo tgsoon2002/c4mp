@@ -1,6 +1,6 @@
 import { Command, Option } from 'commander';
-import { LANGUAGE_IDS, LANGUAGES, defaultRepoRoot } from './scan/project';
-import { FAIL_ON_LEVELS } from './constants';
+import { builtinLanguageExtensions, builtinLanguageIds, knownLanguageIds, repoDefault } from './scan/project';
+import { FAIL_ON_LEVELS, FILE_ONLY_EXTENSIONS } from './constants';
 
 /**
  * Shared option definitions and help text for bin/cli.ts, so each option is described once.
@@ -8,8 +8,14 @@ import { FAIL_ON_LEVELS } from './constants';
  * outputs.ts store precedence, report/github.ts exit codes).
  */
 
-/** b570: the languages whose functions and imports c4mp reads, from the language registry (never typed here). */
-const PARSED_LANGUAGES = LANGUAGES.ids.join(', ');
+/**
+ * b570: the languages whose functions and imports c4mp reads, from the built-in list (never typed here). b1054: help
+ * is written before the languages are prepared, so it names the built-in ones, not the active registry.
+ */
+const PARSED_LANGUAGES = builtinLanguageIds().join(', ');
+
+/** b591 H1: examples of what `--lang files` lists: the first file-only extensions no language reads (never typed here). */
+const FILE_ONLY_EXAMPLES = FILE_ONLY_EXTENSIONS.filter((e) => !builtinLanguageExtensions().includes(e)).slice(0, 3);
 
 export const PROGRAM_DESCRIPTION =
   'Architecture-first project tool: zoomable C4 map, task boards, simulations\n\n' +
@@ -92,15 +98,17 @@ const REPO: OptionSpec = {
   description: 'path to the code folder to scan (the git root or a folder inside it)',
 };
 
-/** How the --repo default shows in help (the value itself is defaultRepoRoot() of the working folder). */
-const REPO_DEFAULT_TEXT = 'the folder that holds .c4mp, found from the working folder';
+/** How the --repo default shows in help (the value itself is repoDefault(): C4MP_REPO, else defaultRepoRoot() of the working folder). */
+const REPO_DEFAULT_TEXT = 'C4MP_REPO when set, else the folder that holds .c4mp, found from the working folder';
 
 const SCAN_OPTIONS = {
   lang: {
     flags: '--lang <ids>',
     description:
-      `comma-separated languages to scan: ${LANGUAGE_IDS.join(', ')} (default: typescript). ` +
-      "'files' lists files of other languages (java, go, ...) without reading functions; " +
+      `comma-separated languages to scan: ${knownLanguageIds().join(', ')} (default: typescript). ` +
+      "A language pack folder works too: 'path:<folder>'; a pack for a built-in id " +
+      'replaces the built-in copy during the transition release. ' +
+      `'files' lists files of other languages (${FILE_ONLY_EXAMPLES.join(', ')}, ...) without reading functions; ` +
       'off by default; extensions: config key fileOnlyExtensions. ' +
       'Pass the same value to every command',
   },
@@ -138,10 +146,10 @@ const SCAN_OPTIONS = {
 
 export type ScanOption = keyof typeof SCAN_OPTIONS;
 
-/** Add --repo with the shared default (defaultRepoRoot); `description` overrides the default text for one command. */
+/** Add --repo with the shared default (repoDefault; b1164: C4MP_REPO first); `description` overrides the default text for one command. */
 export function addRepo(cmd: Command, description?: string): Command {
-  // R7: --repo is optional; without it the folder that holds .c4mp (found from the working folder) is used.
-  return cmd.addOption(new Option(REPO.flags, description ?? REPO.description).default(defaultRepoRoot(), REPO_DEFAULT_TEXT));
+  // R7: --repo is optional; without it C4MP_REPO (b1164), else the folder that holds .c4mp (found from the working folder), is used.
+  return cmd.addOption(new Option(REPO.flags, description ?? REPO.description).default(repoDefault().repo, REPO_DEFAULT_TEXT));
 }
 
 /** Add --repo as an optional option (diff, hook) with its own text. */

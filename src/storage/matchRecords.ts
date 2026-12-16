@@ -1,5 +1,5 @@
 import type { Plan, PlanElement } from '../types';
-import { c4ElementId } from '../names';
+import { c4ElementId, localId } from '../names';
 import type { RecordType, SchemaModel } from '../schema/types';
 
 // b273 (D6): the one place a plan record is matched to a record the reader found in the code. `plan unplanned
@@ -24,8 +24,6 @@ export interface RecordMatching {
 export const recordsOfStore = (plan: Plan, store: PlanElement): PlanElement[] =>
   plan.elements.filter((e) => e.kind === 'record' && e.parent === store.id);
 
-const localId = (el: PlanElement): string => el.id.slice(el.id.lastIndexOf('.') + 1);
-
 /**
  * Match plan records to the model's records. Pure. Each code record is used at most once.
  * Pass 1 (a link wins): a plan record with a link whose path is the code record's file and whose #name is the
@@ -49,7 +47,7 @@ export function matchRecords(records: PlanElement[], model: SchemaModel): Record
   }
   for (const el of records) {
     if (matchedBy.has(el)) continue;
-    const id = localId(el);
+    const id = localId(el.id);
     const code = model.records.find((r) => !taken.has(r) && (el.title === r.name || id === r.name || id === c4ElementId(r.name)));
     if (code) {
       taken.add(code);

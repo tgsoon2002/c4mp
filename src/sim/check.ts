@@ -4,6 +4,7 @@ import type { Plan, PlanElement, PlanFinding, SimItem, SimStep } from '../types'
 import { ENTRY_KINDS, isFrontendKind, owningEntry } from '../plan/kinds';
 import { resolveSimTarget, type SimTargetHit } from './resolve';
 import { log } from '../log';
+import { localId } from '../names';
 
 /**
  * What the s-item rules read besides the items. `code`: `callIndex(snapshot)` (its elements resolve `path#name` refs, its
@@ -45,7 +46,6 @@ const PAIR_RULES: Record<'unverified' | 'unconnected', Pick<PlanFinding, 'severi
   unconnected: { severity: 'info', rule: 'sim-step-unconnected' },
 };
 
-const lastSegment = (name: string): string => name.slice(name.lastIndexOf('.') + 1);
 const fileOf = (key: string): string => key.slice(0, key.lastIndexOf('#'));
 const nameOf = (key: string): string => key.slice(key.lastIndexOf('#') + 1);
 
@@ -71,7 +71,7 @@ export function checkSims(items: SimItem[], ctx: SimCheckContext): PlanFinding[]
   for (const item of items) {
     if (item.kind === 'flow') {
       const steps = item.steps ?? [];
-      steps.forEach((step, i) => findings.push(...refFindings(step, `${item.id}:${i + 1}`, `${item.id} step ${i + 1}`, resolve)));
+      steps.forEach((step, i) => findings.push(...refFindings(step, `${item.id}:${i + 1}`, `${item.id} step ${i + 1}`, resolve, ctx.code !== null)));
       for (let i = 0; i + 1 < steps.length; i++) {
         const f = pairFinding(steps[i], steps[i + 1], i + 1, item.id, resolve, judge);
         if (f) findings.push(f);
@@ -85,7 +85,7 @@ export function checkSims(items: SimItem[], ctx: SimCheckContext): PlanFinding[]
         const f = stageFinding(stage.flow, item.id, byId);
         if (f) findings.push({ severity: 'warning', rule: 'sim-stage-missing', id, message: `${where}: ${f}` });
       } else if ('target' in stage) {
-        findings.push(...refFindings(stage as SimStep, id, where, resolve));
+        findings.push(...refFindings(stage as SimStep, id, where, resolve, ctx.code !== null));
       }
     });
   }
@@ -102,12 +102,13 @@ function stageFinding(ref: string, self: string, byId: Map<string, SimItem>): st
 }
 
 /** sim-target-missing for one step (or inline stage): its targets, call.from / call.to (QF1) and rows keys (Q3). */
-function refFindings(step: SimStep, id: string, where: string, resolve: (ref: string) => SimTargetHit): PlanFinding[] {
+function refFindings(step: SimStep, id: string, where: string, resolve: (ref: string) => SimTargetHit, codeRead: boolean): PlanFinding[] {
   const out: PlanFinding[] = [];
   const missing = (what: string, why: string): void => {
     out.push({ severity: 'warning', rule: 'sim-target-missing', id, message: `${where}: ${what} ${why}` });
   };
-  const NOTHING = 'resolves to nothing (no plan element has this uid or fqn, no code function is at this path#name)';
+  // b1262: a page made from the plan alone must not claim that the code lacks the function
+  const NOTHING = `resolves to nothing (no plan element has this uid or fqn, ${codeRead ? 'no code function is at this path#name' : 'the code was not read'})`;
   for (const t of step.target) if (resolve(t).kind === 'missing') missing(`target '${t}'`, NOTHING);
   for (const side of ['from', 'to'] as const) {
     const ref = step.call?.[side];
@@ -287,9 +288,9 @@ function pairJudge(ctx: SimCheckContext): (a: Node, b: Node, call: StepCall) => 
     if (!ctx.callFiles.has(fileOf(aKey))) return null;   // the scan did not read the calls of this file
     const path = callPath(aKey, bKey);
     if (path && path.length - 1 <= SIM_CALL_HOPS) return { kind: 'connected' };
-    const last = lastSegment(nameOf(bKey));
+    const last = localId(nameOf(bKey));
     const untraced = ctx.code.sites.find((s) => s.verdict.kind === 'unresolved' && `${s.file}#${s.caller}` === aKey
-      && s.callee !== null && lastSegment(s.callee) === last);
+      && s.callee !== null && localId(s.callee) === last);
     if (untraced) {
       return { kind: 'unverified', why: `${aKey} has an untraced call '${untraced.callee}' (line ${untraced.line}) that may reach ${bKey}` };
     }

@@ -1,6 +1,6 @@
 import { boardPage, sampleBoard, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
-import { serializeText } from './helpers/viewer-harness';
+import { all, byClass as classIn, serializeText } from './helpers/viewer-harness';
 
 // P16-B24: the List view of the board drawer (fake DOM).
 
@@ -9,13 +9,8 @@ let B: any;
 
 const body = () => (p.sandbox.document as any).getElementById('board-drawer-body');
 // own tree walk: the harness querySelector trips over the text nodes the view appends (createTextNode has no classList)
-const find = (root: any, pred: (n: any) => boolean): any[] => {
-  const out: any[] = [];
-  const walk = (n: any) => (n.children || []).forEach((c: any) => { if (c.tagName && pred(c)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
-const byClass = (root: any, cls: string) => find(root, n => n.classList.contains(cls));
+const find = (root: any, pred: (n: any) => boolean): any[] => all(root, pred);
+const byClass = (root: any, cls: string): any[] => classIn(root, cls);
 const byTag = (root: any, tag: string) => find(root, n => n.tagName === tag.toUpperCase());
 const tbl = () => byClass(body(), 'bd-tbl')[0];
 const rows = () => byClass(tbl(), 'r');

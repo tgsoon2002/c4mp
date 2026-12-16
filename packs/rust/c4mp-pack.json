@@ -1,0 +1,21 @@
+{
+  "name": "@c4mp/lang-rust",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": {
+    "c4mp": ">=0.11.0"
+  },
+  "main": "dist/index.js",
+  "languages": [
+    "rust"
+  ],
+  "grammars": [
+    {
+      "name": "rust",
+      "file": "grammars/rust.wasm",
+      "sha256": "92d2bd879d1559dd49d9ab06bf36ad6b79735797c49e6077fdfcccee758badd5"
+    }
+  ],
+  "description": "Rust for c4mp: outline, imports (use, mod, extern crate), resolver (module tree, Cargo workspaces), calls, tests and the cargo runner (tree-sitter-rust 0.23.1).",
+  "license": "Apache-2.0"
+}

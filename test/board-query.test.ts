@@ -1,7 +1,8 @@
-import type { BoardFile, BoardItem } from '../src/types';
+import type { BoardFile } from '../src/types';
 import { parsePlanTexts } from '../src/plan/parser';
 import { boardTreeGraph, itemsFor, resolveLinks, showItem } from '../src/board/query';
 import type { ItemView } from '../src/board/query';
+import { boardItem as it1 } from './helpers/boardItems';
 
 // P18-PB2: board queries on a two-board fixture and a small plan.
 
@@ -17,8 +18,6 @@ const PLAN = parsePlanTexts('/nowhere', new Map([['p.c4', [
   '}',
 ].join('\n')]]));
 
-const it1 = (id: string, over: Partial<BoardItem> = {}): BoardItem =>
-  ({ id, title: `T ${id}`, kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [], ...over });
 
 const FILE: BoardFile = {
   schemaVersion: 1,

@@ -1,7 +1,7 @@
 import { localId } from '../names';
 import type { ViewNode } from '../types';
 import type { QueryContext } from './context';
-import { closestIds, getModel, resolveElementId } from './elements';
+import { closestIds, getModel, resolveElementId, resolveFolderOwners } from './elements';
 import type { ElementMatch } from './elements';
 import { QueryError } from './errors';
 import type { LookupTier } from '../util/lookup';
@@ -27,6 +27,8 @@ export interface DepsResult {
   title: string;
   level: 'container' | 'subregion' | 'component';   // b456: 'subregion' was 'layer' before plan standard 1.9
   resolvedFrom: LookupTier;
+  /** b902b: set when the input was a repo folder; the element is the one that claims it. */
+  viaFolder?: string;
   uses: DepsEdge[];          // "Depends on" in the viewer
   usedBy: DepsEdge[];        // "Used by" in the viewer
   declared: DeclaredRelation[];
@@ -44,12 +46,22 @@ function describe(m: ElementMatch): string {
 
 /** Dependencies of one container, subregion or component, as the map's panel shows them, plus declared plan relations. */
 export function depsOf(ctx: QueryContext, input: string, opts: DepsOptions = {}): DepsResult {
-  const res = resolveElementId(ctx, input);
+  let res = resolveElementId(ctx, input);
+  // b902b: no element of that name, but an existing folder: the element(s) that claim it.
+  let viaFolder: string | undefined;
+  if (res.matches.length === 0) {
+    const owners = resolveFolderOwners(ctx, input);
+    if (owners.length > 0) {
+      res = { matches: owners, tier: 'fqn' };
+      viaFolder = input.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    }
+  }
   if (res.matches.length === 0 || res.tier === null) {
     throw new QueryError('not-found', `no element matches "${input}"`, closestIds(ctx, input, 5).map(describe));
   }
   if (res.matches.length > 1) {
-    throw new QueryError('ambiguous', `"${input}" matches ${res.matches.length} elements`, res.matches.map(describe));
+    const what = viaFolder !== undefined ? `folder "${viaFolder}" is claimed by` : `"${input}" matches`;
+    throw new QueryError('ambiguous', `${what} ${res.matches.length} elements`, res.matches.map(describe));
   }
   const match = res.matches[0];
   if (match.level !== 'container' && match.level !== 'subregion' && match.level !== 'component') {
@@ -111,6 +123,7 @@ export function depsOf(ctx: QueryContext, input: string, opts: DepsOptions = {})
     title: match.title,
     level,
     resolvedFrom: res.tier,
+    ...(viaFolder !== undefined ? { viaFolder } : {}),
     uses,
     usedBy,
     declared,

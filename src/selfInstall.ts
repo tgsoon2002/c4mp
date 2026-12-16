@@ -6,6 +6,7 @@
  */
 import * as path from 'path';
 import { CMD_NAME, HOOK_BEGIN, HOOK_END, LEGACY_CMD_NAME, findMarkedBlock } from './constants';
+import { errorText } from './util/text';
 
 export interface InstallFs {
   mkdirp(dir: string): void;
@@ -537,7 +538,7 @@ export async function runInstall(e: InstallEnv, opts: InstallOptions): Promise<n
       e.out(`added ${dir} to the user PATH (PowerShell)`);
     }
   } catch (err) {
-    e.err(`${CMD_NAME} install failed: ${err instanceof Error ? err.message : String(err)}`);
+    e.err(`${CMD_NAME} install failed: ${errorText(err)}`);
     return 1;
   }
   if (jobs.length > 0 || powershell) e.out('Open a new terminal so the PATH change takes effect.');
@@ -621,7 +622,7 @@ export async function runUninstall(e: InstallEnv, opts: InstallOptions): Promise
       e.out(`removed ${dir} from the user PATH (PowerShell)`);
     }
   } catch (err) {
-    e.err(`${CMD_NAME} uninstall failed: ${err instanceof Error ? err.message : String(err)}`);
+    e.err(`${CMD_NAME} uninstall failed: ${errorText(err)}`);
     return 1;
   }
   return 0;

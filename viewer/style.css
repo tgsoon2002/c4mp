@@ -40,6 +40,7 @@
   --drift-changed: #2196F3;
   --drift-renamed: #9C27B0;
   --findings: #F44336;
+  --here: #D9480F;          /* E9 S4: the file open in the editor: ring and label */
   --tests: #2E7D5B;        /* Phase 26 (T26-10): test count pill on map boxes, Tests panel section */
   --tests-soft: #E3F2EA;
   /* b908: foundation components, one hue per slot (render.js foundationHue); >= 4.5:1 on --bp; never a status or drift colour */
@@ -58,6 +59,20 @@
      top bar's bottom edge. A small dot instead: --live-glow: 0px; --live-dot: 7px; (one line below). */
   --live-ok: #2E9E5B; --live-busy: #E0A100; --live-bad: #D93025; --live-strength: 55%;
   --live-glow: 12px; --live-dot: 0px;
+  /* b347 CSS-1: global UI tokens (plan section 2 rule 7), used by the shared classes below (search "Shared UI classes").
+     danger = error / overdue / delete text and borders; on-danger = text on a danger fill. sel = the selection ring
+     (amber, both themes). st-* = board status dots and bars. on-accent = text on an --accent fill (dark: the page bg);
+     on-fill = text on a fixed-colour fill (node kind chips, level pill). kind-* = board kind chips (fixed, white text).
+     shadow-pop = popovers and toasts. */
+  --danger: #D0473B;
+  --on-danger: #FFFFFF;
+  --sel: #FFB020;
+  --sel-ring: rgba(255, 176, 32, .35);
+  --st-planned: #A3B0AD; --st-progress: #E7B24A; --st-done: #5CC98C;
+  --on-accent: #FFFFFF;
+  --on-fill: #FFFFFF;
+  --kind-feature: #5B4FC9; --kind-issue: #C98A12; --kind-bug: #D0473B; --kind-decision: #12806E; --kind-question: #B5307A; --kind-task: #438DD5;
+  --shadow-pop: 0 6px 20px rgba(0, 0, 0, .18);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -103,6 +118,7 @@
     --drift-changed: #42A5F5;
     --drift-renamed: #AB47BC;
     --findings: #EF5350;
+    --here: #FF9A5C;
     --tests: #5FC596;
     --tests-soft: #17382A;
     --found-1: #FF3D9A; --found-2: #B9DB00; --found-3: #9466FF;
@@ -116,6 +132,16 @@
     --shadow-1: 0 3px 12px rgba(0, 0, 0, .12);
     --shadow-2: 0 8px 28px rgba(0, 0, 0, .28);
     --live-ok: #5FC596; --live-busy: #FFC107; --live-bad: #EF5350; --live-strength: 45%;
+    /* b347 CSS-1 (same list in :root[data-theme="dark"] below) */
+    --danger: #E5685D;
+    --on-danger: #0F1514;
+    --sel: #FFB020;
+    --sel-ring: rgba(255, 176, 32, .35);
+    --st-planned: #7F8C89; --st-progress: #E7B24A; --st-done: #5CC98C;
+    --on-accent: #0F1514;
+    --on-fill: #FFFFFF;
+    --kind-feature: #5B4FC9; --kind-issue: #C98A12; --kind-bug: #D0473B; --kind-decision: #12806E; --kind-question: #B5307A; --kind-task: #438DD5;
+    --shadow-pop: 0 6px 20px rgba(0, 0, 0, .18);
   }
 }
 
@@ -161,6 +187,7 @@
   --drift-changed: #42A5F5;
   --drift-renamed: #AB47BC;
   --findings: #EF5350;
+  --here: #FF9A5C;
   --tests: #5FC596;
   --tests-soft: #17382A;
   --found-1: #FF3D9A; --found-2: #B9DB00; --found-3: #9466FF;
@@ -174,6 +201,16 @@
   --shadow-1: 0 3px 12px rgba(0, 0, 0, .12);
   --shadow-2: 0 8px 28px rgba(0, 0, 0, .28);
   --live-ok: #5FC596; --live-busy: #FFC107; --live-bad: #EF5350; --live-strength: 45%;
+  /* b347 CSS-1 (same list in the OS-dark block above) */
+  --danger: #E5685D;
+  --on-danger: #0F1514;
+  --sel: #FFB020;
+  --sel-ring: rgba(255, 176, 32, .35);
+  --st-planned: #7F8C89; --st-progress: #E7B24A; --st-done: #5CC98C;
+  --on-accent: #0F1514;
+  --on-fill: #FFFFFF;
+  --kind-feature: #5B4FC9; --kind-issue: #C98A12; --kind-bug: #D0473B; --kind-decision: #12806E; --kind-question: #B5307A; --kind-task: #438DD5;
+  --shadow-pop: 0 6px 20px rgba(0, 0, 0, .18);
 }
 
 * {
@@ -214,6 +251,135 @@ input {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Shared UI classes (b347 CSS-1, plan section 2 rule 7). Viewer UI uses these and the tokens above; a component rule
+   only for a real gap, written with tokens. One class each, so a component rule after this section wins.
+   .ui-ctl      control surface: panel bg, ink, line border, radius 6px, 12px, pointer (buttons, chips)
+   .ui-field    the same for inputs and selects (no pointer)
+   .ui-on       pressed / active fill: accent bg and border, --on-accent text
+   .ui-link     text-link button: accent text, no box
+   .ui-label    caps label: 11px, uppercase, muted, 600
+   .ui-title    panel title: 15px, 600
+   .ui-sub      secondary text: muted 12px (.ui-sub-sm: 11px)
+   .ui-pop      popover box: absolute, z 20, panel bg, line border, radius 8px, --shadow-pop
+   .ui-card     card box: flex column, line border, radius 8px, panel2 bg
+   .ui-pill     small outlined pill: line border, radius 8px, muted, no shrink
+   .ui-track    progress track: 8px high, radius 4px, panel2 bg
+   .ui-ellipsis one line, cut with an ellipsis
+   .ui-row      wrapping flex row, centred, gap 8px (.ui-row-tight: gap 6px)
+   .ui-stack    flex column, gap 8px
+   .ui-item     full-width result row: left aligned, line under, 13px, pointer
+   .ui-sel      selected row: accentSoft bg and a --sel bar on the left
+   .st-dot / .st-bar   status dot (7px) / bar fill: planned colour; .st-in-progress, .st-done modifiers (board status classes)
+   .danger      danger text; .danger-fill: danger bg and border, --on-danger text */
+.ui-ctl,
+.ui-field {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+.ui-ctl { cursor: pointer; }
+.ui-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.ui-link {
+  cursor: pointer;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+}
+.ui-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--muted);
+}
+.ui-title { font-size: 15px; font-weight: 600; margin: 0; }
+.ui-sub { color: var(--muted); font-size: 12px; }
+.ui-sub-sm { color: var(--muted); font-size: 11px; }
+.ui-pop {
+  position: absolute;
+  z-index: 20;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow-pop);
+}
+.ui-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel2);
+}
+.ui-pill {
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.ui-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--panel2);
+  overflow: hidden;
+}
+.ui-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-row,
+.ui-row-tight {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ui-row-tight { gap: 6px; }
+.ui-stack { display: flex; flex-direction: column; gap: 8px; }
+.ui-item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font-size: 13px;
+}
+.ui-sel {
+  background: var(--accentSoft);
+  box-shadow: inset 3px 0 0 var(--sel);
+}
+.st-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--st-planned);
+}
+.st-bar { display: block; height: 100%; background: var(--st-planned); }
+.st-dot.st-in-progress,
+.st-bar.st-in-progress { background: var(--st-progress); }
+.st-dot.st-done,
+.st-bar.st-done { background: var(--st-done); }
+.danger { color: var(--danger); }
+.danger-fill {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-danger);
 }
 
 /* Header */
@@ -302,21 +468,27 @@ input {
   margin-left: 0;
 }
 
+/* b350: the three header popovers (details, settings, search results) share one box: under the bar, right-aligned */
 #details-pop,
-#settings-pop {
+#settings-pop,
+#search-pop {
   position: absolute;
   top: 100%;
   right: 8px;
   z-index: 20;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow-pop);
+}
+
+#details-pop,
+#settings-pop {
   width: min(460px, calc(100vw - 16px));
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
 
 #settings-pop {
@@ -329,8 +501,10 @@ input {
   display: none;
 }
 
-/* Settings popup rows (P20-T11, b232): copied from the approved demo (Document/v0.6-frontend-demo.html:59-67, 89-97). */
-.set-title {
+/* Settings popup rows (P20-T11, b232): copied from the approved demo (Document/v0.6-frontend-demo.html:59-67, 89-97).
+   b350: the right panel's section label (.pn-label, panel.css) is the same caps row, so one rule. */
+.set-title,
+.pn-label {
   font-size: 11px;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -412,22 +586,12 @@ input {
 .seg button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);   /* dark themes: the page bg colour (T33a; b350 dropped the dark-only copies) */
 }
 
 /* Help text hidden: only the default hint goes; a message written there (hint-msg: edit hint, export result) stays. */
 #root.no-help #hud-bl:not(.hint-msg) {
   display: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .seg button[aria-pressed="true"] {
-    color: var(--bg);
-  }
-}
-
-:root[data-theme="dark"] .seg button[aria-pressed="true"] {
-  color: var(--bg);
 }
 
 #subtitle {
@@ -575,6 +739,7 @@ input {
 @keyframes c4mp-orbit { to { transform: rotate(360deg); } }
 @keyframes c4mp-glow { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .c4mp-crew, .c4mp-glow { animation: none; } }
+#map-wrap .map-empty { padding: 20px; color: var(--muted); }   /* map.js: no data yet (b355: was inline) */
 #map-wrap .c4mp-boot { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); }
 
 /* P22 b168 (K 2026-11-18): "Made with C4MP" credit link, bottom-right of the map (hidden in &bare and present mode,
@@ -596,16 +761,18 @@ input {
 }
 
 /* The C1 pill colour is the default (controls.js updateHud sets the level colour inline on every draw): the white text
-   is never on the bare map, also before the first draw has set the inline style (C1 A1 b828 follow-up). */
+   is never on the bare map, also before the first draw has set the inline style (C1 A1 b828 follow-up).
+   b355: the text colour is always from here; .hud-ink-c3 (the light C3 fill) takes --c3-ink. */
 #hud-level {
   font-weight: 600;
   font-size: 12.5px;
   padding: 3px 10px;
   border-radius: 20px;
   background: var(--c1);
-  color: #fff;
+  color: var(--on-fill);
   font-family: ui-monospace, monospace;
 }
+#hud-level.hud-ink-c3 { color: var(--c3-ink); }
 #hud-level:empty { visibility: hidden; }
 
 #hud-sub {
@@ -633,19 +800,7 @@ input {
 .hud button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
-}
-
-/* T33a: dark accent is light blue, so white text is unreadable; use the dark background token.
-   Both dark selectors the file uses: the OS preference (no data-theme="light") and the explicit theme. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .hud button[aria-pressed="true"] {
-    color: var(--bg);
-  }
-}
-
-:root[data-theme="dark"] .hud button[aria-pressed="true"] {
-  color: var(--bg);
+  color: var(--on-accent);   /* dark themes: the page bg colour (T33a; b350 dropped the dark-only copies) */
 }
 
 .hud button[disabled] {
@@ -742,12 +897,12 @@ input {
   border: 1px solid var(--line);
   color: var(--muted);
 }
-.lt-tag-system { background: var(--c1); border-color: var(--c1); color: #fff; }
-.lt-tag-container { background: var(--c2); border-color: var(--c2); color: #fff; }
+.lt-tag-system { background: var(--c1); border-color: var(--c1); color: var(--on-fill); }
+.lt-tag-container { background: var(--c2); border-color: var(--c2); color: var(--on-fill); }
 .lt-tag-subregion { background: var(--subregion); border-color: var(--subregion); color: var(--subregion-ink); }
-.lt-tag-person { background: var(--person); border-color: var(--person); color: #fff; }
-.lt-tag-external { background: var(--external); border-color: var(--external); color: #fff; }
-.lt-tag-screen { background: var(--screen); border-color: var(--screen); color: #fff; }
+.lt-tag-person { background: var(--person); border-color: var(--person); color: var(--on-fill); }
+.lt-tag-external { background: var(--external); border-color: var(--external); color: var(--on-fill); }
+.lt-tag-screen { background: var(--screen); border-color: var(--screen); color: var(--on-fill); }
 .lt-tag-component,
 .lt-tag-shared { background: var(--c3); border-color: var(--c3); color: var(--c3-ink); }
 /* b612: on a narrow row the flags give way before the name. A flag starts at 0 and grows into the space the name leaves, up to its
@@ -765,6 +920,7 @@ input {
   border: 1px solid var(--line);
   color: var(--muted);
 }
+.lt-reason { margin-left: 6px; font-size: 11px; opacity: .7; }   /* P14-T17: why a Files row is flagged (b355: was inline) */
 .lt-tag-test { border-color: var(--tests); color: var(--tests); }   /* Phase 26 (T26-10): Files tab test file */
 .lt-flag-test-only { border-color: var(--tests); color: var(--tests); }
 .lt-flag-unassigned {
@@ -814,20 +970,12 @@ input {
 #search-box { position: static; flex: 0 1 260px; min-width: 80px; margin-left: auto; }
 #search-box ~ #btn-details { margin-left: 0; }
 #search-box #search { width: 100%; padding: 4px 10px; }
-#search-pop {
+#search-pop {   /* box: the header popover rule above */
   display: none;
-  position: absolute;
-  top: 100%;
-  right: 8px;
-  z-index: 20;
   width: min(420px, calc(100vw - 16px));
   max-height: 60vh;
   overflow-y: auto;
   padding: 6px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
 #search-box:focus-within #search-pop { display: block; }
 #search-results { max-height: none; margin-top: 4px; }
@@ -852,52 +1000,50 @@ input {
   background: var(--accentSoft);
 }
 
-/* Legend */
+/* Legend (b600): a .ui-pop <details> card at the bottom right of the map, above #made-with; was a plain block under the
+   full-size canvas, cut off by #map-wrap's overflow (never visible). Closed it is a small "Legend" handle; open it
+   scrolls inside the map's height. right 24px keeps it off the right .side-toggle. */
 #legend {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+  right: 24px;
+  bottom: 32px;
+  max-height: calc(100% - 96px);
+  max-width: calc(100% - 48px);
+  overflow: auto;
   font-size: 12px;
 }
-
-.legend-colors {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 8px 12px;
-  margin-bottom: 12px;
+#legend > summary {
+  padding: 4px 10px;
+  cursor: pointer;
+  user-select: none;
+}
+.legend-body {
+  padding: 2px 12px 12px;
 }
 
+/* legend (b352 CSS-4b): setupLegend (legend.js). The swatch list and the overlay list are .ui-stack, the hint line
+   .ui-sub; these rules cover the rest. The swatch colour is the kind's token, set per row as --swatch.
+   (Replaces older .legend-* rules that nothing used.) */
 .legend-color {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-
 .legend-swatch {
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
   flex-shrink: 0;
+  background: var(--swatch);
 }
-
-.legend-overlays {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .legend-overlay {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-
-.legend-overlay input[type="checkbox"] {
+  gap: 6px;
+  font-size: 13px;
   cursor: pointer;
+  user-select: none;
 }
-
-.legend-hints {
-  font-size: 11px;
-  color: var(--muted);
+.legend-sep {
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
@@ -1135,7 +1281,7 @@ input {
   #view-switch button::after { font-size: 12px; }
   #view-switch button[data-short]::after { content: attr(data-short); }
 }
-#view-toast { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); z-index: 21; max-width: min(360px, calc(100% - 16px)); padding: 5px 10px; border-radius: 8px; background: var(--panel); border: 1px solid #FFB020; color: var(--ink); font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.18); pointer-events: none; }
+#view-toast { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); z-index: 21; max-width: min(360px, calc(100% - 16px)); padding: 5px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--sel); color: var(--ink); font-size: 12px; box-shadow: var(--shadow-pop); pointer-events: none; }
 #view-toast[hidden] { display: none; }
 
 /* P20-T5-Q (b264): a window opened with '&bare' shows only the map and the camera buttons (#hud-tr, #hud-tl stay).
@@ -1171,3 +1317,25 @@ input {
 #root.bare #main {
   display: flex;
 }
+
+/* EXT-3 (b330): a box an external holds (tree.js lt-tag-held): the external chip colour, not its own kind colour. */
+.lt-tag.lt-tag-held { background: var(--external); border-color: var(--external); color: var(--on-fill); }
+
+/* search (b353 CSS-4c): the result rows of setupSearch (search.js) and of the board provider (board-search.js).
+   A row is .ui-item; its name line .pn-search-name, the detail line .ui-sub, the parent path and file:line .ui-sub-sm,
+   "No results" and "+N more" .ui-sub. These rules cover the rest. */
+.pn-search-name { font-weight: 500; }
+.pn-search-detail,
+.pn-search-path,
+.pn-search-loc { margin-top: 2px; }
+.pn-search-line {
+  margin-top: 2px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.pn-search-empty,
+.pn-search-more { padding: 8px 12px; }
+.bd-search-result .bd-kind { display: inline-block; }
+.bd-search-label { padding: 6px 12px 2px; text-transform: uppercase; }

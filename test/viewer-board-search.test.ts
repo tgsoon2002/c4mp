@@ -1,8 +1,7 @@
 import { boardPage, sampleBoard } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
 import type { ViewBoard, ViewModel } from '../src/types';
-import { serializeText } from './helpers/viewer-harness';
-import type { FakeEl } from './helpers/viewer-harness';
+import { type FakeEl, serializeText } from './helpers/viewer-harness';
 
 // P16-B34: the search box also finds board items (fake DOM). Fixture: sampleBoard (b1..b6 on 'sprint', b5 on 'backlog', b9 on archived 'old').
 

@@ -8,6 +8,7 @@ import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { errorText } from '../util/text';
 
 export interface OpenBrowserOptions {
   platform?: NodeJS.Platform;
@@ -54,7 +55,7 @@ export function openInBrowser(target: string, opts: OpenBrowserOptions = {}): Op
   };
   const fail = (e: unknown): OpenedBrowser => {
     cleanup();
-    warn('Warning: could not open the browser: ' + (e instanceof Error ? e.message : String(e)));
+    warn('Warning: could not open the browser: ' + errorText(e));
     return { launcher: null, cleanup };
   };
   try {

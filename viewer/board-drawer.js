@@ -21,7 +21,7 @@
   const VIEW_LABEL = { timeline: 'Timeline', kanban: 'Kanban', list: 'List', dashboard: 'Dashboard' };
   const VIEW_HINT = {
     timeline: 'bar = start → due · diamond = one day · dashed = planned · red edge = overdue · arrow = depends on · click a phase name to collapse it',
-    kanban: 'click a column head to collapse it · drag a card to another group · drag a head to reorder',
+    kanban: 'click a column head to collapse it' + (window.C4PM_DATA.noCode ? '' : ' · drag a card to another group · drag a head to reorder'),   // b1265: read-only
     list: 'click a row to light up its c-items · double-click to zoom the map to them',
     dashboard: 'counts per status, kind and owner',
   };
@@ -35,7 +35,7 @@
 
   // ---- the bar (built once; the tabs are rebuilt on every render because views register after this file loads) ----
   const title = el('strong', null, 'Board');
-  const select = el('select');
+  const select = el('select', 'ui-ctl');
   select.setAttribute('aria-label', 'Board');
   B.boards().forEach(b => {
     const o = el('option', null, b.name);   // textContent: a board name is never markup
@@ -48,11 +48,11 @@
   slotKanban.id = 'board-slot-kanban';
   const slotTimeline = el('span', 'bd-slot');  // the Timeline view puts "- +" (zoom) here
   slotTimeline.id = 'board-slot-timeline';
-  const hint = el('span', 'bd-hint');
-  const btnMin = el('button', null, '▾');
+  const hint = el('span', 'bd-hint ui-ellipsis');
+  const btnMin = el('button', 'ui-ctl', '▾');
   btnMin.type = 'button';
   btnMin.title = 'Minimize / restore the board';
-  const btnClose = el('button', null, '×');
+  const btnClose = el('button', 'ui-ctl', '×');
   btnClose.type = 'button';
   btnClose.title = 'Close the board';
   const end = el('span', 'bd-end');
@@ -79,9 +79,14 @@
     container: () => $('center'), enabled: () => !minimized,
   });
 
+  // b1224: every change of the board is kept at once (a closed browser view does not always fire pagehide).
+  function renderAndKeep() {
+    render();
+    if (window.C4PM_VIEWSTATE) window.C4PM_VIEWSTATE.save();   // does nothing before and during the restore
+  }
   function setMinimized(on) {
     minimized = !!on;
-    render();
+    renderAndKeep();
   }
 
   // ---- top bar chip: <board name> · done/total done · N overdue ----
@@ -157,7 +162,7 @@
     const cur = B.view();
     tabs.textContent = '';
     viewNames().forEach(name => {
-      const b = el('button', null, VIEW_LABEL[name] || name);
+      const b = el('button', 'ui-ctl', VIEW_LABEL[name] || name);
       b.type = 'button';
       b.setAttribute('aria-pressed', name === cur ? 'true' : 'false');
       b.addEventListener('click', () => {
@@ -165,7 +170,7 @@
         const changed = name !== B.view();
         minimized = false;
         B.setView(name);
-        if (!changed) render();
+        if (!changed) renderAndKeep();
       });
       tabs.appendChild(b);
     });
@@ -190,21 +195,31 @@
     restoreScroll(saved);
   }
 
-  B.onChange(render);
+  B.onChange(renderAndKeep);
   B.drawer = { buttonClick, setHeight: size.set, height: size.height, minimize: setMinimized, isMinimized: () => minimized, render };
   updateChips();
   syncTab();
 
-  // Phase 30 SV9b (b642): the view-state part 'board' = { open, min }: the drawer open or closed, and minimized. The board, the
+  // Phase 30 SV9b (b642): the view-state part 'board' = { open, min, scroll }: the drawer open or closed, and minimized (b1224: a
+  // new browser view starts from these two), and the scroll offsets (b1224: { board, view, at }, only while the view is shown and
+  // scrolled; used again for the same board and view; the timeline part, set later, places the Timeline by its day). The board, the
   // view and the height are kept already (localStorage c4mp.boardId, c4mp.boardView: board.js; c4mp.boardH: drawer-resize.js).
   // viewState.js loads after this file, so the part is added at DOMContentLoaded (or on the next timer in a loaded page).
   const drawerPart = {
-    get: () => ({ open: B.isOpen(), min: minimized }),
+    browser: v => ({ open: v.open, min: v.min }),
+    get: () => {
+      const out = { open: B.isOpen(), min: minimized };
+      const at = out.open && !out.min ? saveScroll() : [];
+      if (at.length) out.scroll = { board: B.boardId(), view: B.view(), at };
+      return out;
+    },
     set: v => {
       if (!v || typeof v !== 'object' || typeof v.open !== 'boolean') return;
       if (!v.open) { if (B.isOpen()) B.close(); return; }
       minimized = v.min === true;
       if (B.isOpen()) render(); else B.open();   // open() renders (onChange)
+      const s = v.scroll;
+      if (!minimized && s && s.board === B.boardId() && s.view === B.view() && Array.isArray(s.at)) restoreScroll(s.at.filter(Boolean));
     },
   };
   // C4PM_STATE.whenReady (state.js): a page without state.js has no viewState.js either.

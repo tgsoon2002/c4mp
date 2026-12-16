@@ -1,9 +1,26 @@
 import { readEnv } from './env';
 
+/**
+ * b1217: the parsed debug setting, read once. Reading process.env costs ~0.35 us per access, and log() runs on every id
+ * conversion (3.5 s of 8.5 s at 130k claims). Undefined = not read yet. Whoever changes C4MP_DEBUG / C4PM_DEBUG at
+ * run time (the CLI's --debug, the mcp/lsp commands, tests) calls resetLogCache() after the change.
+ */
+let debugTags: '*' | Set<string> | undefined;
+
+function parseDebug(raw: string | undefined): '*' | Set<string> {
+  return raw === '*' ? '*' : new Set((raw ?? '').split(','));
+}
+
+/** b1217: forget the cached debug setting, so the next log() reads C4MP_DEBUG / C4PM_DEBUG again. */
+export function resetLogCache(): void {
+  debugTags = undefined;
+}
+
+/** A debug line (C4MP_DEBUG / C4PM_DEBUG = '*' or a comma list of tags). Always on stderr, so stdout stays clean (b745). */
 export function log(tag: string, msg: string, data?: unknown): void {
-  const debug = readEnv('DEBUG') ?? '';
-  if (debug !== '*' && !debug.split(',').includes(tag)) return;
-  console.log(data === undefined ? `[${tag}] ${msg}` : `[${tag}] ${msg} ${JSON.stringify(data)}`);
+  debugTags ??= parseDebug(readEnv('DEBUG'));
+  if (debugTags !== '*' && !debugTags.has(tag)) return;
+  console.error(data === undefined ? `[${tag}] ${msg}` : `[${tag}] ${msg} ${JSON.stringify(data)}`);
 }
 
 // --- timing (C4PM_TIMING=1): where the time went, one table on stderr at exit; off = fn called directly ---

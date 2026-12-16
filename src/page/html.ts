@@ -1,20 +1,17 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { ViewModel, ViewNode, C4pmConfig } from '../types';
+import { ViewModel, C4pmConfig } from '../types';
 import { openProject } from '../scan/project';
 import { findPlan, scanWithPlan } from '../scan/planScan';
 import { needsCallIndex } from '../sim/run';
-import { resolveSimTarget, type SimTargetHit } from '../sim/resolve';
+import { resolveSimTarget } from '../sim/resolve';
 import { simFileFor } from '../sim/load';
 import { callIndex } from '../callGraph/callResolve';
-import { buildViewSims, type SimRefKeys } from '../view/simModel';
-import { UID_KEY } from '../util/uid';
+import { buildViewSims } from '../view/simModel';
 import { driftFrom } from '../scan/snapshots';
 import { buildViewModel } from '../view/model';
 import { forEachNode, viewRoots } from '../view/tree';
 import { testsBinding } from '../query/testsContext';
-import { buildKindWords } from '../view/kindWords';
-import { wireframeRules } from '../c4/wireframeHtml';
 import { layoutView } from '../view/layout';
 import { buildNavView } from '../view/navLayout';
 import { buildStorageView } from '../view/storageModel';
@@ -27,6 +24,11 @@ import { log } from '../log';
 import { legacyStoreDir } from '../util/userFiles';
 import { TOOL_VERSION } from '../constants';
 import { embeddedAssetDir, findAssetDir } from '../assets';
+import { packPageData, shouldPackPage } from './packData';
+import { keysOfHit, pageData, withRenderedContainerCount } from './pageParts';
+
+// b1262 (web tier 1, A1): moved to pageParts.ts, shared with planPage.ts; the callers keep importing them from here.
+export { pageData, withRenderedContainerCount } from './pageParts';
 
 /**
  * Find the viewer directory containing index.html: `../../viewer` (compiled dist/src), `../../../viewer`,
@@ -58,7 +60,8 @@ export const VIEWER_SCRIPTS = [
   // map.js (link.js subscribes to C4PM_MAP.onSelect at load), all before the panel scripts (PANEL_SCRIPTS) and tree.js.
   // IO view renderer: the wireframe measurer first (W10, b306: ioView.layout calls it, W11), then the two family modules,
   // then the core (its layout() runs at load and needs them).
-  'settings.js', 'mode.js', 'state.js', 'edit.js', 'camera.js', 'render.js', 'ioWireframe.js', 'ioScreens.js', 'ioBoxes.js', 'ioView.js', 'storageView.js', 'controls.js', 'map.js', 'openView.js', 'link.js',
+  // Phase 17 E9 S1: host.js before settings.js (settings.js reads C4PM_HOST).
+  'host.js', 'settings.js', 'mode.js', 'state.js', 'edit.js', 'camera.js', 'render.js', 'ioWireframe.js', 'ioScreens.js', 'ioBoxes.js', 'ioView.js', 'storageView.js', 'controls.js', 'map.js', 'openView.js', 'link.js',
   ...PANEL_SCRIPTS, 'tree.js',
   // Phase 25 (UI13, b763): the shared height drag of the drawers under the map, before board-drawer.js and sim-sequence.js.
   'drawer-resize.js',
@@ -115,6 +118,21 @@ const VIEWER_STYLES = [
  * Replaces placeholders with actual content.
  */
 export function renderViewHtml(model: ViewModel, render: PageRenderOptions = {}): string {
+  // b574: a big page is packed (packData.ts): the data slot holds the decoder (viewer/unpack.js) applied to the packed data
+  if (shouldPackPage(model)) {
+    let packedJson: string | null = null;
+    try {
+      packedJson = JSON.stringify(packPageData(pageData(model) as Record<string, unknown>, { noSource: render.noSource }));
+    } catch (err) {
+      log('view', 'page not packed: written plain', { error: (err as Error)?.message });   // a key the packer refuses
+    }
+    if (packedJson !== null) {
+      const unpack = fs.readFileSync(path.join(viewerDir(), UNPACK_SCRIPT), 'utf8').trim();
+      const out = renderPage(`${unpack}(${scriptSafeJson(packedJson)})`, viewerScriptText());
+      log('view', 'rendered packed html', { bytes: out.length, noSource: !!render.noSource });
+      return out;
+    }
+  }
   return renderDataHtml(JSON.stringify(pageData(model)), render);
 }
 
@@ -146,23 +164,21 @@ export function withoutSource(data: ViewModel): ViewModel {
 export function renderDataHtml(dataJson: string, render: PageRenderOptions = {}): string {
   // SV4 (b791): the template, styles and scripts as the shell has them (renderPage); only the data slot differs.
   const json = render.noSource ? JSON.stringify(withoutSource(JSON.parse(dataJson) as ViewModel)) : dataJson;
-  // Escape < to prevent </script> from breaking out of the script context
-  let safe = json.replace(/</g, '\\u003c');
-  // Escape U+2028 and U+2029 (line/paragraph separators) for proper JSON parsing
-  safe = safe.replace(new RegExp(String.fromCharCode(0x2028), 'g'), '\\u2028');
-  safe = safe.replace(new RegExp(String.fromCharCode(0x2029), 'g'), '\\u2029');
+  const safe = scriptSafeJson(json);
   const out = renderPage(safe, viewerScriptText());
   log('view', 'rendered html', { bytes: out.length, dataBytes: safe.length, noSource: !!render.noSource });
   return out;
 }
 
+/** b574: the decoder of a packed page (packData.ts), inlined in its data slot only. */
+export const UNPACK_SCRIPT = 'unpack.js';
+
 /**
- * SV4 (b791): the one page data object, `window.C4PM_DATA` of the static page and `data` of `api/boot` (c4pm serve).
- * b142: the kind words ride along (C4PM_DATA.kindWords); W10 (b306): so does the wireframe rule table (C4PM_DATA.wireframeRules, C2);
- * P33: and the build that made the page (C4PM_DATA.toolVersion, e.g. c4pm@0.8.2; the settings popup shows it).
+ * JSON made safe inside a script element: `<` as \u003c (no `</script>` break-out), U+2028 / U+2029 as escapes (proper
+ * JSON parsing). b574: one pass (it was three, each a full copy of a page-sized string).
  */
-export function pageData(model: ViewModel): object {
-  return { ...model, kindWords: buildKindWords(), wireframeRules: wireframeRules(), toolVersion: TOOL_VERSION };
+function scriptSafeJson(json: string): string {
+  return json.replace(/[<\u2028\u2029]/g, (c) => (c === '<' ? '\\u003c' : c === '\u2028' ? '\\u2028' : '\\u2029'));
 }
 
 /** The text of these viewer files, read from viewerDir() and joined in the given order. A missing file throws. */
@@ -180,12 +196,17 @@ export function viewerScriptText(): string {
   return viewerFilesText(VIEWER_SCRIPTS);
 }
 
+/** A page without data (data slot `null`) that holds these scripts instead of the viewer's: the shell of c4mp serve, the web page. */
+export function renderPageWith(scripts: string): string {
+  return renderPage('null', scripts);
+}
+
 /**
  * SV4 (b791): the page without data, for c4pm serve: the same template, generator and styles as the static page, the data
  * slot `null` and the scripts slot = SHELL_SCRIPTS (serve-boot.js fetches `api/boot`, sets C4PM_DATA, then loads viewer.js).
  */
 export function renderViewShell(): string {
-  return renderPage('null', viewerFilesText(SHELL_SCRIPTS));
+  return renderPageWith(viewerFilesText(SHELL_SCRIPTS));
 }
 
 /** index.html filled: generator, style.css + VIEWER_STYLES, the data JSON (already safe inside a script tag), the scripts. */
@@ -237,34 +258,6 @@ export interface BuildViewOptions {
 }
 
 /**
- * P14-T5c: make the header sentence agree with the container chip. The snapshot counts SCANNED
- * containers; the chip counts rendered container nodes (plan-only containers add, merged ones don't).
- * Replaces the first "<n> container(s)" in model.summary with the rendered count; other numbers stay.
- */
-export function withRenderedContainerCount(model: ViewModel): ViewModel {
-  let n = 0;
-  (function walk(node: ViewNode): void {
-    if (node.kind === 'container') n++;
-    for (const c of node.children ?? []) walk(c);
-  })(model.root);
-  const summary = model.summary.replace(/\b\d+ containers?\b/, `${n} ${n === 1 ? 'container' : 'containers'}`);
-  return summary === model.summary ? model : { ...model, summary };
-}
-
-/**
- * UI2 (b752), B1 rule 1 (Document/Roadmap/Phase25/UI_TASKS.md): what the page looks up for a resolved s-item ref. A plan
- * hit: its uid, then its code key (`file#name`, the scanned node) and its fqn (a ghost node's id, or a node's planId); a
- * code hit: its `file#name` key only; missing: null.
- */
-function keysOfHit(hit: SimTargetHit): SimRefKeys | null {
-  if (hit.kind === 'plan') {
-    return { uid: hit.el.metadata[UID_KEY] ?? null, ids: [...(hit.code ? [hit.code] : []), hit.el.id] };
-  }
-  if (hit.kind === 'code') return { uid: null, ids: [hit.key] };
-  return null;
-}
-
-/**
  * Build a complete view model, laid out, ready for the page (SV4, b791: buildView renders it; c4pm serve sends pageData of it).
  * Also returns the inputs the "changed since read" stamps are made from: the plan texts and the board file text.
  * Orchestrates the full pipeline:
@@ -298,7 +291,12 @@ export function buildPageModel(opts: BuildViewOptions): { model: ViewModel; inpu
 
   // Run current snapshot. Phase 26 (A1): calls of the role-test files, for the test attachment (c4/testAttach.ts).
   // T8 (Q6): every call when an s-item has a function -> function step pair (true covers 'tests').
-  const snapshot = scanWithPlan(opts.repo, config, plan ?? undefined, { collectCalls: needsCallIndex(project, plan) || 'tests' });
+  // b574: the scan's file texts are kept until the model is built, for the code snippets (no second read of every file)
+  const texts = new Map<string, string>();
+  const snapshot = scanWithPlan(opts.repo, config, plan ?? undefined, {
+    collectCalls: needsCallIndex(project, plan) || 'tests',
+    onText: (file, code) => texts.set(file, code),
+  });
 
   // Build summary line from snapshot stats; the repo name is the scan's own meta (readMeta of the same repo)
   const meta = snapshot.meta;
@@ -342,8 +340,10 @@ export function buildPageModel(opts: BuildViewOptions): { model: ViewModel; inpu
       },
       wireframes: load && load.status === 'ok' ? load.files : undefined,
       planTitle: true,   // C1 A3 (b830): the map and header name the system after the plan (the summary line keeps the repo name)
+      sourceText: (file) => texts.get(file),
     }),
   );
+  texts.clear();
 
   // Apply drift if from is specified
   if (opts.from) {

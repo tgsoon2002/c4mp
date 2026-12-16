@@ -1,0 +1,9 @@
+# @c4mp/lang-java grammar: WebAssembly tree-sitter grammar. Written by packs/java/scripts/build-grammar.sh; do not edit.
+# built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+# built-on: Darwin arm64, 2026-12-03
+# source: the grammar's npm package at the version below, its committed src/parser.c, not regenerated; no source patch
+# columns: file  package@version  folder  abi  bytes  shipped (the wasm the npm package ships, if any:
+#          none | same | differs:<sha256>:<bytes>)
+java.wasm  tree-sitter-java@0.23.5  .  abi=14  bytes=416769  shipped=differs:4fdeac4ca6ca089f06c6f7e562abcac1733cd465728cc7031ebb73c2019122c4:414641
+# sha256: 3c9cd42496cc5343715347ef80bc9df0d1832349b302029e0e1f2302c2132a65
+# licence: LICENSE.tree-sitter-java (MIT)

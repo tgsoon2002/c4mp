@@ -1,7 +1,8 @@
 import * as path from 'path';
 import * as fs from 'fs';
-import * as os from 'os';
 import { findContainers } from '../src/grouper/containers';
+import { languageManifests } from '../src/languages/registry';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 const fixtureRoot = path.join(__dirname, 'fixtures', 'sample');
 
@@ -61,103 +62,91 @@ describe('containers', () => {
   });
 
   it('uses path (not basename) for container ids to keep them stable', () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-containers-'));
-    try {
-      // Create nested containers with same basename
-      fs.mkdirSync(path.join(tempDir, 'apps'), { recursive: true });
-      fs.mkdirSync(path.join(tempDir, 'packages'), { recursive: true });
+    const tempDir = tmpDir('c4pm-containers-');
+    // Create nested containers with same basename
+    fs.mkdirSync(path.join(tempDir, 'apps'), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, 'packages'), { recursive: true });
 
-      // Create package.json files
-      fs.writeFileSync(
-        path.join(tempDir, 'apps', 'package.json'),
-        JSON.stringify({ name: 'apps-web' })
-      );
-      fs.writeFileSync(
-        path.join(tempDir, 'packages', 'package.json'),
-        JSON.stringify({ name: 'packages-web' })
-      );
+    // Create package.json files
+    fs.writeFileSync(
+      path.join(tempDir, 'apps', 'package.json'),
+      JSON.stringify({ name: 'apps-web' })
+    );
+    fs.writeFileSync(
+      path.join(tempDir, 'packages', 'package.json'),
+      JSON.stringify({ name: 'packages-web' })
+    );
 
-      // Both have basename 'package.json', but different paths
-      const containers = findContainers(tempDir, []);
+    // Both have basename 'package.json', but different paths
+    const containers = findContainers(tempDir, []);
 
-      expect(containers).toHaveLength(2);
-      // Sort by id to get consistent order
-      const sorted = containers.sort((a, b) => a.id.localeCompare(b.id));
+    expect(containers).toHaveLength(2);
+    // Sort by id to get consistent order
+    const sorted = containers.sort((a, b) => a.id.localeCompare(b.id));
 
-      expect(sorted[0]).toEqual({
-        id: 'apps',
-        name: 'Apps',
-        path: 'apps',
-        tech: 'Node.js',
-        manifest: 'package.json',
-      });
-      expect(sorted[1]).toEqual({
-        id: 'packages',
-        name: 'Packages',
-        path: 'packages',
-        tech: 'Node.js',
-        manifest: 'package.json',
-      });
-    } finally {
-      fs.rmSync(tempDir, { recursive: true });
-    }
+    expect(sorted[0]).toEqual({
+      id: 'apps',
+      name: 'Apps',
+      path: 'apps',
+      tech: 'Node.js',
+      manifest: 'package.json',
+    });
+    expect(sorted[1]).toEqual({
+      id: 'packages',
+      name: 'Packages',
+      path: 'packages',
+      tech: 'Node.js',
+      manifest: 'package.json',
+    });
   });
 
   it('does not change top-level container ids when nested containers are added', () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-containers-'));
-    try {
-      // Create top-level and nested containers
-      fs.mkdirSync(path.join(tempDir, 'api'), { recursive: true });
-      fs.mkdirSync(path.join(tempDir, 'x', 'api'), { recursive: true });
+    const tempDir = tmpDir('c4pm-containers-');
+    // Create top-level and nested containers
+    fs.mkdirSync(path.join(tempDir, 'api'), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, 'x', 'api'), { recursive: true });
 
-      fs.writeFileSync(
-        path.join(tempDir, 'api', 'package.json'),
-        JSON.stringify({ name: 'api' })
-      );
-      fs.writeFileSync(
-        path.join(tempDir, 'x', 'api', 'package.json'),
-        JSON.stringify({ name: 'api' })
-      );
+    fs.writeFileSync(
+      path.join(tempDir, 'api', 'package.json'),
+      JSON.stringify({ name: 'api' })
+    );
+    fs.writeFileSync(
+      path.join(tempDir, 'x', 'api', 'package.json'),
+      JSON.stringify({ name: 'api' })
+    );
 
-      const containers = findContainers(tempDir, []);
+    const containers = findContainers(tempDir, []);
 
-      expect(containers).toHaveLength(2);
-      const sorted = containers.sort((a, b) => a.id.localeCompare(b.id));
+    expect(containers).toHaveLength(2);
+    const sorted = containers.sort((a, b) => a.id.localeCompare(b.id));
 
-      // Top-level api should have id 'api' (path == basename)
-      expect(sorted[0]).toEqual({
-        id: 'api',
-        name: 'Api',
-        path: 'api',
-        tech: 'Node.js',
-        manifest: 'package.json',
-      });
+    // Top-level api should have id 'api' (path == basename)
+    expect(sorted[0]).toEqual({
+      id: 'api',
+      name: 'Api',
+      path: 'api',
+      tech: 'Node.js',
+      manifest: 'package.json',
+    });
 
-      // Nested x/api should have id 'x-api' (based on path)
-      expect(sorted[1]).toEqual({
-        id: 'x-api',
-        name: 'Api',
-        path: 'x/api',
-        tech: 'Node.js',
-        manifest: 'package.json',
-      });
-    } finally {
-      fs.rmSync(tempDir, { recursive: true });
-    }
+    // Nested x/api should have id 'x-api' (based on path)
+    expect(sorted[1]).toEqual({
+      id: 'x-api',
+      name: 'Api',
+      path: 'x/api',
+      tech: 'Node.js',
+      manifest: 'package.json',
+    });
   });
 
   it('skips the C4PM export folder at an anchor but not a nested C4PM folder', () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-containers-'));
-    try {
-      fs.mkdirSync(path.join(tmp, '.c4pm'));
-      for (const d of ['src', 'C4PM', 'src/C4PM']) fs.mkdirSync(path.join(tmp, d), { recursive: true });
-      for (const f of ['C4PM/package.json', 'src/C4PM/package.json']) fs.writeFileSync(path.join(tmp, f), '{}');
-      const paths = findContainers(tmp, []).map(c => c.path);
-      expect(paths).toContain('src/C4PM');
-      expect(paths).not.toContain('C4PM');
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
+    const tmp = tmpDir('c4pm-containers-');
+    fs.mkdirSync(path.join(tmp, '.c4pm'));
+    for (const d of ['src', 'C4PM', 'src/C4PM']) fs.mkdirSync(path.join(tmp, d), { recursive: true });
+    for (const f of ['C4PM/package.json', 'src/C4PM/package.json']) fs.writeFileSync(path.join(tmp, f), '{}');
+    const paths = findContainers(tmp, []).map(c => c.path);
+    expect(paths).toContain('src/C4PM');
+    expect(paths).not.toContain('C4PM');
   });
 
   const sampleFiles = [
@@ -178,6 +167,12 @@ describe('containers', () => {
     const containers = findContainers(fixtureRoot, sampleFiles);
     expect(containers.some((c) => c.id === '_root')).toBe(false);
   });
+  it('b1123: rootFolderName names the fallback and the single root container instead of the scanned folder', () => {
+    const fallback = findContainers(fixtureRoot, [...sampleFiles, 'stray.ts'], { rootFolderName: 'my-repo' }).find((c) => c.id === '_root');
+    expect(fallback?.name).toBe('My Repo (loose files)');
+    const tmp = makeTree(tmpDir('c4pm-export-123-'), { 'src/a.ts': 'export const a = 1;\n' });
+    expect(findContainers(tmp, ['src/a.ts'], { rootFolderName: 'my-repo' }).map((c) => [c.id, c.name])).toEqual([['my-repo', 'My Repo']]);
+  });
 
   describe('manifests by selected language', () => {
     const cases: Array<[string, string, string, string]> = [
@@ -186,15 +181,15 @@ describe('containers', () => {
       ['swift', 'Package.swift', 'Swift (SwiftPM)', 'Package.swift'],
     ];
 
+    it('b591 H7: every language with its own manifests has a row', () => {
+      expect(cases.map((c) => c[0]).sort()).toEqual(Object.keys(languageManifests()).sort());
+    });
+
     function withSvc(file: string, run: (tmp: string) => void): void {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-containers-'));
-      try {
-        fs.mkdirSync(path.join(tmp, 'svc'));
-        fs.writeFileSync(path.join(tmp, 'svc', file), '');
-        run(tmp);
-      } finally {
-        fs.rmSync(tmp, { recursive: true, force: true });
-      }
+      const tmp = tmpDir('c4pm-containers-');
+      fs.mkdirSync(path.join(tmp, 'svc'));
+      fs.writeFileSync(path.join(tmp, 'svc', file), '');
+      run(tmp);
     }
 
     it.each(cases)('%s: %s in a subfolder is a container only when the language is selected', (lang, file, tech, manifest) => {
@@ -212,19 +207,15 @@ describe('containers', () => {
     });
 
     it('container discovery skips bin/ only when csharp is selected, and keeps the user ignore', () => {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-containers-'));
-      try {
-        for (const d of ['bin/tool', 'app', 'mine']) {
-          fs.mkdirSync(path.join(tmp, d), { recursive: true });
-          fs.writeFileSync(path.join(tmp, d, 'package.json'), '{}');
-        }
-        const paths = (o: object) => findContainers(tmp, [], o).map((c) => c.path).sort();
-        expect(paths({})).toEqual(['app', 'bin/tool', 'mine']);
-        expect(paths({ languages: ['csharp'] })).toEqual(['app', 'mine']);
-        expect(paths({ languages: ['csharp'], ignore: ['mine'] })).toEqual(['app']);
-      } finally {
-        fs.rmSync(tmp, { recursive: true, force: true });
+      const tmp = tmpDir('c4pm-containers-');
+      for (const d of ['bin/tool', 'app', 'mine']) {
+        fs.mkdirSync(path.join(tmp, d), { recursive: true });
+        fs.writeFileSync(path.join(tmp, d, 'package.json'), '{}');
       }
+      const paths = (o: object) => findContainers(tmp, [], o).map((c) => c.path).sort();
+      expect(paths({})).toEqual(['app', 'bin/tool', 'mine']);
+      expect(paths({ languages: ['csharp'] })).toEqual(['app', 'mine']);
+      expect(paths({ languages: ['csharp'], ignore: ['mine'] })).toEqual(['app']);
     });
   });
 
@@ -236,14 +227,10 @@ describe('containers', () => {
     ];
 
     function withTree(fileNames: string[], run: (tmp: string) => void, dir = 'svc'): void {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-containers-'));
-      try {
-        if (dir) fs.mkdirSync(path.join(tmp, dir), { recursive: true });
-        for (const f of fileNames) fs.writeFileSync(path.join(tmp, dir, f), '');
-        run(tmp);
-      } finally {
-        fs.rmSync(tmp, { recursive: true, force: true });
-      }
+      const tmp = tmpDir('c4pm-containers-');
+      if (dir) fs.mkdirSync(path.join(tmp, dir), { recursive: true });
+      for (const f of fileNames) fs.writeFileSync(path.join(tmp, dir, f), '');
+      run(tmp);
     }
 
     it.each(cases)('%s in a subfolder creates a container when extraManifests is on', (file, tech, manifest) => {

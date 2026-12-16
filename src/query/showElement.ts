@@ -113,6 +113,9 @@ export function formatPlanElement(el: PlanElement, plan: Plan, node?: ViewNode, 
   if (el.links.length > 0) lines.push(row('links', el.links.map((l) => l.raw).join(', ')));
   if (el.metadata.status) lines.push(row('status', el.metadata.status));
   if (el.metadata.owner) lines.push(row('owner', el.metadata.owner));
+  // b911: the other metadata keys = value, in file order (uid, status, owner already have their own rows above).
+  const keys = Object.keys(el.metadata).filter((k) => k !== 'uid' && k !== 'status' && k !== 'owner');
+  if (keys.length > 0) lines.push(row('metadata', ''), ...keys.map((k) => `  ${k} = ${el.metadata[k]}`));
   if (node?.origin) lines.push(row('origin', originText(node.origin)));
   if (node?.claims && node.claims.length > 0) lines.push(row('claims', node.claims.map(claimText).join(', ')));
   return lines.join('\n');
@@ -135,6 +138,7 @@ export function planElementJson(el: PlanElement, plan: Plan, node?: ViewNode, co
     plan: { file: el.source.file, startLine: el.source.line, endLine: el.source.endLine },
     links: el.links.map((l) => l.raw),
     meta: el.metadata,
+    metadata: el.metadata,
     origin: node?.origin,
     claims: node?.claims,
   };

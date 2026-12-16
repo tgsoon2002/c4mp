@@ -3,6 +3,9 @@ import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { detectTestRunner, testRunCommand } from '../src/languages/testRunner';
+import { activeRegistry } from '../src/languages/registry';
+
+const LANGUAGES = activeRegistry();
 import type { Container } from '../src/types';
 
 // Phase 26 T26-9 (D12): the run command of a test case. The runner comes from the root of the container holding
@@ -21,7 +24,7 @@ const container = (p: string): Container => ({ id: p, name: p, path: p, tech: 'U
 const runnerOf = (repo: string, root: string, lang: string, command?: string) => detectTestRunner(repo, container(root), lang, command);
 
 describe('detected runner: command and cwd per container', () => {
-  it.each([
+  const DETECTED: [string, string, string, string, string, string, string][] = [
     ['jest', C4PM, 'Project', 'typescript', 'Project/test/timing.test.ts', 'timed › async fn and nested labels',
       'npx jest test/timing.test.ts -t "timed async fn and nested labels"'],
     ['vitest', RUNNERS, 'vitest', 'typescript', 'vitest/src/cart.test.ts', 'cart › adds an item (2)',
@@ -36,7 +39,14 @@ describe('detected runner: command and cwd per container', () => {
       'vendor/bin/phpunit --filter "OrderTest::testPays" tests/OrderTest.php'],
     ['swift', path.join(FIX, 'swiftshop'), '.', 'swift', 'Tests/ShopTests/ShopTests.swift', 'ShopTests.testOrder',
       'swift test --filter "ShopTests/testOrder"'],
-  ])('%s', (id, repo, root, lang, file, name, command) => {
+  ];
+
+  it('b591 H7: every runner of every language has a row', () => {
+    const runners = LANGUAGES.descriptors.flatMap((d) => (d.testRunner?.runners ?? []).map((r) => `${d.id} ${r.id}`));
+    expect(DETECTED.map((r) => `${r[3]} ${r[0]}`).sort()).toEqual(runners.sort());
+  });
+
+  it.each(DETECTED)('%s', (id, repo, root, lang, file, name, command) => {
     const runner = runnerOf(repo, root, lang);
     expect(runner.id).toBe(id);
     expect(testRunCommand(runner, file, name)).toEqual({ command, cwd: root });
@@ -64,12 +74,14 @@ describe('config tests.command wins over detection', () => {
 });
 
 describe('no runner found: unknown, never a guessed command', () => {
-  it.each([
+  const UNKNOWN: [string, string, string, string][] = [
     ['typescript', path.join(FIX, 'tscases'), '.', 'no jest, vitest, mocha found'],
     ['python', path.join(FIX, 'pyshop'), '.', 'no pytest found'],            // requirements.txt without pytest
     ['csharp', path.join(FIX, 'csharpshop'), 'Shop', 'no dotnet found'],     // a .csproj without Microsoft.NET.Test.Sdk
     ['cpp', path.join(FIX, 'cppshop'), '.', 'the gtest binary is known only to the build'],
-  ])('%s', (lang, repo, root, why) => {
+  ];
+
+  it.each(UNKNOWN)('%s', (lang, repo, root, why) => {
     const runner = runnerOf(repo, root, lang);
     expect(runner).toEqual({ id: null, reason: expect.stringContaining(why) });
     expect(runner.id === null && runner.reason).toMatch(/set config tests\.command$/);

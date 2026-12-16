@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as vm from 'vm';
 import { buildView, renderViewHtml } from '../src/page/html';
 import { CHROME, runChrome } from './helpers/chrome';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { fakeLocation, loadViewer, runViewerScripts, settle } from './helpers/viewer-harness';
 import { storageModel } from './helpers/storage-view';
 
 // P13-T3a: left panel tree. Real headless Chrome (same binary as viewer-layout.test.ts; skipped when
@@ -331,7 +331,7 @@ describe('P13-T4 Files tab', () => {
 // STOR-6b (b340): the left tree in the storage view (fake DOM): the storage root, zones open one level, kind chip + word.
 describe('STOR-6b storage tree', () => {
   function load(hash: string) {
-    const h = runViewerScripts(renderViewHtml(storageModel()), { extraIds: ['btn-gear', 'settings-pop'], globals: { location: { href: 'file:///x.html' + hash, hash } } });
+    const h = loadViewer(storageModel(), { extraIds: ['btn-gear', 'settings-pop'], hash: hash });
     const w = h.sandbox.window as any;
     const rowEls = () => (w.document.getElementById('left').querySelectorAll('.lt-row') as any[]).filter(r => r.dataset.id);
     const rows = () => rowEls().map(r => ({ id: r.dataset.id, kind: r.dataset.kind, open: r.getAttribute('aria-expanded'), tag: r.children[1].textContent, name: r.children[2].textContent, word: r.children[3] ? r.children[3].textContent : null }));
@@ -414,9 +414,8 @@ describe('C1 A1 (b828): the context holder in the viewer', () => {
   afterAll(() => fs.rmSync(path.dirname(repo), { recursive: true, force: true }));
 
   function load() {
-    const h = runViewerScripts(page, { extraIds: ['btn-gear', 'settings-pop'], globals: { location: { href: 'file:///x.html#arch', hash: '#arch' } } });
-    h.frames.runToCompletion();
-    for (let i = 0; i < 60; i++) h.frames.flush();
+    const h = runViewerScripts(page, { extraIds: ['btn-gear', 'settings-pop'], globals: { location: fakeLocation('#arch') } });
+    settle(h);
     const w = h.sandbox.window as any;
     const rowEls = () => (w.document.getElementById('left').querySelectorAll('.lt-row') as any[]).filter(r => r.dataset.id);
     const rows = () => rowEls().map(r => ({ id: r.dataset.id, kind: r.dataset.kind, depth: (parseInt(r.style.paddingLeft, 10) - 8) / 14, open: r.getAttribute('aria-expanded') ?? null }));
@@ -474,7 +473,7 @@ describe('C1 A1 (b828): the context holder in the viewer', () => {
 
   // C1 C1 (b833): at the C1 Fit the system is open (the focus), so the pill reads the system's C1 word, as the demo's "C1 System"
   it('the HUD pill at the C1 Fit: the C1 word on the C1 colour, from the first camera on (before any frame runs)', () => {
-    const h = runViewerScripts(page, { extraIds: ['btn-gear', 'settings-pop'], globals: { location: { href: 'file:///x.html#arch', hash: '#arch' } } });
+    const h = runViewerScripts(page, { extraIds: ['btn-gear', 'settings-pop'], globals: { location: fakeLocation('#arch') } });
     const pill = (h.sandbox.window as any).document.getElementById('hud-level');
     expect({ text: pill.textContent, bg: pill.style.background }).toEqual({ text: 'C1 · System', bg: 'var(--c1)' });   // no frame flushed yet
     h.frames.runToCompletion();
@@ -517,6 +516,37 @@ describe('C1 A1 (b828): the context holder in the viewer', () => {
     const names = h.searchResults.querySelectorAll('.pn-search-result').map((r: any) => r.children[0].textContent);
     expect(names.filter((n: string) => n === 'Shop')).toHaveLength(1);   // the system only, not the holder of the same name
   });
+
+  // b664: a plan with no person but an external that holds services (test/fixtures/external-cloud) also has the context root
+  // named like the system; it must not give a second system-name row, crumb or search hit either.
+  it('b664: external-cloud fixture: one system row, crumb and search hit (the holder never shows its name)', () => {
+    const dir = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-b664-'))), 'shop');
+    try {
+      fs.cpSync(path.join(__dirname, 'fixtures', 'external-cloud'), dir, { recursive: true });
+      fs.mkdirSync(path.join(dir, '.git'));
+      const h = runViewerScripts(buildView({ repo: dir }).html, { extraIds: ['btn-gear', 'settings-pop'], globals: { location: fakeLocation('#arch') } });
+      settle(h);
+      const w = h.sandbox.window as any;
+      const root = w.C4PM_DATA.root;
+      expect(root).toMatchObject({ kind: 'context' });
+      const rows = (w.document.getElementById('left').querySelectorAll('.lt-row') as any[]).filter(r => r.dataset.id);
+      expect(rows.some(r => r.dataset.id === root.id || r.dataset.kind === 'context')).toBe(false);
+      const system = root.children.find((n: any) => n.kind === 'system');
+      expect(system.name).toBe(root.name);   // the holder and the system share the name: only the system may show it
+      const top = rows.filter(r => r.style.paddingLeft === '8px').map(r => r.dataset.id);
+      expect(top).toEqual([system.id, 'cloud']);
+      expect(rows.filter(r => r.dataset.id === system.id)).toHaveLength(1);   // one row for the system, none for its holder
+      const api = system.children.find((n: any) => n.name === 'API');
+      w.C4PM_MAP.select(api.id);
+      expect(h.panel.querySelectorAll('.pn-crumb').map((c: any) => c.textContent)).toEqual([system.name, 'API']);
+      h.search.value = system.name;
+      h.search.dispatch('input', { target: h.search });
+      const names = h.searchResults.querySelectorAll('.pn-search-result').map((r: any) => r.children[0].textContent);
+      expect(names.filter((n: string) => n === system.name)).toHaveLength(1);   // the system only, not the holder of the same name
+    } finally {
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    }
+  });
 });
 
 // C1 A2 (b829): "planned (no code yet)" only on a plan-only node of a kind that needs code (C4PM_MODE.needsCode, KIND_TABLE's
@@ -556,7 +586,7 @@ describe('C1 A2 (b829): no "planned (no code yet)" on kinds that need no code', 
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   function load() {
-    const h = runViewerScripts(page, { extraIds: ['btn-gear', 'settings-pop'], globals: { location: { href: 'file:///x.html#arch', hash: '#arch' } } });
+    const h = runViewerScripts(page, { extraIds: ['btn-gear', 'settings-pop'], globals: { location: fakeLocation('#arch') } });
     h.frames.runToCompletion();
     const w = h.sandbox.window as any;
     w.C4PM_MAP.select('shop.api.orders');   // opens the rows down to the component

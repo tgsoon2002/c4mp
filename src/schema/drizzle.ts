@@ -1,11 +1,11 @@
 import { log } from '../log';
 import type { RecordType, SchemaModel } from './types';
 import { callArgs, stringValue } from './drizzle-ast';
-import type { Node, TableCtx } from './drizzle-ast';
+import type { Node, SourceIndex, TableCtx } from './drizzle-ast';
 import { readColumns } from './drizzle-columns';
 import type { PendingRef } from './drizzle-columns';
 import { readExtras } from './drizzle-extras';
-import { loadFile, newSourceIndex, topDeclarators } from './drizzle-source';
+import { loadFile, newSourceIndex, releaseSourceIndex, topDeclarators } from './drizzle-source';
 
 // P23-D3a (b267): Drizzle (pg-core) schema reader. Pure and read-only: files in, SchemaModel out.
 // Parsing goes through the shared tree-sitter TypeScript parser (languages/typescript/language.ts parseSource).
@@ -24,6 +24,18 @@ export function readDrizzleSchema(repoRoot: string, files: string[]): SchemaMode
   const refs: PendingRef[] = [];
   const owner = new Map<PendingRef['field'], RecordType>();
   const src = newSourceIndex(repoRoot);
+  try {
+    readTables(files, src, model, refs, owner);
+    resolveRefs(model, refs, owner);
+  } finally {
+    releaseSourceIndex(src);   // b800: the syntax trees are not needed past here
+  }
+  log('schema', `read ${model.records.length} tables from ${files.length} files, ${refs.length} foreign keys, ${model.unsupported.length} unsupported files`);
+  return model;
+}
+
+/** The tables of every file into `model`, their foreign keys into `refs` (with each key's table in `owner`). */
+function readTables(files: string[], src: SourceIndex, model: SchemaModel, refs: PendingRef[], owner: Map<PendingRef['field'], RecordType>): void {
   for (const file of files) {
     const info = loadFile(src, file);
     for (const d of info.otherDialects) {
@@ -38,9 +50,6 @@ export function readDrizzleSchema(repoRoot: string, files: string[]): SchemaMode
       for (const r of refs.slice(before)) owner.set(r.field, rec);
     }
   }
-  resolveRefs(model, refs, owner);
-  log('schema', `read ${model.records.length} tables from ${files.length} files, ${refs.length} foreign keys, ${model.unsupported.length} unsupported files`);
-  return model;
 }
 
 /** `const key = pgTable(...)` at top level: the declarator, whose value is a call of the imported pgTable. */

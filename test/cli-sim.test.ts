@@ -5,6 +5,7 @@ import type { SimRepo } from './helpers/simHarness';
 import { listing } from './helpers/planEditHarness';
 import { removeSim } from '../src/services/simEdit';
 import { simWriteJson } from '../src/query/sim';
+import { loadPlanState } from '../src/services/planState';
 
 // T5b (b701): `c4mp sim ...` in-process on a tmp repo. Dry run writes nothing, --yes writes, --json is one object of
 // the guarded-write shape (the same builder as MCP, simWriteJson), refusals print `error: <code>: ...` and exit 1.
@@ -223,5 +224,41 @@ describe('list and show (read-only)', () => {
     const broken = await run('show', 's-5', '--json');
     expect(broken.code).toBe(1);
     expect(JSON.parse(broken.stdout)).toMatchObject({ ok: false, command: 'sim show', error: { code: 'invalid' } });
+  });
+});
+
+describe('b1098: a code target uid agrees between dry run and --yes', () => {
+  const body = async (...args: string[]) => {
+    const r = await run(...args, '--json');
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('');
+    return JSON.parse(r.stdout) as { dryRun: boolean; written: boolean; changes: string[] };
+  };
+  const uidLine = (changes: string[]) => {
+    const line = changes.find(l => l.includes('plan: uid '));
+    const uid = line ? /uid ([0-9a-f-]{36})/.exec(line)?.[1] : undefined;
+    if (!uid) throw new Error(`no minted uid in ${changes.join('\n')}`);
+    return uid;
+  };
+
+  it('two dry runs and --yes write the same uid on the new function', async () => {
+    const args = ['step', 'add', 's-1', '--target', 'src/cart.ts#total', '--owner', 'me'] as const;
+    const a = await body(...args);
+    const b = await body(...args);
+    expect(b.changes).toEqual(a.changes);
+    expect(a.dryRun).toBe(true);
+    const uid = uidLine(a.changes);
+    const yes = await body(...args, '--yes');
+    expect(yes.changes).toEqual(a.changes);
+    expect(yes.dryRun).toBe(false);
+    expect(yes.written).toBe(true);
+    const el = loadPlanState(repo.root)!.plan.elements.find(e => e.id.endsWith('.total'));
+    expect(el?.metadata.uid).toBe(uid);
+  });
+
+  it('a second code target on the same plan gets a different uid', async () => {
+    const total = await body('step', 'add', 's-1', '--target', 'src/cart.ts#total', '--owner', 'me');
+    const item = await body('step', 'add', 's-1', '--target', 'shop.api.cart.addItem');
+    expect(uidLine(total.changes)).not.toBe(uidLine(item.changes));
   });
 });

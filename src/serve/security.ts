@@ -83,13 +83,16 @@ const mediaType = (value: string): string => value.split(';')[0].trim().toLowerC
  * 7. Token routes: the X-C4PM-Token header must equal the token (401). The query string is never read for it.
  * 8. A body route: Content-Type application/json (415). The size and the JSON itself: readJsonBody (413, 400).
  */
-export function checkRequest(req: IncomingMessage, rule: RouteRule | null, ctx: { port: number; token: string }): Refusal | null {
+export function checkRequest(req: IncomingMessage, rule: RouteRule | null, ctx: { port: number; token: string; embed?: EmbedHost | null }): Refusal | null {
   const host = header(req, 'host').toLowerCase();
   if (!ourHosts(ctx.port).includes(host)) return { status: 403, message: 'wrong Host: this server answers only 127.0.0.1 and localhost on its port' };
   const method = req.method ?? '';
   if (method === 'OPTIONS') return { status: 403, message: 'cross-origin requests are not allowed' };
   const site = header(req, 'sec-fetch-site');
-  if (site && site !== 'same-origin' && !(site === 'none' && rule?.navigation)) {
+  if (site === 'cross-site' && ctx.embed && rule?.navigation) {
+    // --embed: the page route may be framed by the editor; any other cross-site navigation stays refused.
+    if (header(req, 'sec-fetch-dest') !== 'iframe') return { status: 403, message: 'Sec-Fetch-Site cross-site is allowed only for a frame' };
+  } else if (site && site !== 'same-origin' && !(site === 'none' && rule?.navigation)) {
     return { status: 403, message: `Sec-Fetch-Site ${site} is not allowed` };
   }
   const origin = header(req, 'origin');
@@ -107,14 +110,23 @@ export function checkRequest(req: IncomingMessage, rule: RouteRule | null, ctx: 
   return null;
 }
 
-/** The CSP of the page: its own inline scripts and viewer.js, inline styles, fetch only to itself, never framed. */
-const PAGE_CSP = [
+/** The editors that may frame the page when `c4mp serve --embed <host>` is given. */
+export type EmbedHost = 'vscode';
+export const EMBED_HOSTS: readonly EmbedHost[] = ['vscode'];
+
+/** The frame-ancestors part of the page CSP; vscode-webview: vscode-file: only for --embed vscode. */
+export function frameAncestors(embed: EmbedHost | null): string {
+  return embed === 'vscode' ? 'frame-ancestors vscode-webview: vscode-file:' : "frame-ancestors 'none'";
+}
+
+/** The CSP of the page: its own inline scripts and viewer.js, inline styles, fetch only to itself, never framed (unless --embed). */
+const pageCsp = (embed: EmbedHost | null): string => [
   "default-src 'none'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'unsafe-inline'",
   "connect-src 'self'",
   "img-src 'self' data: blob:",
-  "frame-ancestors 'none'",
+  frameAncestors(embed),
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ');
@@ -129,16 +141,18 @@ const CONTENT_TYPES: Record<AnswerKind, string> = {
 };
 
 /** The headers of every answer of the given kind (plan section 4.3 item 7). No Access-Control-* header, ever. */
-export function securityHeaders(kind: AnswerKind): Record<string, string> {
-  return {
+export function securityHeaders(kind: AnswerKind, embed: EmbedHost | null = null): Record<string, string> {
+  const h: Record<string, string> = {
     'Content-Type': CONTENT_TYPES[kind],
-    'Content-Security-Policy': kind === 'html' ? PAGE_CSP : DATA_CSP,
+    'Content-Security-Policy': kind === 'html' ? pageCsp(embed) : DATA_CSP,
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Resource-Policy': 'same-origin',
   };
+  if (kind === 'html' && embed) delete h['X-Frame-Options'];
+  return h;
 }
 
 /**

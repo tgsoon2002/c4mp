@@ -1,8 +1,7 @@
 import { boardPage, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
 import type { ViewBoard, ViewBoardItem, ViewModel } from '../src/types';
-import { serializeText } from './helpers/viewer-harness';
-import type { FakeEl } from './helpers/viewer-harness';
+import { all, byClass, type FakeEl, serializeText } from './helpers/viewer-harness';
 
 // P16-B26c: the Timeline "By group" lanes in the fake DOM. Lanes = the Kanban groups of the board (same order, B.groupOf).
 
@@ -32,13 +31,6 @@ const FAKE_STORE = "(function(){const m={};window.localStorage={getItem:k=>(k in
 let p: BoardPage;
 let B: any;
 const host = () => (p.sandbox.document as any).getElementById('board-drawer-body') as FakeEl;
-const all = (root: FakeEl, test: (n: FakeEl) => boolean): FakeEl[] => {
-  const out: FakeEl[] = [];
-  const walk = (n: FakeEl) => (n.children || []).forEach(c => { if (c.classList && test(c)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
-const byClass = (root: FakeEl, cls: string) => all(root, n => n.classList.contains(cls));
 const labels = () => byClass(host(), 'tl-lab').map(l => serializeText(l).trim());
 const slot = () => (p.sandbox.document as any).getElementById('board-slot-timeline') as FakeEl;
 const switchBtn = (text: string) => all(slot(), n => (n as any).textContent === text)[0];

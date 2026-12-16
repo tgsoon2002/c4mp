@@ -15,6 +15,12 @@
   const isNew = n => typeof n.scale === 'number';
   // C1 B2 (b832): a holder is not a level; its children are top nodes like a root: never moved, resized or exported.
   const isTop = n => !n.parent || !!n.parent.holder;
+  // p42 L5b (b1238): another own system of a C1 holder (a 'system' child that is not the first one, ours) is a top node that
+  // the user may move (never resize): freely (no clamp, the holder is not drawn) and exported in the holder frame ROW_FRAME
+  // (world units from the C1 origin, scale 1), the twin of src/view/layout.ts ROW_FRAME and layoutTree.ts moveToSavedSlot.
+  // Ours (the anchor at the origin), the persons and the externals stay placed by rule.
+  const ROW_FRAME = { x: 0, y: 0, scale: 1 };
+  const isRowSystem = n => !!(n.parent && n.parent.holder) && n.kind === 'system' && n.parent.children.find(c => c.kind === 'system') !== n;
   // b268: new trees pad by the layout's own margin (PAD x scale, same as moveNew's clamp and the server's floor).
   const padOf = n => (isNew(n) ? PAD * n.scale : (typeof n.headerH === 'number' ? n.headerH : 0) * 0.3);
   // SR2: a subregion frame (n.subregions of a container) and its members (the container's children with `subregion` = its id).
@@ -173,7 +179,7 @@
       if (rx || ry || lx || ty) return { type: 'resize', n, rx, ry, lx, ty };
     }
     const n = hitNode;
-    if (!n || isTop(n)) return null;
+    if (!n || (isTop(n) && !isRowSystem(n))) return null;   // p42 L5b: another own system moves (header or closed box)
     if (!isFrame(n) && (!hasKids(n) || (n._tv || 0) < 0.5)) return { type: n.bubble ? 'moveBubble' : 'move', n }; // closed shape
     const R = n._R; // SR2: a frame is always in region mode; its header is its label band
     if (R && p.y < R.y + (n.headerH || 0) * cam.s) return { type: 'move', n }; // open blueprint's header / frame label
@@ -187,6 +193,7 @@
   // covers them too, and the move marks it placed.
   function moveNew(op, dX, dY) {
     const n = op.n, p = n.parent, Kp = p.scale;
+    if (isRowSystem(n)) { shift(n, op.r0.x + dX - n.x, op.r0.y + dY - n.y); return; }   // p42 L5b: free, no clamp, no placed bean
     if (!op.f0) { // footprint at drag start (r0), kept for the whole drag like op.b0
       const f = footprint(n);
       op.f0 = { x: f.x + op.r0.x - n.x, y: f.y + op.r0.y - n.y, w: f.w, h: f.h };
@@ -235,7 +242,8 @@
   // A box's auto rect in layout-metadata units (parent-local, not rounded): the server's n.autoLayout (set when the plan's
   // saved layout moved it away from auto), else its load rect (origRects, id -> rectOf at load) relative to its parent's.
   function autoOf(n, origRects) {
-    return n.autoLayout || localOf(origRects[n.id], n.scale, n.parent.scale, origRects[n.parent.id]);
+    const row = isRowSystem(n);   // p42 L5b: the holder frame
+    return n.autoLayout || localOf(origRects[n.id], n.scale, row ? 1 : n.parent.scale, row ? ROW_FRAME : origRects[n.parent.id]);
   }
   // scope = a container: its size goes back to auto (its top-left stays: its place belongs to its parent), every child
   // to its auto rect (descendants move with it; a placed bean is centred again) and every frame to auto (placeFrames).
@@ -375,9 +383,13 @@
         return;
       }
       if (isNew(n)) {
-        if (isTop(n) || !origRects[n.parent.id]) return; // a new-tree root or a holder's child (C1 B2 b832) has no unit: never exported
-        const Kp = n.parent.scale, po = origRects[n.parent.id];
-        const cur = newLocal(n, n.bubble, !!n.bubbleMoved, n.scale, Kp, n.parent);
+        // p42 L5b (b1238): another own system exports its place in the holder frame once it was moved (its top-left; a
+        // container moved inside it grows it right/bottom, no reason to pin an unsaved system; a saved one keeps its centre)
+        const row = isRowSystem(n);
+        if (row && n.x === o.x && n.y === o.y && !n.savedLayout) return;
+        if (!row && (isTop(n) || !origRects[n.parent.id])) return; // a new-tree root or a holder's child (C1 B2 b832) has no unit: never exported
+        const Kp = row ? 1 : n.parent.scale, po = row ? ROW_FRAME : origRects[n.parent.id];
+        const cur = newLocal(n, n.bubble, !!n.bubbleMoved, n.scale, Kp, row ? ROW_FRAME : n.parent);
         const was = newLocal(o, o.bubble, !!o.bubbleMoved, n.scale, Kp, po);
         if (!same(cur, was)) out.nodes[n.id] = n.savedLayout && !isFrame(n) && same(cur, roundLocal(autoOf(n, origRects))) ? null : cur; // SR3: back at auto
         return;

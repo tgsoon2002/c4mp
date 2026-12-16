@@ -5,8 +5,7 @@ import { loadQueryContext } from '../src/query/context';
 import { testsOfContext } from '../src/query/testsContext';
 import { forEachNode } from '../src/view/tree';
 import type { ViewModel, ViewNode } from '../src/types';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
+import { type FakeEl, type HarnessResult, runViewerScripts, serializeText } from './helpers/viewer-harness';
 import { BOTH, FORMATS, LATER, ORDERS, PLACES, PLANNED_TESTS_EDIT, RENDERS, makeTestsRepo } from './helpers/tests-fixture';
 
 // Phase 26 T26-10 (D8): tests on the map. No test file box; each c-item carries the tests attached to it, below it and

@@ -11,6 +11,7 @@
     edit: false, drag: null, opens: [], history: { undo: [], redo: [] },
     hoverId: null,   // b908: the node under the pointer (controls.js), null when none; foundation boxes show their incoming arrows
     hi: null,     // P16-B30b: Set of lit c-item node ids while a board item is selected, else null
+    here: null,   // E9 S4: Set of node ids owning the file open in the editor ("you are here"), else null
     impl: null, implN: null,     // b130: Set of arch node ids ringed by 'Light implemented components' + {id: screen calls incl. descendants}, else null
     // Phase 25 (UI4, b754): the lit state of the selected s-item for the current view, set by sim.js (UI3), read by the
     // post-draw overlays; null while no s-item is selected (then nothing is drawn and the page looks as before).

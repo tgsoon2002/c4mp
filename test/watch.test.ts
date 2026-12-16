@@ -6,8 +6,14 @@ import { startProjectWatch, startWatch } from '../src/scan/watchSession';
 import { openProject } from '../src/scan/project';
 import { tryResolveProject } from '../src/outputs';
 import type { SnapshotDiff } from '../src/types';
+import { simulatedWatch } from './helpers/simulatedWatch';
 
 const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
+
+// b1214: the filter, debounce and re-scan tests below get their events from simulatedWatch (WatchTuning.watch), not
+// from fs.watch: in a sandbox that refuses fs.watch (it opens, then emits EMFILE, never an event) they used to wait for
+// events that never came (since b1113 the 2-s polling fallback came after their waits). One test at the end runs the
+// real fs.watch: it passes on real events or, where fs.watch is refused, on the polling fallback.
 
 describe('startWatch', () => {
   let repo: string;
@@ -25,6 +31,7 @@ describe('startWatch', () => {
     const errors: unknown[] = [];
     const stop = startWatch(repo, { languages: ['typescript'] }, {
       debounceMs: 100,
+      tuning: { watch: simulatedWatch() },
       onScanStart: (files) => starts.push(files),
       onSnapshot: (d) => diffs.push(d),
       onError: (e) => errors.push(e),
@@ -74,7 +81,8 @@ describe('watch', () => {
         extensions: ['.ts'],
         onChange: (files) => {
           callbacks.push([...files]);
-        }
+        },
+        watch: simulatedWatch(),
       });
 
       try {
@@ -122,7 +130,7 @@ describe('watch', () => {
       for (const d of ['src', 'bin', 'obj']) fs.mkdirSync(path.join(tmp, d), { recursive: true });
       const run = async (languages: string[]): Promise<string[]> => {
         const callbacks: string[][] = [];
-        const stop = watchRepo(tmp, { debounceMs: 100, ignore: [], languages, extensions: ['.cs'], onChange: f => callbacks.push([...f]) });
+        const stop = watchRepo(tmp, { debounceMs: 100, ignore: [], languages, extensions: ['.cs'], onChange: f => callbacks.push([...f]), watch: simulatedWatch() });
         try {
           await new Promise(r => setTimeout(r, 200));
           for (const f of ['src/A.cs', 'bin/B.cs', 'obj/C.cs']) fs.writeFileSync(path.join(tmp, f), 'class X {}' + callbacks.length);
@@ -145,7 +153,7 @@ describe('watch', () => {
       fs.mkdirSync(path.join(tmp, '.c4pm'));
       for (const d of ['src', 'C4PM', 'src/C4PM']) fs.mkdirSync(path.join(tmp, d), { recursive: true });
       const callbacks: string[][] = [];
-      const stop = watchRepo(tmp, { debounceMs: 100, ignore: [], extensions: ['.ts'], onChange: f => callbacks.push([...f]) });
+      const stop = watchRepo(tmp, { debounceMs: 100, ignore: [], extensions: ['.ts'], onChange: f => callbacks.push([...f]), watch: simulatedWatch() });
       try {
         await new Promise(r => setTimeout(r, 200));
         fs.writeFileSync(path.join(tmp, 'src/a.ts'), 'export {};');
@@ -163,7 +171,7 @@ describe('watch', () => {
 });
 
 // b679 (SV3): one list of input folders (projectInputRoots) feeds the watcher: plan, wireframes, board and s-items
-// inside `.c4pm/` are seen; data/ and .git/ are not. Real fs.watch events, so generous waits and timeouts.
+// inside `.c4pm/` are seen; data/ and .git/ are not. Events from simulatedWatch (b1214), as fs.watch reports them.
 describe('startProjectWatch (b679)', () => {
   const write = (file: string, text: string): void => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -172,7 +180,7 @@ describe('startProjectWatch (b679)', () => {
   const run = async (repo: string, change: () => void): Promise<string[]> => {
     const callbacks: string[][] = [];
     const { config } = openProject(repo, { languages: ['typescript'] });
-    const stop = startProjectWatch(repo, config, { debounceMs: 100, onChange: f => callbacks.push([...f]) });
+    const stop = startProjectWatch(repo, config, { debounceMs: 100, onChange: f => callbacks.push([...f]), tuning: { watch: simulatedWatch() } });
     try {
       // warm-up; macOS can deliver the setup writes (made before the watch started) late: drop what came in so far
       await sleep(500);
@@ -217,5 +225,34 @@ describe('startProjectWatch (b679)', () => {
       write(path.join(projectDir, 'history', 'h.json'), '{}');
     });
     expect(seen).toEqual([path.join(projectDir, 'plan', 'arch.c4'), path.join(projectDir, 'sim', 's-1.json')]);
+  }, 10000);
+});
+
+// b1214: the one test on the real fs.watch. Where it works the change comes as an event; where the system refuses it
+// (EMFILE: some sandboxes, an fd or inotify limit) the fallback polls (short intervals here). Either way it is seen.
+describe('watch on the real fs.watch (b1214)', () => {
+  it('reports a changed source file through fs.watch events or, when fs.watch is refused, the polling fallback', async () => {
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-realwatch-')));
+    fs.mkdirSync(path.join(tmp, 'src'));
+    fs.writeFileSync(path.join(tmp, 'src/a.ts'), 'export {};');
+    const callbacks: string[][] = [];
+    const fallbacks: unknown[] = [];
+    const stop = watchRepo(tmp, {
+      debounceMs: 50, ignore: [], extensions: ['.ts'], onChange: f => callbacks.push([...f]),
+      poll: { minMs: 50, maxMs: 100 }, onFallback: e => fallbacks.push(e),
+    });
+    try {
+      await sleep(300);
+      callbacks.length = 0;   // late events of the setup write
+      fs.writeFileSync(path.join(tmp, 'src/a.ts'), 'export const a = 1;');
+      fs.writeFileSync(path.join(tmp, 'README.md'), '# x');
+      for (let t = 0; t < 40 && callbacks.length === 0; t++) await sleep(50);
+      await sleep(200);
+    } finally {
+      stop();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+    expect([...new Set(callbacks.flat())]).toEqual(['src/a.ts']);
+    expect(fallbacks.length).toBeLessThanOrEqual(1);
   }, 10000);
 });

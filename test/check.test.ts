@@ -312,24 +312,26 @@ describe('check', () => {
         repo
       ).filter(f => f.rule === 'planned-but-built');
 
-    it('an empty index.ts in the folder is not built', () => {
-      write('src/m/index.ts', '');
-      expect(plannedBuiltFor('src/m/')).toEqual([]);
+    it.each([
+      ['an empty index.ts in the folder is not built', 'src/m/index.ts', '', 'src/m/'],
+      ['an index.ts with only a comment is not built', 'src/m/index.ts', '// todo\n', 'src/m/'],
+      ['an index.ts with comments and `export {};` is not built', 'src/m/index.ts', '// todo\n/* later */\nexport {};\n', 'src/m/'],
+      ['an index.ts with only `export {}` (no semicolon) is not built', 'src/m/index.ts', 'export {}\n', 'src/m/'],
+      ['a link to an empty file is not built', 'src/m/index.ts', '', 'src/m/index.ts'],
+      ['a whitespace-only file-only .java file is not built', 'src/m/A.java', '  \n\n', 'src/m/A.java'],
+    ])('%s', (_title, file, text, link) => {
+      write(file, text);
+      expect(plannedBuiltFor(link)).toEqual([]);
     });
 
-    it('an index.ts with only a comment is not built', () => {
-      write('src/m/index.ts', '// todo\n');
-      expect(plannedBuiltFor('src/m/')).toEqual([]);
-    });
-
-    it('an index.ts with comments and `export {};` is not built', () => {
-      write('src/m/index.ts', '// todo\n/* later */\nexport {};\n');
-      expect(plannedBuiltFor('src/m/')).toEqual([]);
-    });
-
-    it('an index.ts with only `export {}` (no semicolon) is not built', () => {
-      write('src/m/index.ts', 'export {}\n');
-      expect(plannedBuiltFor('src/m/')).toEqual([]);
+    it.each([
+      ['an index.ts with `export {};` and a function is built', 'src/m/index.ts', 'export {};\nexport function f() {}\n', 'src/m/'],
+      ['an index.ts that only re-exports is built', 'src/m/index.ts', "export * from './x';\n", 'src/m/'],
+      ['an index.ts with `export * from` after `export {};` is built', 'src/m/index.ts', "export {};\nexport * from './x';\n", 'src/m/'],
+      ['a non-empty file-only .java file is built', 'src/m/A.java', 'class A {}\n', 'src/m/A.java'],
+    ])('%s', (_title, file, text, link) => {
+      write(file, text);
+      expect(plannedBuiltFor(link)).toHaveLength(1);
     });
 
     it('an index.ts with a function is built (info)', () => {
@@ -337,26 +339,6 @@ describe('check', () => {
       const findings = plannedBuiltFor('src/m/');
       expect(findings).toHaveLength(1);
       expect(findings[0].severity).toBe('info');
-    });
-
-    it('an index.ts with `export {};` and a function is built', () => {
-      write('src/m/index.ts', 'export {};\nexport function f() {}\n');
-      expect(plannedBuiltFor('src/m/')).toHaveLength(1);
-    });
-
-    it('an index.ts that only re-exports is built', () => {
-      write('src/m/index.ts', "export * from './x';\n");
-      expect(plannedBuiltFor('src/m/')).toHaveLength(1);
-    });
-
-    it('an index.ts with `export * from` after `export {};` is built', () => {
-      write('src/m/index.ts', "export {};\nexport * from './x';\n");
-      expect(plannedBuiltFor('src/m/')).toHaveLength(1);
-    });
-
-    it('a link to an empty file is not built', () => {
-      write('src/m/index.ts', '');
-      expect(plannedBuiltFor('src/m/index.ts')).toEqual([]);
     });
 
     it('a link to a missing path is not built', () => {
@@ -367,16 +349,6 @@ describe('check', () => {
       write('src/m/a.ts', '');
       write('src/m/b.ts', 'export const b = 1;\n');
       expect(plannedBuiltFor('src/m/')).toHaveLength(1);
-    });
-
-    it('a non-empty file-only .java file is built', () => {
-      write('src/m/A.java', 'class A {}\n');
-      expect(plannedBuiltFor('src/m/A.java')).toHaveLength(1);
-    });
-
-    it('a whitespace-only file-only .java file is not built', () => {
-      write('src/m/A.java', '  \n\n');
-      expect(plannedBuiltFor('src/m/A.java')).toEqual([]);
     });
   });
 
@@ -584,13 +556,29 @@ describe('check', () => {
     expect(hit[0].message).not.toContain('x.idea');
   });
 
+  it('plan-unmatched (b121): names the first 5 ids, then `and N more`', () => {
+    const ghost = (n: number): PlanElement => ({
+      id: `x.ghost_${n}`, kind: 'component', title: `Ghost ${n}`, description: null, technology: null, links: [],
+      metadata: { status: 'done', owner: 'K' }, parent: null, source: { file: 'test.c4', line: n },
+    });
+    const messages = (count: number) => {
+      const plan: Plan = { files: ['test.c4'], elements: Array.from({ length: count }, (_, i) => ghost(i + 1)), relations: [], issues: [] };
+      return checkPlan(plan, runSnapshot({ repo: FIXTURE_ROOT, write: false, quiet: true }), FIXTURE_ROOT)
+        .filter(f => f.rule === 'plan-unmatched').map(f => f.message);
+    };
+    const HEAD = 'plan components match no scanned node (link a folder the scan finds): x.ghost_1, x.ghost_2, x.ghost_3, x.ghost_4, x.ghost_5';
+    expect(messages(8)).toEqual([`8 ${HEAD} and 3 more`]);
+    expect(messages(5)).toEqual([`5 ${HEAD}`]);
+  });
+
   describe('claim-mode rules (P6-T8)', () => {
     it('produces exactly the four new finding types, no unplanned-code', () => {
       const plan = buildClaimModePlan();
       const snapshot = buildClaimModeSnapshot();
       const findings = checkPlan(plan, snapshot, '/test/repo');
 
-      const rules = new Set(findings.map(f => f.rule));
+      // The fixture's files exist in the snapshot only, not on disk under /test/repo, so its links are dead-link (b481).
+      const rules = new Set(findings.map(f => f.rule).filter(r => r !== 'dead-link'));
       expect(rules).toEqual(new Set(['component-claim-conflict', 'split-file', 'shared-auto', 'unassigned-code']));
       expect(findings.some(f => f.rule === 'unplanned-code')).toBe(false);
     });
@@ -788,6 +776,59 @@ describe('check', () => {
       const findings = checkPlan(plan, runSnapshot({ repo, write: false, quiet: true }), repo);
 
       expect(findings.filter(f => f.rule === 'broken-claim-link')).toEqual([]);
+    });
+  });
+
+  // b481 + b26: a file or folder link whose path is gone gives a finding on any element, not only via missing-code.
+  describe('dead-link (b481, b26)', () => {
+    let repo: string;
+    beforeAll(() => {
+      repo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-dead-link-'));
+      fs.mkdirSync(path.join(repo, 'src', 'scan'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'src', 'scan', 'run.ts'), 'export function run() {\n  return 1;\n}\n');
+    });
+    afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
+
+    const lnk = (p: string, name: string | null = null): PlanElement['links'][number] =>
+      ({ raw: `./${p}${name ? `#${name}` : ''}`, path: p, name, lines: null, title: null });
+    const LIVE = lnk('src/scan/');
+    const GONE_FILE = lnk('src/history/run.ts');
+    const GONE_FOLDER = lnk('src/history/');
+    const GONE_FN = lnk('src/history/run.ts', 'runHistory');
+    const el = (status: string | undefined, links: PlanElement['links']): PlanElement => ({
+      id: 'app.scan', kind: 'component', title: 'Project & scan', description: null, technology: null, links,
+      metadata: status ? { status, owner: 'K' } : {}, parent: null, source: { file: 'test.c4', line: 1 },
+    });
+    const run = (element: PlanElement) =>
+      checkPlan({ files: [], elements: [element], relations: [], issues: [] }, runSnapshot({ repo, write: false, quiet: true }), repo);
+    const dead = (element: PlanElement) => run(element).filter(f => f.rule === 'dead-link');
+
+    it.each([['done'], ['in-progress'], [undefined]])('status %s, one live link and dead ones: one warning per dead link, naming it', (status) => {
+      expect(dead(el(status, [LIVE, GONE_FILE, GONE_FOLDER, GONE_FN]))).toEqual([
+        { severity: 'warning', rule: 'dead-link', id: 'app.scan', message: './src/history/run.ts points to nothing: src/history/run.ts does not exist (moved or deleted?)' },
+        { severity: 'warning', rule: 'dead-link', id: 'app.scan', message: './src/history/ points to nothing: src/history/ does not exist (moved or deleted?)' },
+        { severity: 'warning', rule: 'dead-link', id: 'app.scan', message: './src/history/run.ts#runHistory points to nothing: src/history/run.ts does not exist (moved or deleted?)' },
+      ]);
+    });
+
+    it('no status and every link dead: dead-link (missing-code asks only done or in-progress)', () => {
+      expect(dead(el(undefined, [GONE_FILE]))).toHaveLength(1);
+    });
+
+    it('done with every link dead: missing-code only, no repeat as dead-link', () => {
+      const findings = run(el('done', [GONE_FILE, GONE_FOLDER]));
+      expect(findings.filter(f => f.rule === 'missing-code')).toHaveLength(1);
+      expect(findings.filter(f => f.rule === 'dead-link')).toEqual([]);
+    });
+
+    it.each([['planned'], ['abandoned']])('status %s: no dead-link (a planned element may link its future file; abandoned code is meant to be gone)', (status) => {
+      expect(dead(el(status, [LIVE, GONE_FILE]))).toEqual([]);
+    });
+
+    it('a URL link and a gone #name in an existing file are no dead-link (broken-function covers the name)', () => {
+      const findings = run(el('done', [LIVE, lnk('src/scan/run.ts', 'gone'), { ...lnk('x'), raw: 'https://example.com/doc', path: 'https://example.com/doc' }]));
+      expect(findings.filter(f => f.rule === 'dead-link')).toEqual([]);
+      expect(findings.filter(f => f.rule === 'broken-function')).toHaveLength(1);
     });
   });
 

@@ -2,7 +2,7 @@ import type { Plan } from '../types';
 import { log } from '../log';
 import { planRemovalScope, type RemovalRelation } from './removeScope';
 import { renderUnified, type Op } from './textDiff';
-import { splitLines } from '../util/text';
+import { splitLinesAnyEol } from '../util/text';
 
 const TAG = 'remove';
 
@@ -74,7 +74,7 @@ export function planRemoval(texts: Map<string, string>, plan: Plan, fqn: string,
   for (const file of names) {
     const oldText = texts.get(file);
     if (oldText === undefined) return { ok: false, reason: `no text for ${file}` };
-    const lines = splitLines(oldText);
+    const lines = splitLinesAnyEol(oldText);   // b1212: line numbers are the reader's (a lone CR ends a line)
     const set = del.get(file)!;
     if (Math.max(...set) >= lines.length) return { ok: false, reason: `line out of range in ${file}` };
     const newText = lines.filter((_, i) => !set.has(i)).join('');

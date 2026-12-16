@@ -12,8 +12,7 @@ import type { ViewModel, ViewNode } from '../src/types';
 
 // P16-B30a: the fake DOM / canvas harness (FakeEl, runViewerScripts, serializeText ...) lives in
 // ./helpers/viewer-harness.ts so the board tests share it.
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
+import { type FakeEl, type HarnessResult, loadViewer, runViewerScripts, serializeText, settle } from './helpers/viewer-harness';
 import { CREDIT_URL, NO_URL_EXCEPT_CREDIT, URL_RULE_MISSES } from './helpers/creditUrl';
 
 // ---------- fixture builders ----------
@@ -397,8 +396,7 @@ describe('viewer-smoke: real execution in a fake DOM/canvas (the actual browser 
   };
   // flyTo, then settle: easing makes alpha/_tv lag the camera by ~20 frames
   const settle9 = (h: HarnessResult) => {
-    h.frames.runToCompletion();
-    for (let i = 0; i < 60; i++) h.frames.flush();
+    settle(h);
   };
 
   test('P9-T3b: a click in the gap between two bubbles selects the parent blueprint', () => {
@@ -666,7 +664,7 @@ describe('viewer-smoke: real execution in a fake DOM/canvas (the actual browser 
       repoPath: '/tmp/test', root, edges: [], drift: null, planFindings: [], files: [],
     };
     model = layoutView(model);
-    const h = runViewerScripts(renderViewHtml(model));
+    const h = loadViewer(model);
     h.frames.flush();
     const map = h.sandbox.C4PM_MAP as { select: (id: string) => void };
     map.select('sys::bad');
@@ -969,8 +967,7 @@ describe('viewer edit layout mode (P10-T1b)', () => {
     h.frames.flush();
     const map = h.sandbox.C4PM_MAP as EMap;
     map.flyTo('api');
-    h.frames.runToCompletion();
-    for (let i = 0; i < 60; i++) h.frames.flush();
+    settle(h);
     return { h, map, html };
   };
   const drag = (h: HarnessResult, x0: number, y0: number, x1: number, y1: number) => {
@@ -1146,8 +1143,7 @@ describe('viewer undo/redo (P10-T1c)', () => {
     h.frames.flush();
     const map = h.sandbox.C4PM_MAP as EMap;
     map.flyTo('api');
-    h.frames.runToCompletion();
-    for (let i = 0; i < 60; i++) h.frames.flush();
+    settle(h);
     const doc = h.sandbox.document as { getElementById: (id: string) => Btn; dispatch: (t: string, e?: unknown) => void };
     return { h, map, doc, html };
   };
@@ -1295,8 +1291,7 @@ describe('viewer Export layout (P10-T2c)', () => {
     h.frames.flush();
     const map = h.sandbox.C4PM_MAP as EMap;
     map.flyTo('api');
-    h.frames.runToCompletion();
-    for (let i = 0; i < 60; i++) h.frames.flush();
+    settle(h);
     const doc = h.sandbox.document as { getElementById: (id: string) => Btn };
     return { h, map, doc, html };
   };

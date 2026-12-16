@@ -1,5 +1,7 @@
 import type { Plan, PlanElement } from '../types';
 import { log } from '../log';
+import { splitLines } from '../util/text';
+import { localId } from '../names';
 
 const TAG = 'remove';
 
@@ -84,10 +86,10 @@ export function blockSpan(texts: Map<string, string>, plan: Plan, fqn: string):
   const text = texts.get(file);
   if (text === undefined) return { ok: false, reason: `no text for ${file}` };
 
-  const lines = text.split(/\r?\n/);
+  const lines = splitLines(text, { keepEol: false });   // b1212: a lone CR ends a line too (reader's rule)
   const first = code(lines[startLine - 1] ?? '');
   const last = code(lines[endLine - 1] ?? '');
-  const ident = fqn.slice(fqn.lastIndexOf('.') + 1);
+  const ident = localId(fqn);
   const startsWithIdent = first.trimStart().startsWith(ident) && !/[\w-]/.test(first.trimStart().charAt(ident.length));
   const closeAt = last.lastIndexOf('}');
   const textAfterClose = closeAt >= 0 && last.slice(closeAt + 1).trim() !== '';
@@ -121,7 +123,7 @@ export function planRemovalScope(texts: Map<string, string>, plan: Plan, fqn: st
   const relations: RemovalRelation[] = plan.relations
     .filter(r => mentions(r.from) || mentions(r.to))
     .map(r => {
-      const rl = code((texts.get(r.source.file) ?? '').split(/\r?\n/)[r.source.line - 1] ?? '');
+      const rl = code(splitLines(texts.get(r.source.file) ?? '', { keepEol: false })[r.source.line - 1] ?? '');
       return {
         from: r.from,
         to: r.to,

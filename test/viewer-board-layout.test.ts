@@ -2,6 +2,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
+import { boardFileFor } from '../src/board/load';
+import { tryResolveProject } from '../src/outputs';
+import { initProject } from '../src/init';
 import { CHROME, runChrome } from './helpers/chrome';
 
 // P16-B21b: real-Chrome layout checks for the Phase 16 page frame (skeleton from viewer-layout.test.ts).
@@ -331,5 +334,54 @@ describe('P16-B21b narrow window: hidden side panels free their space', () => {
     const m = measure('1400,900', CLICK_RIGHT);
     expect(m.panelColDisplay).toBe('none');
     expect(Math.abs(m.mapWrapH - m.mainH)).toBeLessThanOrEqual(1);
+  });
+});
+
+// b1168: a very long b-item title must not widen the Timeline label column (it grew to the full title, 2172 px on
+// C4MP's own board, so the bars area was 0 px wide). A repo with a board whose items are dated around today.
+describe('b1168 Timeline label column with a long title', () => {
+  function boardRepo(): string {
+    const repo = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'tl-long-')));
+    fs.mkdirSync(path.join(repo, '.git'));
+    fs.mkdirSync(path.join(repo, 'src'));
+    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'tl-long-demo' }));
+    fs.writeFileSync(path.join(repo, 'src', 'index.ts'), 'export function a() { return 1; }\n');
+    initProject(repo);
+    const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    const long = 'A very long board item title that goes on and on '.repeat(8).trim();
+    const items = [
+      { id: 'b1', title: long, kind: 'feature', status: 'in-progress', start: day(-2), due: day(5) },
+      { id: 'b2', title: 'Short', kind: 'task', status: 'planned', start: day(1), due: day(8) },
+    ];
+    const file = boardFileFor(tryResolveProject(repo)!);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, boards: [{ id: 'main', name: 'Main', items }] }));
+    return repo;
+  }
+
+  chromeIt('1400x900: the label column keeps its width, the bars area has width and the bars are in view', () => {
+    const page = buildView({ repo: boardRepo() }).html;
+    const script = `(function(){setTimeout(function(){document.getElementById('btn-board').click();
+  var t=[].slice.call(document.querySelectorAll('#board-drawer-bar .bd-seg button')).filter(function(b){return b.textContent==='Timeline'})[0];
+  if(t&&t.getAttribute('aria-pressed')!=='true')t.click();},100);
+setTimeout(function(){
+  var r=function(e){var b=e.getBoundingClientRect();return {l:b.left,r:b.right,w:b.width,t:b.top,b:b.bottom}};
+  var lab=document.querySelector('.tl-labels'), sc=document.querySelector('.tl-scroll');
+  var o={labels:lab&&r(lab),scroll:sc&&r(sc),bars:[].slice.call(document.querySelectorAll('.tl-bar')).map(r)};
+  var p=document.createElement('pre');p.id='__m';p.textContent=JSON.stringify(o);document.body.appendChild(p);
+},800)})();`;
+    const file = path.join(tmp, 'tl-long.html');
+    fs.writeFileSync(file, page.replace('</body>', `<script>${script}</script></body>`));
+    const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900',
+      `--user-data-dir=${path.join(tmp, 'profile-' + Math.random().toString(36).slice(2))}`, `file://${file}`]);
+    const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
+    if (!m) throw new Error('measurement element not found in dumped DOM');
+    const o = JSON.parse(m[1].replace(/&quot;/g, '"'));
+    expect(o.labels).toBeTruthy();
+    expect(o.labels.w).toBeLessThanOrEqual(240);            // the 230 px column, not the title's width
+    expect(o.scroll.w).toBeGreaterThan(300);                 // the bars area has room
+    expect(o.bars.length).toBe(2);
+    const inView = o.bars.filter((b: any) => b.w > 0 && b.r > o.scroll.l && b.l < o.scroll.r);
+    expect(inView.length).toBeGreaterThan(0);                // at least one bar is visible next to the labels
   });
 });

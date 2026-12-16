@@ -1,5 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { loadViewer, runViewerScripts } from './helpers/viewer-harness';
 import { storageModel } from './helpers/storage-view';
 import { simHtml } from './helpers/sim-view';
 
@@ -56,7 +55,7 @@ const ADDED = ['first', 'last', 'members', 'views', 'boxes', 'archIds', 'arrows'
 
 describe('C4PM_SIMFLOW on the page', () => {
   it('is absent on a page without s-items, present with them; DEPTHS widest first', () => {
-    const none = runViewerScripts(renderViewHtml(storageModel()), { extraIds: ['btn-gear', 'settings-pop'] });
+    const none = loadViewer(storageModel(), { extraIds: ['btn-gear', 'settings-pop'] });
     expect((none.sandbox.window as any).C4PM_SIMFLOW).toBeUndefined();
     expect(plain(F.DEPTHS)).toEqual(['context', 'container', 'component', 'code']);
     expect(Object.keys(F).sort()).toEqual(['DEPTHS', 'allLanes', 'flowIndex', 'flowSteps', 'lanesAt']);

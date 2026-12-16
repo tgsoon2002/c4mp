@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import { editMetadataBatch, type MetaEdit } from './editMeta';
 import { localId, SYSTEM_ID_QUALIFIER, toId } from '../names';
 import { log } from '../log';
+import { planContainersNamedBy } from '../plan/standIn';
 import type { Plan, PlanElement } from '../types';
 
 /**
@@ -87,33 +88,93 @@ export function readLayoutFile(file: string): LayoutFile {
  * `kind` (the node's kind, optional) keeps a container whose scan id equals the system fqn from
  * mapping to the system: an exact id match must have that kind, and the container / system
  * fallbacks run only for their own kind. Without `kind` the lookup is as before.
+ * b1194: `byLink` (plan/standIn.ts containerLinkMatches, folder mode) adds the folder link step of the one container rule:
+ * a scanned container node that no plan container matches by name finds the plan container whose folder link points at it.
  */
 export function mapNodeToElement(
   plan: Plan,
   rawNodeId: string,
-  kind?: string
+  kind?: string,
+  byLink?: ReadonlyMap<string, string>,
 ): { element: PlanElement } | { reason: string } {
   const nodeId = rawNodeId.endsWith(SYSTEM_ID_QUALIFIER) ? rawNodeId.slice(0, -SYSTEM_ID_QUALIFIER.length) : rawNodeId;
   if (nodeId !== rawNodeId) log('applyLayout', 'qualified system id mapped by bare id', { rawNodeId, nodeId });
-  const exact = plan.elements.find(e => e.id === nodeId && (!kind || e.kind === kind));
+  const idx = nodeElementIndex(plan);   // b1187: map lookups, in plan order (was one scan of plan.elements per node)
+  const exact = (idx.byId.get(nodeId) ?? []).find(e => !kind || e.kind === kind);
   if (exact) return { element: exact };
 
-  const containers = !kind || kind === 'container'
-    ? plan.elements.filter(e => e.kind === 'container' && localId(e.id) === nodeId)
+  // b1174: same local id, else a container whose generated id stands for this scanned one (scannedContainerFor, the one rule)
+  const sameLocal = !kind || kind === 'container'
+    ? idx.containersByLocalId.get(nodeId) ?? []
     : [];
+  const named = sameLocal.length > 0 || (kind && kind !== 'container')
+    ? sameLocal
+    : planContainersNamedBy(nodeId, idx.byId, idx.containersByLocalId, idx.containers);   // b1206: lookups, was scannedContainerFor per container
+  // b1194: else the plan container whose folder link points at this scanned container (containerLinkMatches)
+  const containers = named.length > 0 || !byLink || (kind && kind !== 'container')
+    ? named
+    : idx.containers.filter(e => byLink.get(e.id) === nodeId);
   if (containers.length === 1) return { element: containers[0] };
   if (containers.length > 1) {
     return { reason: `ambiguous: ${containers.map(c => c.id).join(', ')} all have local id "${nodeId}"` };
   }
 
   const systems = !kind || kind === 'system'
-    ? plan.elements.filter(e => e.kind === 'system' && (toId(e.id) === nodeId || toId(e.title) === nodeId))
+    ? idx.systemsByKey().get(nodeId) ?? []
     : [];
   if (systems.length === 1) return { element: systems[0] };
   if (systems.length > 1) {
     return { reason: `ambiguous: systems ${systems.map(s => s.id).join(', ')} match "${nodeId}"` };
   }
   return { reason: 'no plan element for this id (slice, file, function, or not in the .c4 plan)' };
+}
+
+/**
+ * b1187: the lookups of mapNodeToElement, built in one pass over plan.elements and cached per elements array (rebuilt
+ * when its length changes, as planById). Every list keeps plan order, so each lookup returns what the scan it replaces
+ * found: byId = elements by fqn; containersByLocalId = containers by localId(fqn); containers = every container (the
+ * scannedContainerFor fallback reads byId and containersByLocalId through planContainersNamedBy, b1206); systemsByKey (built on first use, toId logs) =
+ * systems under toId(fqn) and toId(title), each system once per distinct key.
+ */
+export interface NodeElementIndex {
+  byId: Map<string, PlanElement[]>;
+  containersByLocalId: Map<string, PlanElement[]>;
+  containers: PlanElement[];
+  systemsByKey(): Map<string, PlanElement[]>;
+}
+
+const nodeIndexCache = new WeakMap<PlanElement[], { size: number; index: NodeElementIndex }>();
+
+export function nodeElementIndex(plan: Plan): NodeElementIndex {
+  const hit = nodeIndexCache.get(plan.elements);
+  if (hit && hit.size === plan.elements.length) return hit.index;
+  const add = (m: Map<string, PlanElement[]>, k: string, e: PlanElement) => {
+    const list = m.get(k);
+    if (list) list.push(e); else m.set(k, [e]);
+  };
+  const byId = new Map<string, PlanElement[]>();
+  const containersByLocalId = new Map<string, PlanElement[]>();
+  const containers: PlanElement[] = [];
+  const systems: PlanElement[] = [];
+  for (const e of plan.elements) {
+    add(byId, e.id, e);
+    if (e.kind === 'container') { add(containersByLocalId, localId(e.id), e); containers.push(e); }
+    else if (e.kind === 'system') systems.push(e);
+  }
+  let byKey: Map<string, PlanElement[]> | null = null;
+  const systemsByKey = () => {
+    if (byKey) return byKey;
+    byKey = new Map();
+    for (const s of systems) {
+      const a = toId(s.id), b = toId(s.title);
+      add(byKey, a, s);
+      if (b !== a) add(byKey, b, s);
+    }
+    return byKey;
+  };
+  const index: NodeElementIndex = { byId, containersByLocalId, containers, systemsByKey };
+  nodeIndexCache.set(plan.elements, { size: plan.elements.length, index });
+  return index;
 }
 
 function layoutValue(n: LayoutNode): string {

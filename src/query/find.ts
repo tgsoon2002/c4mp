@@ -10,7 +10,7 @@ import type { QueryBase, QueryContext } from './context';
 import { readStructureFile } from './show';
 import type { StructureFile } from './show';
 import type { StructureKind, StructureNode } from '../structure';
-import { ownerOf, ownerOfPath } from './owner';
+import { ownerOf, ownerOfElement, ownerOfPath } from './owner';
 import type { OwnerRef } from './owner';
 import { recordsOf } from './storage';
 
@@ -21,7 +21,7 @@ import { recordsOf } from './storage';
 export type RowKind = ElementKind | 'file' | 'record';
 
 /** The kinds `find --kind` takes, in this order: the CLI option text and the MCP `find` enum are built from it (b681). */
-export const ROW_KINDS: readonly RowKind[] = ['function', 'class', 'method', 'type', 'test', 'file', 'record'];
+export const ROW_KINDS: readonly RowKind[] = ['function', 'class', 'method', 'type', 'test', 'value', 'file', 'record'];
 export const FIND_DEFAULT_LIMIT = 20;
 export const FIND_MAX_LIMIT = 100;
 
@@ -54,6 +54,11 @@ export interface OutlineElement {
   lineCount: number;
   stub?: StubKind;
   owner: OwnerRef;
+  /** N3: only with `--with callers`: distinct callers of a function or method; `unresolved` = untraced calls by that name. */
+  callers?: number;
+  unresolved?: number;
+  /** N3: only with `--with items`: ids of the board items linking the element. */
+  items?: string[];
   children?: OutlineElement[];
 }
 
@@ -116,7 +121,7 @@ export function findElements(
       if (rank >= 0) found.push({ rank, file: f.file, startLine: 0, fileOnly: f.fileOnly === true, test: testFile });
     }
     if (opts.kind === 'file') continue;
-    for (const e of [...f.elements, ...(f.nested ?? [])]) {
+    for (const e of [...f.elements, ...(f.nested ?? []), ...(f.values ?? [])]) {
       if (opts.kind !== undefined && e.kind !== opts.kind) continue;
       const rank = rankOf(e.name, q, '.');
       if (rank >= 0) {
@@ -170,7 +175,7 @@ export function findElements(
       endLine: e.endLine,
       lineCount: e.lineCount,
       ...(e.stub !== undefined ? { stub: e.stub } : {}),
-      owner: ownerOf(ctx, c.file, e.name),
+      owner: ownerOfElement(ctx, c.file, e),
     };
   });
 
@@ -210,7 +215,7 @@ export function outlineFile(on: QueryBase | QueryContext, filePath: string): Fil
     endLine: e.endLine,
     lineCount: e.lineCount,
     ...(e.stub !== undefined ? { stub: e.stub } : {}),
-    owner: ownerOf(ctx, f.file, e.name),
+    owner: ownerOfElement(ctx, f.file, e),
   });
 
   const nodes = f.elements.map((e) => ({ e, node: toNode(e) }));
@@ -237,6 +242,7 @@ export function outlineFile(on: QueryBase | QueryContext, filePath: string): Fil
     if (parent) (parent.children ??= []).push(node);
     else top.push(node);
   }
+  attachValues(top, f.values ?? [], toNode);
 
   return {
     path: f.file,
@@ -245,6 +251,12 @@ export function outlineFile(on: QueryBase | QueryContext, filePath: string): Fil
     ...(f.fileOnly ? { fileOnly: true as const } : {}),
     elements: top,
   };
+}
+/** b681: puts the side-list values into the outline top level, sorted by line; without values `top` is untouched. */
+function attachValues(top: OutlineElement[], values: CodeElement[], toNode: (e: CodeElement) => OutlineElement): void {
+  if (values.length === 0) return;
+  for (const v of values) top.push(toNode(v));
+  top.sort((a, b) => a.startLine - b.startLine || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 /**

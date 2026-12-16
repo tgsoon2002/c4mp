@@ -13,14 +13,18 @@
     theme: { label: 'Theme', opts: [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], def: 'system' },
     search: { label: 'Search starts in', opts: [['names', 'Names'], ['content', 'Content']], def: 'names' },
     help: { label: 'Help text on the map', opts: [['show', 'Show'], ['hide', 'Hide']], def: 'show' },
-    openIn: { label: 'Open a view in', opts: [['window', 'New window'], ['here', 'This window']], def: 'window' },   // P20-T12 (b233)
+    openIn: { label: 'Open a view in', opts: [['window', 'New window'], ['here', 'This window']], def: 'window', hidden: () => cannotOpenWindows() },   // P20-T12 (b233); E9 S3: hidden in a VS Code host (views open in the same panel)
     lightImpl: { label: 'Light implemented components', opts: [['on', 'On'], ['off', 'Off']], def: 'off' },   // b130: ring on components a screen calls (map.js buildImpl)
     link: { label: 'Window link', opts: [['on', 'On'], ['off', 'Off']], def: 'on', status: () => (statusFns.link ? statusFns.link() : '') },   // link.js registers it (setStatus)
   };
+  // E9 S3: a VS Code host (host.js) cannot open windows: openIn reads as 'here' there; the stored value is never changed.
+  const cannotOpenWindows = () => !!(window.C4PM_HOST && window.C4PM_HOST.canOpenWindows === false);
+  const effective = (key) => (key in transient ? transient[key] : cur[key]);
   const valid = (key, v) => !!DEF[key] && DEF[key].opts.some(o => o[0] === v);
 
   const statusFns = {};   // key -> status() registered by the script that owns the setting (setStatus), so settings.js names no later script
   const cur = {};
+  const transient = {};   // E9 S4: page-only values set by the host (set(key, v, { persist: false })): never saved, never pushed
   const listeners = [];
   // Served page (c4pm serve, b646): window.C4PM_LIVE has request(). Then ~/.c4pm/settings.json wins at load (a valid value
   // from C4PM_LIVE.settings over localStorage) and each change is sent back with PUT api/settings. The static page: browser only.
@@ -73,23 +77,56 @@
   function apply(key) {
     if (key === 'theme') {
       const html = document.documentElement;
-      if (cur.theme === 'system') html.removeAttribute('data-theme'); else html.setAttribute('data-theme', cur.theme);
+      if (effective('theme') === 'system') html.removeAttribute('data-theme'); else html.setAttribute('data-theme', effective('theme'));
       // The map reads its colours from CSS at draw time: map.js subscribes (onChange) and asks for a redraw.
     } else if (key === 'help') {
       const root = document.getElementById('root');
-      if (root) root.classList.toggle('no-help', cur.help === 'hide');
+      if (root) root.classList.toggle('no-help', effective('help') === 'hide');
     }
+  }
+
+  // b1204: another open viewer window (same origin, same localStorage) changed a setting: follow it live, the way
+  // set() does here (apply + listeners), but neither save (the other window wrote the value) nor push (it sent it).
+  // A missing or invalid value means the default, as at load. Only the 'storage' event of the new key counts
+  // (e.key null = localStorage.clear()); the event never fires in the window that wrote.
+  function adoptStored() {
+    let saved = {};
+    try {
+      const raw = window.C4PM_STORE.get(STORE_KEY);
+      if (raw) saved = JSON.parse(raw) || {};
+    } catch (err) { return; }   // not JSON: keep what this page has
+    Object.keys(DEF).forEach(k => {
+      const v = valid(k, saved[k]) ? saved[k] : DEF[k].def;
+      if (cur[k] === v) return;
+      cur[k] = v;
+      apply(k);
+      listeners.forEach(fn => fn(k, v));
+    });
+  }
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', (e) => { if (!e || e.key === STORE_KEY || e.key === null) adoptStored(); });
   }
 
   window.C4PM_SETTINGS = {
     DEF,
     get(key) {
       if (!DEF[key]) throw new Error('C4PM_SETTINGS.get: unknown setting ' + key);
-      return cur[key];
+      if (key === 'openIn' && cannotOpenWindows()) return 'here';
+      return effective(key);
     },
-    set(key, value) {
+    // opts.persist === false (E9 S4, K b1137): a page-only change from the VS Code host; it skips save() and pushSettings() and does not touch cur.
+    set(key, value, opts) {
       if (!valid(key, value)) throw new Error('C4PM_SETTINGS.set: ' + key + ' cannot be ' + value);
-      if (cur[key] === value) return;
+      if (opts && opts.persist === false) {
+        if (effective(key) === value) return;
+        transient[key] = value;
+        apply(key);
+        listeners.forEach(fn => fn(key, value));
+        return;
+      }
+      const had = key in transient;
+      delete transient[key];
+      if (cur[key] === value && !had) return;
       cur[key] = value;
       save();
       pushSettings();

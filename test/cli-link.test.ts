@@ -31,7 +31,6 @@ beforeEach(() => {
   writeSource(repo.root, repo.planDir, 'src/auth/login.ts', 'export function login(): void {}\n');
   writeSource(repo.root, repo.planDir, 'src/with space/x.ts', 'export function x(): void {}\n');
 });
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const link = (...args: string[]) => runPlanCli(['plan', 'link', ...args, '--repo', repo.root]);
 const text = () => fs.readFileSync(repo.files['a.c4'], 'utf-8');
@@ -125,12 +124,8 @@ describe('c4mp plan link', () => {
     const out = JSON.parse((await link('auth', 'src/auth/login.ts', '--json')).stdout);
     expect(out).toMatchObject({ ok: true, command: 'link', dryRun: true, written: false, target: { fqn: 'app.api.auth' } });
     const none = makeRepo('c4mp-link-none-', {});
-    try {
-      const r = await runPlanCli(['plan', 'link', 'auth', 'x.ts', '--repo', none.root]);
-      expect(r.code).toBe(1);
-      expect(r.stderr).toContain('no .c4 files found; run c4mp plan generate to start a plan');
-    } finally {
-      fs.rmSync(none.root, { recursive: true, force: true });
-    }
+    const r = await runPlanCli(['plan', 'link', 'auth', 'x.ts', '--repo', none.root]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('no .c4 files found; run c4mp plan generate to start a plan');
   });
 });

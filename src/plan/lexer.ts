@@ -18,7 +18,8 @@ export function tokenize(text: string): {
   let line = 1;
 
   const isWhitespace = (ch: string): boolean => ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n';
-  const isNewline = (ch: string): boolean => ch === '\n';
+  // b1105: a line ends at LF, CRLF or a lone CR (old Mac files); the CR of a CRLF is whitespace, its LF counts the line.
+  const isNewline = (at: number): boolean => text[at] === '\n' || (text[at] === '\r' && text[at + 1] !== '\n');
   const isIdent1 = (ch: string): boolean => /[A-Za-z_]/.test(ch);
   const isIdent = (ch: string): boolean => /[A-Za-z0-9_-]/.test(ch);
   const isNonSpace = (ch: string): boolean => !isWhitespace(ch);
@@ -28,7 +29,7 @@ export function tokenize(text: string): {
 
     // Skip whitespace
     if (isWhitespace(ch)) {
-      if (isNewline(ch)) {
+      if (isNewline(pos)) {
         line++;
       }
       pos++;
@@ -39,26 +40,29 @@ export function tokenize(text: string): {
     if (ch === '/' && pos + 1 < text.length) {
       if (text[pos + 1] === '/') {
         // Line comment: skip to end of line
-        while (pos < text.length && !isNewline(text[pos])) {
+        while (pos < text.length && text[pos] !== '\n' && text[pos] !== '\r') {
           pos++;
         }
         continue;
       } else if (text[pos + 1] === '*') {
         // Block comment: skip to */
+        const commentLine = line;
+        let closed = false;
         pos += 2;
-        while (pos + 1 < text.length) {
+        while (pos < text.length) {
           if (text[pos] === '*' && text[pos + 1] === '/') {
             pos += 2;
+            closed = true;
             break;
           }
-          if (isNewline(text[pos])) {
+          if (isNewline(pos)) {
             line++;
           }
           pos++;
         }
-        // If we reached end of input without closing, leave pos at end
-        if (pos === text.length) {
-          // Block comment not closed, but we don't error here
+        // b717: never closed: the rest of the file is comment; say so (it used to vanish without an issue)
+        if (!closed) {
+          errors.push({ line: commentLine, message: `unterminated block comment (opened at line ${commentLine})` });
         }
         continue;
       }
@@ -90,7 +94,7 @@ export function tokenize(text: string): {
           closed = true;
           pos++;
           break;
-        } else if (isNewline(curr)) {
+        } else if (isNewline(pos)) {
           line++;
           stringValue += curr;
           pos++;
@@ -103,7 +107,7 @@ export function tokenize(text: string): {
       if (!closed) {
         errors.push({ line: stringLine, message: 'unterminated string' });
         // Create token for the partial string up to end of line
-        const eolPos = stringValue.indexOf('\n');
+        const eolPos = stringValue.search(/[\r\n]/);
         if (eolPos !== -1) {
           stringValue = stringValue.substring(0, eolPos);
         }

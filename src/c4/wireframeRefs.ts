@@ -8,6 +8,7 @@ import type { NavWireframe, Plan, PlanElement, WireRef } from '../types';   // W
 import type { WireframeFile } from './wireframeFiles';
 import { scanWireRefs } from './wireframeHtml';
 import { CMD_NAME } from '../constants';
+import { localId } from '../names';
 
 /** unique = one part; state = one part and it is a state; ambiguous = two or more parts share the id; unknown = none. */
 export type WireRefStatus = 'unique' | 'ambiguous' | 'unknown' | 'state';
@@ -16,8 +17,6 @@ export interface WireRefResult { ref: string; status: WireRefStatus; fqn: string
 
 /** Kinds a wireframe must place (H5: states are shown in the panel, not placed). */
 const PLACED_KINDS: ReadonlySet<string> = new Set(['region', 'control']);
-
-function localId(fqn: string): string { return fqn.slice(fqn.lastIndexOf('.') + 1); }
 
 /** Every element below the screen (any depth), in plan order. */
 function partsOf(plan: Plan, screenFqn: string): PlanElement[] {

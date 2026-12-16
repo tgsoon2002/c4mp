@@ -1,0 +1,22 @@
+{
+  "name": "@c4mp/lang-swift",
+  "version": "0.1.1",
+  "description": "Swift language pack for c4mp: outline, imports, the SwiftPM resolver, tests and the swift test runner",
+  "license": "Apache-2.0",
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "grammars",
+    "c4mp-pack.json",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-pack.js .",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

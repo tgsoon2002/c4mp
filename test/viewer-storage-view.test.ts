@@ -1,7 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { fakeLocation, loadViewer } from './helpers/viewer-harness';
 import { storageModel, drizzleStorageView, CLASSES, ENROLLMENTS, CLASS_ID, CLASSES_ID } from './helpers/storage-view';
 import type { ViewModel } from '../src/types';
 
@@ -10,8 +9,8 @@ import type { ViewModel } from '../src/types';
 type Rect = { x: number; y: number; w: number; h: number };
 
 function page(model: ViewModel, hash = '#storage') {
-  const loc = { href: 'file:///x.html' + hash, hash };
-  const h = runViewerScripts(renderViewHtml(model), { extraIds: ['btn-gear', 'settings-pop'], globals: { location: loc } });
+  const loc = fakeLocation(hash);
+  const h = loadViewer(model, { extraIds: ['btn-gear', 'settings-pop'], globals: { location: loc } });
   const w = h.sandbox.window as any;
   return { h, w, V: w.C4PM_STORAGEVIEW, loc };
 }

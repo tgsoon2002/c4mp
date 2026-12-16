@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { runSnapshot } from '../src/pipeline';
 import { generateC4 } from '../src/c4/generate';
@@ -8,6 +7,7 @@ import { parseC4, parsePlan } from '../src/plan/parser';
 import { UID_RE } from '../src/util/uid';
 import { subregionsOf } from '../src/plan/layers';
 import { Plan, PlanElement, Component, Snapshot, Claim } from '../src/types';
+import { tmpDir } from './helpers/tmp';
 
 const counter = () => { let n = 0; return () => '00000000-0000-4000-8000-' + String(++n).padStart(12, '0'); };
 
@@ -325,17 +325,13 @@ model {
   it('second generate run is byte-equal', () => {
     const snapshot = runSnapshot({ repo: path.join(__dirname, 'fixtures/sample'), write: false, quiet: true });
     const run1 = generateC4(snapshot, null, { newUid: counter() });
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-gen-'));
-    try {
-      const names = Object.keys(run1);
-      for (const n of names) fs.writeFileSync(path.join(tmp, n), run1[n]);
-      const plan = parsePlan(tmp, names);
-      const other = counter();
-      const run2 = generateC4(snapshot, plan, { newUid: () => 'f' + other().slice(1) });
-      expect(run2).toEqual(run1);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
+    const tmp = tmpDir('c4pm-gen-');
+    const names = Object.keys(run1);
+    for (const n of names) fs.writeFileSync(path.join(tmp, n), run1[n]);
+    const plan = parsePlan(tmp, names);
+    const other = counter();
+    const run2 = generateC4(snapshot, plan, { newUid: () => 'f' + other().slice(1) });
+    expect(run2).toEqual(run1);
   });
 
   it('existing container metadata is kept', () => {
@@ -391,14 +387,10 @@ model {
 
   // T45a: re-runs keep edited titles and plan elements the scan no longer finds.
   const planFrom = (files: Record<string, string>): Plan => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-gen-'));
-    try {
-      const names = Object.keys(files);
-      for (const n of names) fs.writeFileSync(path.join(tmp, n), files[n]);
-      return parsePlan(tmp, names);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
+    const tmp = tmpDir('c4pm-gen-');
+    const names = Object.keys(files);
+    for (const n of names) fs.writeFileSync(path.join(tmp, n), files[n]);
+    return parsePlan(tmp, names);
   };
 
   it('re-run keeps an edited title and a hand-added component, and a second re-run is identical', () => {
@@ -728,6 +720,32 @@ model {
       const run2 = generateC4(snapshot, plan, { newUid: counter(), planText: f => run1[f] });
       expect(planFrom(run2).issues).toEqual([]);
       expect(count(run2['api.c4'], "lib = component 'Lib'")).toBe(1);
+    });
+
+    // b685: a top-level extend block in a file generate rewrites holds elements generate does not write (store, record).
+    it('b685: a separate extend block of a rewritten file comes back byte for byte; its relation once; the re-run is the same', () => {
+      const own = "  extend sample_shop.api {\n    // my stores\n    db = store 'DB' {\n      technology 'Postgres'\n      users = record 'Users'\n    }\n    sample_shop.api.lib -> sample_shop.api.db 'reads'\n  }\n";
+      const arch = "  extend sample_shop.web { cache = store 'Cache' }\n";
+      const files = {
+        ...run1,
+        'api.c4': run1['api.c4'].replace(/\}\n$/, `\n${own}}\n`),
+        'architecture.c4': run1['architecture.c4'].replace(/\}\n$/, `\n${arch}}\n`),
+      };
+      expect(planFrom(files).issues).toEqual([]);
+      const run2 = rerun(snapshot, files);
+      expect(run2).toEqual(files);
+      expect(count(Object.values(run2).join(''), "sample_shop.api.lib -> sample_shop.api.db 'reads'")).toBe(1);
+      expect(rerun(snapshot, run2)).toEqual(run2);
+    });
+
+    it('b685: a store written inside the block generate writes comes back in its own extend block, once', () => {
+      const store = "    db2 = store 'DB2' {\n      technology 'Redis'\n    }\n";
+      const files = { ...run1, 'api.c4': run1['api.c4'].replace('  extend sample_shop.api {\n', `  extend sample_shop.api {\n${store}`) };
+      const run2 = rerun(snapshot, files);
+      expect(run2['api.c4']).toContain(`\n  extend sample_shop.api {\n${store}  }\n}\n`);
+      expect(count(run2['api.c4'], "db2 = store 'DB2'")).toBe(1);
+      expect(planFrom(run2).elements.filter(e => e.id === 'sample_shop.api.db2')).toHaveLength(1);
+      expect(rerun(snapshot, run2)).toEqual(run2);
     });
   });
 });

@@ -1,21 +1,24 @@
 import type { Plan, Snapshot, PlanFinding, ResolvedLink, PlanElement, TestsConfig, Ownership } from '../types';
 import * as path from 'path';
 import { CMD_NAME, SEVERITY_ORDER } from '../constants';
-import { TYPE_OUTLINE_EXTENSIONS } from '../languages/registry';
+import { typeOutlineExtensions } from '../languages/registry';
 import { elementsNamed } from '../languages/treesitter';
 import { log } from '../log';
-import { resolveLinks, hasCode } from '../plan/resolve';
+import { resolveLinks, hasCode, URL_LINK } from '../plan/resolve';
 import { claimedFiles } from '../plan/resolve';
 import { validateMetadata } from './validate';
 import { extractClaims, resolveOwnership } from './ownership';
 import { PLANNED_CODE_KINDS, extractPlannedCode } from '../plan/plannedElements';
-import { needsCode, owningEntry } from '../plan/kinds';
-import { matchPlanComponents, scannedContainerFor } from '../plan/standIn';
+import { needsCode, isUnderExternal, isMapActor } from '../plan/kinds';
+import { planById } from '../plan/layers';
+import { containerLinkMatches, matchPlanComponents, scannedContainerFor } from '../plan/standIn';
 import { matchPlannedTest, plannedTestsUnder } from './planTests';
 import { testIndexOf, testsOf, treeIdOfPlan } from './testAttach';
 import { casesOfSnapshot, isTestRef } from '../util/testIds';
 
 const TAG = 'check';
+/** b121: how many unmatched component ids the plan-unmatched message names before `and N more`. */
+const PLAN_UNMATCHED_SHOWN = 5;
 
 /** Repo-relative paths of the snapshot's source files that did not parse cleanly, sorted. */
 export function parseFailures(snapshot: Snapshot): string[] {
@@ -85,6 +88,19 @@ export function checkPlan(
     });
   }
 
+  // b1100: source files whose syntax tree was too deep to read fully: the elements below the limit are skipped.
+  for (const f of snapshot.files.filter((s) => s.tooDeep).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))) {
+    const { depth, limit } = f.tooDeep!;
+    findings.push({
+      severity: 'warning',
+      rule: 'code-too-deep',
+      id: f.file,
+      message: limit > 0
+        ? `too deep to read fully (${depth} levels); its code elements, imports and calls below depth ${limit} are skipped`
+        : `too deep to read (${depth} levels); listed without code elements`,
+    });
+  }
+
   // Create a map from elementId to element for quick lookup
   const elementMap = new Map<string, PlanElement>();
   for (const element of plan.elements) {
@@ -96,7 +112,10 @@ export function checkPlan(
 
   // duplicate-fqn: two elements with the same fqn make lookups, relations and uids ambiguous.
   const byFqn = new Map<string, PlanElement[]>();
-  for (const element of plan.elements) byFqn.set(element.id, [...(byFqn.get(element.id) ?? []), element]);
+  for (const element of plan.elements) {   // b1187: push, not a copy of the list per element
+    const els = byFqn.get(element.id);
+    if (els) els.push(element); else byFqn.set(element.id, [element]);
+  }
   for (const [fqn, els] of byFqn) {
     if (els.length < 2) continue;
     findings.push({
@@ -108,18 +127,40 @@ export function checkPlan(
     log(TAG, 'duplicate-fqn', { fqn, count: els.length });
   }
 
+  // b1187: lookups the element loop below reads, built once (were scans of resolved, snapshot.files and claimed per element).
+  // Each keeps the order of the scan it replaces: an element's links in resolved order, the first snapshot file of a path,
+  // an element's claimed files in claimed order.
+  const linksOf = new Map<string, typeof resolved>();
+  for (const r of resolved) {
+    const list = linksOf.get(r.elementId);
+    if (list) list.push(r); else linksOf.set(r.elementId, [r]);
+  }
+  const fileOf = new Map<string, Snapshot['files'][number]>();
+  for (const f of snapshot.files) if (!fileOf.has(f.file)) fileOf.set(f.file, f);
+  const filesClaimedBy = new Map<string, string[]>();
+  for (const [file, claimers] of claimed) {
+    for (const id of new Set(claimers)) {
+      const list = filesClaimedBy.get(id);
+      if (list) list.push(file); else filesClaimedBy.set(id, [file]);
+    }
+  }
+
   // Process each element for violations
   const elementIds = new Set<string>();
   for (const element of plan.elements) {
     elementIds.add(element.id);
 
-    const status = element.metadata.status as string | undefined;
-    const elementLinks = resolved.filter(r => r.elementId === element.id);
+    // b329 EXT-2b (K6): an element under an external is an outside system's service: no code of ours backs it, so it has
+    // no status here (no missing-code, stub, late, planned or built finding). Its links are still checked (dead-link, ...).
+    const underExternal = isUnderExternal(element.id, elementMap);
+    if (underExternal) log(TAG, 'under an external: status rules skipped', { elementId: element.id });
+    const status = underExternal ? undefined : element.metadata.status as string | undefined;
+    const elementLinks = linksOf.get(element.id) ?? [];
     const isPlannedCode = PLANNED_CODE_KINDS.includes(element.kind);
     const plannedCode = planned.get(element.id);
     // The function/class/type link of planned code, with its scanned CodeElement (if the file is scanned).
     const plannedFnLink = plannedCode?.link;
-    const plannedFnFile = plannedFnLink ? snapshot.files.find(f => f.file === plannedFnLink.path) : undefined;
+    const plannedFnFile = plannedFnLink ? fileOf.get(plannedFnLink.path) : undefined;
     const plannedLinkCode = plannedFnFile && plannedFnLink?.name ? elementsNamed(plannedFnFile, plannedFnLink.name)[0] : undefined;
 
     // missing-code: status done or in-progress AND no link exists
@@ -145,11 +186,9 @@ export function checkPlan(
       log(TAG, 'missing-code (no links)', { elementId: element.id, status });
     } else if ((status === 'done' || status === 'in-progress') && elementLinks.length === 0 && plannedCode) {
       // Link-less planned code: look for its name in the files claimed by the parent component.
-      const parentFiles = [...claimed]
-        .filter(([, claimers]) => claimers.includes(plannedCode.parentComponent))
-        .map(([file]) => file);
+      const parentFiles = new Set(filesClaimedBy.get(plannedCode.parentComponent) ?? []);
       const nameFound = snapshot.files.some(
-        f => parentFiles.includes(f.file) && f.elements.some(el => el.name === plannedCode.name)
+        f => parentFiles.has(f.file) && f.elements.some(el => el.name === plannedCode.name)
       );
       if (!nameFound) {
         findings.push({
@@ -167,7 +206,7 @@ export function checkPlan(
     // its outline (a language's descriptor says so with `outlineTypes`; Python and file-only list no types).
     const skipBrokenFunction = isPlannedCode && status === 'planned';
     for (const link of elementLinks) {
-      const typeNotIndexed = element.kind === 'type' && !TYPE_OUTLINE_EXTENSIONS.includes(path.extname(link.link.path));
+      const typeNotIndexed = element.kind === 'type' && !typeOutlineExtensions().includes(path.extname(link.link.path));
       if (!skipBrokenFunction && !typeNotIndexed && link.target === 'function' && !link.found && link.exists) {
         findings.push({
           severity: 'warning',
@@ -180,7 +219,7 @@ export function checkPlan(
     }
 
     // broken-claim-link: folder link whose folder exists but holds no source file (found === false).
-    // Missing targets are not repeated here: missing-code (done/in-progress) and broken-function cover them.
+    // Missing targets are not repeated here: dead-link and missing-code (below and above) cover them.
     // `found` comes from resolve.ts with default extensions only, so it misses file-only files (e.g. .java);
     // the scanned file list (languages, file-only extensions, ignore applied) is the real inventory.
     for (const link of elementLinks) {
@@ -193,6 +232,25 @@ export function checkPlan(
           message: `${link.link.raw} points to nothing: ${link.link.path} has no source files`,
         });
         log(TAG, 'broken-claim-link', { elementId: element.id, path: link.link.path });
+      }
+    }
+
+    // dead-link (b481, b26): a file or folder link whose path does not exist (moved or deleted since `plan link`
+    // checked it). Any element but: `planned` (a planned element may link the file it will become, guide c4.md),
+    // `abandoned` (its code is meant to be gone), and an element missing-code already reports (done or in-progress,
+    // no link exists). A URL link is no path (linkProblems skips it too). A file that exists without the `#name` is
+    // broken-function.
+    const missingCodeFired = (status === 'done' || status === 'in-progress') && !elementLinks.some(r => r.exists);
+    if (status !== 'planned' && status !== 'abandoned' && !missingCodeFired) {
+      for (const link of elementLinks) {
+        if (link.exists || URL_LINK.test(link.link.path)) continue;
+        findings.push({
+          severity: 'warning',
+          rule: 'dead-link',
+          id: element.id,
+          message: `${link.link.raw} points to nothing: ${link.link.path} does not exist (moved or deleted?)`,
+        });
+        log(TAG, 'dead-link', { elementId: element.id, path: link.link.path });
       }
     }
 
@@ -223,16 +281,11 @@ export function checkPlan(
       }
     } else if (status === 'done') {
       // Get all files claimed by this element
-      const claimedByThis: string[] = [];
-      for (const [file, claimers] of claimed) {
-        if (claimers.includes(element.id)) {
-          claimedByThis.push(file);
-        }
-      }
+      const claimedByThis = filesClaimedBy.get(element.id) ?? [];
 
       // For each claimed file, check for stubs
       for (const file of claimedByThis) {
-        const fileOutline = snapshot.files.find(f => f.file === file);
+        const fileOutline = fileOf.get(file);
         if (fileOutline) {
           for (const codeEl of fileOutline.elements) {
             if (codeEl.stub) {
@@ -479,26 +532,32 @@ export function checkPlan(
     // relations never reach the map. Same matching as the view model (matchPlanComponents). A component
     // with no link and no built status is a plan-only idea, not drift, so it is not counted.
     const containerIds = snapshot.containers.map(c => c.id);
+    const byLink = containerLinkMatches(plan, snapshot.containers);   // b1194: the container folder link step
     const taken = new Set<string>([snapshot.system.id, ...containerIds, ...snapshot.components.map(c => c.id)]);
     const unmatched = matchPlanComponents(
       plan,
       snapshot.components.map(c => ({ id: c.id, path: c.path })),
       taken,
-      fqn => (fqn ? scannedContainerFor(fqn, containerIds) : null),
+      fqn => (fqn ? scannedContainerFor(fqn, containerIds, byLink) : null),
     ).unmatched.filter(el => {
       // A test-only component matches no node because folder mode makes none for tests; test-only-component says so.
       if (testOnly.has(el.id)) return false;
+      // b329 EXT-2b: a component under an external is an outside service, never a scanned node of ours.
+      if (isUnderExternal(el.id, elementMap)) return false;
       const st = el.metadata.status;
       return el.links.length > 0 || st === 'done' || st === 'in-progress';
     });
     if (unmatched.length > 0) {
       // info, not warning: `link` writes a component's first link one file at a time, and the safe-write gate
       // refuses an edit that adds a warning, so a warning here would refuse `c4pm plan link <component> <file>`.
+      // b121: the first PLAN_UNMATCHED_SHOWN ids, then `and N more`, so a big plan keeps a short message.
+      const shown = unmatched.slice(0, PLAN_UNMATCHED_SHOWN).map(e => e.id).join(', ');
+      const more = unmatched.length > PLAN_UNMATCHED_SHOWN ? ` and ${unmatched.length - PLAN_UNMATCHED_SHOWN} more` : '';
       findings.push({
         severity: 'info',
         rule: 'plan-unmatched',
         id: unmatched[0].id,
-        message: `${unmatched.length} plan components match no scanned node (link a folder the scan finds): ${unmatched.map(e => e.id).join(', ')}`,
+        message: `${unmatched.length} plan components match no scanned node (link a folder the scan finds): ${shown}${more}`,
       });
       log(TAG, 'plan-unmatched', { count: unmatched.length });
     }
@@ -519,16 +578,25 @@ export function checkPlan(
     }
   }
 
-  // relation-target-missing (b130): a relation from a screen or one of its parts must end at a plan element
+  // relation-target-missing (b130; every relation since b727): both ends of a relation must be plan elements (PS-3.21
+  // full fqns). One finding per missing end: `id` is the end you look from, the message names the missing one.
   for (const rel of plan.relations) {
-    if (owningEntry(rel.from, elementMap) === null || elementMap.has(rel.to)) continue;
-    findings.push({
-      severity: 'warning',
-      rule: 'relation-target-missing',
-      id: rel.from,
-      message: `${rel.from}: relation to '${rel.to}' (${rel.source.file}:${rel.source.line}) matches no plan element`,
-    });
-    log(TAG, 'relation-target-missing', { from: rel.from, to: rel.to });
+    const at = `${rel.source.file}:${rel.source.line}`;
+    if (!elementMap.has(rel.to)) {
+      findings.push({ severity: 'warning', rule: 'relation-target-missing', id: rel.from, message: `${rel.from}: relation to '${rel.to}' (${at}) matches no plan element` });
+      log(TAG, 'relation-target-missing', { from: rel.from, to: rel.to, end: 'to' });
+    }
+    if (!elementMap.has(rel.from)) {
+      findings.push({ severity: 'warning', rule: 'relation-target-missing', id: rel.to, message: `${rel.to}: relation from '${rel.from}' (${at}) matches no plan element` });
+      log(TAG, 'relation-target-missing', { from: rel.from, to: rel.to, end: 'from' });
+    }
+  }
+
+  // extend-target-missing (b727): `extend <fqn>` must name a plan element (its children would hang under nothing).
+  for (const ext of plan.extends ?? []) {
+    if (elementMap.has(ext.fqn)) continue;
+    findings.push({ severity: 'warning', rule: 'extend-target-missing', id: ext.fqn, message: `${ext.fqn}: extend (${ext.source.file}:${ext.source.line}) matches no plan element` });
+    log(TAG, 'extend-target-missing', { fqn: ext.fqn, file: ext.source.file, line: ext.source.line });
   }
 
   findings.sort(compareFindings);
@@ -581,6 +649,9 @@ function testOnlyElements(plan: Plan, claimed: Map<string, string[]>, snapshot: 
 export function checkTestBlocks(plan: Plan, snapshot: Snapshot, ownership: Ownership | null, tests: TestsConfig | undefined): PlanFinding[] {
   const out: PlanFinding[] = [];
   const cases = casesOfSnapshot(snapshot);
+  const byId = planById(plan);
+  // b329 EXT-2b: an external and what it holds are someone else's code: no test of ours to write (planned-not-built), none expected (no-tests).
+  const outside = (el: PlanElement): boolean => isMapActor(el.kind) || isUnderExternal(el.id, byId);
   for (const el of plan.elements) {
     for (const t of el.tests ?? []) {
       if (t.case !== null && !isTestRef(snapshot, t.case)) {
@@ -592,7 +663,7 @@ export function checkTestBlocks(plan: Plan, snapshot: Snapshot, ownership: Owner
         });
         log(TAG, 'test-link-dead', { elementId: el.id, name: t.name, case: t.case });
       }
-      if (t.case !== null || matchPlannedTest(t, cases)) continue;
+      if (t.case !== null || outside(el) || matchPlannedTest(t, cases)) continue;
       out.push({ severity: 'info', rule: 'planned-not-built', id: el.id, message: `test '${t.name}' not written` });
       log(TAG, 'planned-not-built (test)', { elementId: el.id, name: t.name });
     }
@@ -600,7 +671,7 @@ export function checkTestBlocks(plan: Plan, snapshot: Snapshot, ownership: Owner
   if (tests?.noTests !== true) return out;
   const ix = testIndexOf({ snapshot, plan, ownership, tests });
   for (const el of plan.elements) {
-    if (el.kind !== 'component') continue;
+    if (el.kind !== 'component' || outside(el)) continue;
     const treeId = treeIdOfPlan(ix, el);
     if (treeId === null) continue;   // not on the map (a plan-only idea): nothing to test yet
     const attached = testsOf(ix, treeId, { children: true });

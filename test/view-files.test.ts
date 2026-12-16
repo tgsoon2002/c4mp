@@ -1,8 +1,8 @@
 import path from 'path';
 import { runSnapshot } from '../src/index';
 import { buildViewModel } from '../src/view/model';
-import { buildSnapshot } from '../src/snapshot/build';
-import { Plan, PlanElement, BuildInput, Container, FileOutline, FileEdge, SnapshotMeta } from '../src/types';
+import { Plan, PlanElement } from '../src/types';
+import { container, fn, outline, snapshotFor } from './helpers/viewModelBuild';
 
 // P13-T2a: ViewModel.files. Fixture mirrors test/view-model-unit.test.ts's T4/T8 claim-mode scenario,
 // plus two files: shared-only.ts (all functions shared-auto) and lonely.ts (unclaimed, uncalled).
@@ -40,40 +40,20 @@ function buildPlan(): Plan {
   };
 }
 
-function buildInput(): BuildInput {
-  const meta: SnapshotMeta = {
-    tool: 'c4pm@0.1.0',
-    repoPath: '/test/repo',
-    repoName: 'claim-app',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    git: null,
-  };
-  const containers: Container[] = [{ id: 'app', name: 'App', path: '.', tech: 'Node.js', manifest: 'package.json' }];
-  const fn = (name: string, start: number, end: number) => ({
-    name,
-    kind: 'function' as const,
-    startLine: start,
-    endLine: end,
-    lineCount: end - start + 1,
-  });
-  const outlines: FileOutline[] = [
-    {
-      file: 'src/orders/order.ts',
-      lineCount: 20,
-      parseError: false,
-      elements: [fn('createOrder', 1, 7), fn('listOrders', 8, 14), fn('cancelOrder', 15, 20)],
-    },
-    { file: 'src/util.ts', lineCount: 10, parseError: false, elements: [fn('formatDate', 1, 5), fn('parseConfig', 6, 10)] },
-    { file: 'src/shared-only.ts', lineCount: 5, parseError: false, elements: [fn('helper', 1, 5)] },
-    { file: 'src/lonely.ts', lineCount: 5, parseError: false, elements: [fn('orphan', 1, 5)] },
-  ];
-  const fileEdges: FileEdge[] = [{ from: 'src/orders/order.ts', to: 'src/shared-only.ts' }];
-  return { meta, containers, components: [], outlines, imports: [], componentEdges: [], fileEdges };
-}
+const scan = (plan: Plan) => snapshotFor(plan, {
+  meta: { repoName: 'claim-app' }, containers: [container('app', 'App')],
+  outlines: [
+    outline('src/orders/order.ts', [fn('createOrder', 1, 7), fn('listOrders', 8, 14), fn('cancelOrder', 15, 20)]),
+    outline('src/util.ts', [fn('formatDate', 1, 5), fn('parseConfig', 6, 10)]),
+    outline('src/shared-only.ts', [fn('helper', 1, 5)]),
+    outline('src/lonely.ts', [fn('orphan', 1, 5)]),
+  ],
+  fileEdges: [{ from: 'src/orders/order.ts', to: 'src/shared-only.ts' }],
+});
 
 describe('ViewModel.files (P13-T2a)', () => {
   const plan = buildPlan();
-  const snapshot = buildSnapshot(buildInput(), plan);
+  const snapshot = scan(plan);
   const model = buildViewModel(snapshot, 'summary', plan);
   const byPath = new Map(model.files.map((f) => [f.path, f]));
 

@@ -4,6 +4,7 @@ import * as path from 'path';
 import { runSnapshot } from '../src/pipeline';
 import { testFileMatcher, ignoreReachMatcher, DEFAULT_TEST_GLOBS } from '../src/importer/testMatch';
 import { listStoreFiles } from '../src/schema/storeScan';
+import { languageTestGlobs, loadedLanguageIds } from '../src/languages/registry';
 import { saveToHistory, loadManifest, loadFromHistory } from '../src/history/store';
 import { compareSnapshots } from '../src/compare';
 import type { Snapshot, TestsConfig } from '../src/types';
@@ -11,7 +12,9 @@ import type { Snapshot, TestsConfig } from '../src/types';
 // Phase 26 T26-1: config `tests` marks test files; the snapshot gives them role 'test', the store readers skip them.
 
 describe('testFileMatcher: default tests.globs', () => {
-  const isTest = testFileMatcher(undefined);
+  // The default as the scan builds it: the generic names plus every registered language's `testFiles` (b591 H3).
+  const LANGUAGE_GLOBS = languageTestGlobs(loadedLanguageIds());
+  const isTest = testFileMatcher(undefined, LANGUAGE_GLOBS);
   it.each([
     ['src/a.test.ts', true],
     ['src/deep/b.spec.tsx', true],
@@ -34,11 +37,25 @@ describe('testFileMatcher: default tests.globs', () => {
 
   it('the AI guide lists every default (the --tests help points there)', () => {
     const guide = fs.readFileSync(path.join(__dirname, '..', 'guide', 'ai.md'), 'utf8');
-    expect(DEFAULT_TEST_GLOBS.filter((g) => !guide.includes(`\`${g}\``))).toEqual([]);
+    expect([...DEFAULT_TEST_GLOBS, ...LANGUAGE_GLOBS].filter((g) => !guide.includes(`\`${g}\``))).toEqual([]);
+  });
+
+  it('the default is the same set as before the language names moved to the descriptors', () => {
+    expect([...DEFAULT_TEST_GLOBS, ...LANGUAGE_GLOBS].sort()).toEqual([
+      '**/*.test.*', '**/*.spec.*',
+      '**/test/', '**/tests/', '**/Tests/', '**/__tests__/',
+      '**/test_*.py', '**/*_test.*',
+      '**/*Test.php', '**/*Tests.cs', '**/*Test.cs',
+    ].sort());
+  });
+
+  it('without the language globs only the generic names mark tests', () => {
+    const generic = testFileMatcher(undefined, []);
+    expect(['lib/test_utils.py', 'tests/AppTest.php', 'src/FooTest.cs', 'cmd/main_test.go'].map(generic)).toEqual([false, true, false, true]);
   });
 
   it('config globs replace the defaults; ignoreReach has no default', () => {
-    const custom = testFileMatcher({ globs: ['spec/'] });
+    const custom = testFileMatcher({ globs: ['spec/'] }, LANGUAGE_GLOBS);
     expect([custom('spec/a.rb'), custom('src/a.test.ts')]).toEqual([true, false]);
     expect(ignoreReachMatcher(undefined)('src/log.ts')).toBe(false);
     expect(ignoreReachMatcher({ ignoreReach: ['src/log.ts', '**/paths.ts'] })('src/x/paths.ts')).toBe(true);

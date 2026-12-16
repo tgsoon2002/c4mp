@@ -1,0 +1,7 @@
+# grammars/python.wasm: copied unchanged from Project/grammars/python.wasm (b799, scripts/build-grammars.sh).
+file: python.wasm
+package: tree-sitter-python@0.21.0 (its committed src/parser.c, not regenerated)
+abi: 14
+built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+sha256: c9e846584468ad3cc35cd69629df32b77c896b27df562c0a7dbb31165a78e50d  (also in c4mp-pack.json and Project/grammars/SHA256SUMS)
+licence: LICENSE.tree-sitter-python (MIT)

@@ -6,6 +6,7 @@
 //   new generation, C4PM_LIVE.isDirty() -> light 'new' (amber) + a Reload button; the page keeps its state
 //   building -> 'updating' (amber); error -> 'failed' (red); idle -> 'live' (green)
 //   lost server -> 'stopped' (red), retry every 5 s; 401 -> 'stopped', the key is from an earlier run, polling ends
+// C4PM_LIVE.renew() (b1224): called by serve-boot.js when a new serve link was pasted into this page (renewPage).
 // The light is #header[data-live] (style.css draws it); #live-badge holds the same state as text (textContent only).
 (function () {
   'use strict';
@@ -22,7 +23,8 @@
 
   let generation = LIVE.generation; // the one this page shows
   let held = false;                 // a newer generation waits behind unsaved edits
-  let lost = false;                 // b920: the server was gone; its next answer may come from a restarted server
+  let ended = false;                // polling ended on a 401 (the key is from an earlier run)
+  let lost = false;               // b920: the server was gone; its next answer may come from a restarted server
 
   // #header data-live=<state>; #live-badge text. A missing element: that part is skipped.
   function setLiveLight(state, text) {
@@ -66,7 +68,7 @@
   }
 
   function onAnswer(ans) {
-    if (ans.status === 401) { setLiveLight('stopped', RESTARTED); return; }
+    if (ans.status === 401) { ended = true; setLiveLight('stopped', RESTARTED); return; }
     const j = ans.json;
     if (ans.status !== 200 || !j) {
       setLiveLight('failed', 'c4mp serve answered ' + ans.status + '. Retrying.');
@@ -109,6 +111,16 @@
   function pollLive() {
     LIVE.request('GET', 'api/wait?since=' + generation).then(onAnswer, onLost);
   }
+
+  // b1224: serve-boot.js took a new key from the address (requests use it already): reload, unless edits are unsaved. Then the
+  // page stays, with the Reload button, and polls again when the old key had ended the polling.
+  function renewPage() {
+    if (!dirtyNow()) { reloadNow(); return; }
+    held = true;
+    setNew();
+    if (ended) { ended = false; pollLive(); }
+  }
+  LIVE.renew = renewPage;
 
   if (LIVE.error) setLiveLight('failed', FAILED + LIVE.error);
   else setLiveLight('live', LIVE_TEXT);

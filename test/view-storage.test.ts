@@ -173,6 +173,20 @@ describe('plan generate --view storage', () => {
     expect(fs.readFileSync(planFile, 'utf8')).toBe(before);
   });
 
+  it('b1098: two dry runs and --yes announce the same store uids', () => {
+    const { root, planFile } = repo();
+    const uids = (s: string) => [...s.matchAll(/uid '([0-9a-f-]{36})'/g)].map(m => m[1]);
+    const a = c4(root, 'plan', 'generate', '--view', 'storage');
+    const b = c4(root, 'plan', 'generate', '--view', 'storage');
+    expect(a.status).toBe(0);
+    expect(uids(a.stdout).length).toBeGreaterThan(0);
+    expect(uids(b.stdout)).toEqual(uids(a.stdout));
+    const yes = c4(root, 'plan', 'generate', '--view', 'storage', '--yes');
+    expect(yes.status).toBe(0);
+    expect(uids(yes.stdout)).toEqual(uids(a.stdout));
+    expect(uids(fs.readFileSync(planFile, 'utf8'))).toEqual(uids(a.stdout));
+  });
+
   it('io says nothing to generate; a bad view and the storage-only options are refused; arch needs none of them', () => {
     const { root } = repo();
     const io = c4(root, 'plan', 'generate', '--view', 'io');

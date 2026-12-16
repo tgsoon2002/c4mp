@@ -1,0 +1,12 @@
+source "https://rubygems.org"
+
+gemspec
+
+gem "rack", "~> 3.0"
+gem "money-rails"
+
+group :development, :test do
+  gem "rspec", "~> 3.12"
+  gem "minitest", "~> 5.20"
+  gem "rake"
+end

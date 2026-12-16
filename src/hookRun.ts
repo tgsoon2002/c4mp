@@ -5,8 +5,9 @@ import { CMD_NAME } from './constants';
 import { hookRefs, prepareHookDataDir, recordCommit } from './scan/commit';
 import type { CommitRecord } from './scan/commit';
 import { writeProjectView } from './page/viewExport';
-import { withFileLock, LockBusyError } from './util/fileLock';
+import { acquireFileLock, withFileLock, LockBusyError } from './util/fileLock';
 import { writeAtomic } from './util/fsAtomic';
+import { errorText } from './util/text';
 
 /** How long a hook waits for the one before it (same project) before it gives up with 'skipped: busy'. */
 const HOOK_LOCK_WAIT_MS = 10 * 60_000;
@@ -14,6 +15,12 @@ const HOOK_LOCK_WAIT_MS = 10 * 60_000;
 const HOOK_LOCK_MAX_AGE_MS = 6 * 60 * 60_000;
 /** last-hook.txt keeps this many lines, newest last. */
 const HOOK_LOG_LINES = 20;
+/** b1116: the runs waiting to be recorded, one JSON line each (QueuedHook), in the data dir. */
+const HOOK_QUEUE_FILE = 'hook.queue';
+/** b1116: held by the one hook that waits for hook.lock; a hook that finds it held only queues its run and exits. */
+const HOOK_WAIT_FILE = 'hook.wait';
+/** b1116: hook.queue.lock guards a read or write of the small queue file only. */
+const HOOK_QUEUE_LOCK_WAIT_MS = 30_000;
 
 export interface HookOpts {
   store?: string;
@@ -25,6 +32,13 @@ export interface HookOpts {
 }
 
 type HookShas = { head: string | null; origHead: string | null };
+
+/** b1116: one hook run waiting in hook.queue: its kind, the shas git had when it fired, when it fired, a sha read error. */
+interface QueuedHook extends HookShas {
+  kind: 'post-commit' | 'post-merge';
+  at: number;
+  error?: string;
+}
 
 /** A full commit sha as `git rev-parse --verify` prints it. */
 const SHA_RE = /^[0-9a-f]{40}$/;
@@ -68,10 +82,14 @@ interface HookLine {
 /**
  * Logic behind `c4pm hook <kind>` (what the git hooks run in the background).
  * NEVER throws: a failing hook must never block git. Steps: capture HEAD and ORIG_HEAD (before any wait), find the
- * project (no anchor: return, nothing created), then run inside `<dataDir>/hook.lock` (one hook per project at a
- * time; waits up to 10 min, then 'skipped: busy'): Project & scan records the commit (recordCommit), Page build
- * writes the page. Every run with a project appends one line to `<dataDir>/last-hook.txt` (last 20 kept):
- * start, kind, head, refs recorded, drift, page, seconds, peak memory, result ('ok' / 'skipped: busy' / 'failed: msg').
+ * project (no anchor: return, nothing created), append this run to `<dataDir>/hook.queue` (b1116), then take
+ * `<dataDir>/hook.wait` without waiting: when another hook holds it, that hook is waiting and will record this run,
+ * so this one exits at once (rapid commits keep one running and one waiting process, not one per commit). Else wait
+ * for `<dataDir>/hook.lock` (one hook per project at a time; up to 10 min, then 'skipped: busy', the run stays
+ * queued), give hook.wait up, and record every queued run (runQueued): Project & scan records the commit
+ * (recordCommit), Page build writes the page once after the last. Every recorded run appends one line to
+ * `<dataDir>/last-hook.txt` (last 20 kept): start, kind, head, refs recorded, drift, page, seconds, peak memory,
+ * result ('ok' / 'skipped: busy' / 'failed: msg').
  * opts.lockWaitMs: how long to wait for the lock (default 10 min; tests use a short one).
  * opts.head / opts.origHead: the shas the hook block read when git fired the hook (see hookShas).
  */
@@ -98,38 +116,106 @@ export function runHook(kind: string, repoRoot: string, opts: HookOpts = {}): vo
       return;
     }
 
-    const line: HookLine = { kind, head: refs?.head?.slice(0, 7) ?? '-', refs: '-', drift: '-', page: '-', result: 'ok' };
-    const finish = () => appendHookLine(path.join(dataDir, 'last-hook.txt'), startMs, line);
+    // b1116: queue this run's commit, then wait only if no other hook is waiting already: that one records it.
+    const entry: QueuedHook = { kind, head: refs?.head ?? null, origHead: refs?.origHead ?? null, at: startMs };
+    if (refsError) entry.error = errorText(refsError);
+    updateHookQueue(dataDir, queue => [...queue, entry]);
+    let releaseWait: () => void;
+    try {
+      releaseWait = acquireFileLock(path.join(dataDir, HOOK_WAIT_FILE), { waitMs: 0, maxAgeMs: HOOK_LOCK_MAX_AGE_MS });
+    } catch (err) {
+      if (!(err instanceof LockBusyError)) throw err;
+      log('hook', 'queued: the waiting hook records this commit', { kind, repoRoot, head: entry.head });
+      return;
+    }
+
     try {
       withFileLock(path.join(dataDir, 'hook.lock'), () => {
-        try {
-          if (refsError) throw refsError;
-          runLocked(kind, repoRoot, opts, refs, line);
-        } catch (err) {
-          line.result = `failed: ${messageOf(err)}`;
-          log('hook', 'failed', { kind, repoRoot, error: messageOf(err) });
-        } finally {
-          finish(); // inside the lock: two hooks never write the file at once
-        }
+        releaseWait(); // from here a new hook waits in our place; we take only what is queued now
+        runQueued(repoRoot, dataDir, opts);
       }, { waitMs: opts.lockWaitMs ?? HOOK_LOCK_WAIT_MS, maxAgeMs: HOOK_LOCK_MAX_AGE_MS });
     } catch (err) {
-      // the lock itself: held past the wait, or the lock file could not be made
-      line.result = err instanceof LockBusyError ? 'skipped: busy' : `failed: ${messageOf(err)}`;
+      // the lock itself: held past the wait, or the lock file could not be made; the queue stays for the next hook
+      const line = lineOf(entry);
+      line.result = err instanceof LockBusyError ? 'skipped: busy' : `failed: ${errorText(err)}`;
       log('hook', 'not run', { kind, repoRoot, result: line.result });
-      finish();
+      appendHookLine(path.join(dataDir, 'last-hook.txt'), startMs, line);
+    } finally {
+      releaseWait();
     }
   } catch (err) {
-    log('hook', 'failed (swallowed)', { kind, repoRoot, error: messageOf(err) });
+    log('hook', 'failed (swallowed)', { kind, repoRoot, error: errorText(err) });
   }
 }
 
-/** The hook's work while holding the lock; fills `line` as it goes. Throws like the work it does. */
+/**
+ * b1116: the hook runs queued in `<dataDir>/hook.queue` (oldest first) while holding hook.lock: each is recorded and
+ * gets its own last-hook.txt line (its start = when its hook fired); the page is written once, after the last. The
+ * runs taken are then removed from the head of the queue (hooks only append at its end, and only the hook.lock holder
+ * removes). Runs queued after the read are left for the hook waiting next. Never throws for one run: its line says failed.
+ */
+function runQueued(repoRoot: string, dataDir: string, opts: { store?: string }): void {
+  const batch = updateHookQueue(dataDir, queue => queue);
+  const logFile = path.join(dataDir, 'last-hook.txt');
+  batch.forEach((entry, i) => {
+    const line = lineOf(entry);
+    try {
+      if (entry.error !== undefined) throw new Error(entry.error);
+      runLocked(entry.kind, repoRoot, opts, entry, line, i === batch.length - 1);
+    } catch (err) {
+      line.result = `failed: ${errorText(err)}`;
+      log('hook', 'failed', { kind: entry.kind, repoRoot, error: errorText(err) });
+    } finally {
+      appendHookLine(logFile, entry.at, line); // inside the lock: two hooks never write the file at once
+    }
+  });
+  if (batch.length > 0) updateHookQueue(dataDir, queue => queue.slice(batch.length));
+  log('hook', 'queue run', { runs: batch.length });
+}
+
+/** The last-hook.txt fields of a queued run before it starts. */
+function lineOf(entry: QueuedHook): HookLine {
+  return { kind: entry.kind, head: entry.head?.slice(0, 7) ?? '-', refs: '-', drift: '-', page: '-', result: 'ok' };
+}
+
+/**
+ * b1116: read `<dataDir>/hook.queue` (one JSON run per line; lines that are not a run are dropped), write what `fn`
+ * returns when it differs, and return what was read; all inside `hook.queue.lock` (a short wait: only reads and
+ * writes of this small file run inside it).
+ */
+function updateHookQueue(dataDir: string, fn: (queue: QueuedHook[]) => QueuedHook[]): QueuedHook[] {
+  const file = path.join(dataDir, HOOK_QUEUE_FILE);
+  return withFileLock(`${file}.lock`, () => {
+    const queue = readLines(file).map(parseQueued).filter((e): e is QueuedHook => e !== null);
+    const next = fn(queue);
+    if (next !== queue) writeAtomic(file, next.map(e => JSON.stringify(e) + '\n').join(''));
+    return queue;
+  }, { waitMs: HOOK_QUEUE_LOCK_WAIT_MS });
+}
+
+/** One hook.queue line as a run; null when it is not one. */
+function parseQueued(text: string): QueuedHook | null {
+  try {
+    const e = JSON.parse(text) as Partial<QueuedHook>;
+    if (e.kind !== 'post-commit' && e.kind !== 'post-merge') return null;
+    if (typeof e.at !== 'number') return null;
+    const sha = (v: unknown): string | null => (typeof v === 'string' && SHA_RE.test(v) ? v : null);
+    const out: QueuedHook = { kind: e.kind, head: sha(e.head), origHead: sha(e.origHead), at: e.at };
+    if (typeof e.error === 'string') out.error = e.error;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** The hook's work while holding the lock; fills `line` as it goes. writePage false: no page (b1116). Throws like the work it does. */
 function runLocked(
   kind: 'post-commit' | 'post-merge',
   repoRoot: string,
   opts: { store?: string },
   refs: { head: string | null; origHead: string | null } | null,
   line: HookLine,
+  writePage = true,
 ): void {
   const record = recordCommit(repoRoot, kind, {
     store: opts.store,
@@ -153,7 +239,9 @@ function runLocked(
     log('hook', 'merge diff failed', { error: record.driftError });
   }
 
-  if (record.viewOnCommit) {
+  if (record.viewOnCommit && !writePage) {
+    line.page = 'later'; // b1116: a queued run before the last; the last one writes the page
+  } else if (record.viewOnCommit) {
     const outFile = writeProjectView(repoRoot, { store: opts.store });
     line.page = 'written';
     log('hook', 'page refreshed', { outFile, projectDir: record.projectDir });
@@ -211,10 +299,6 @@ function peakMemoryMb(): number {
   const maxRssKb = typeof process.resourceUsage === 'function' ? process.resourceUsage().maxRSS : 0;
   const bytes = maxRssKb > 0 ? maxRssKb * 1024 : process.memoryUsage().rss;
   return Math.round(bytes / (1024 * 1024));
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 function oneLine(text: string): string {

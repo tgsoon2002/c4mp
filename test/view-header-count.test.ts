@@ -1,13 +1,9 @@
 import { withRenderedContainerCount } from '../src/page/html';
-import { parseC4 } from '../src/plan/parser';
 import { buildViewModel } from '../src/view/model';
-import { buildSnapshot } from '../src/snapshot/build';
-import { Plan, BuildInput, Container, FileOutline, SnapshotMeta, ViewModel, ViewNode } from '../src/types';
+import { ViewModel } from '../src/types';
+import { allNodes, fn, outline, planFrom, snapshotFor, viewNode as node } from './helpers/viewModelBuild';
 
 // P14-T5c: the header sentence counts RENDERED container nodes (same rule as the panel chip).
-function node(id: string, kind: string, children: ViewNode[] = []): ViewNode {
-  return { id, kind, name: id, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0 } as unknown as ViewNode;
-}
 
 function modelWith(summary: string, containerCount: number): ViewModel {
   const cs = Array.from({ length: containerCount }, (_, i) => node(`c${i}`, 'container', [node(`k${i}`, 'component')]));
@@ -35,7 +31,6 @@ describe('withRenderedContainerCount (P14-T5c)', () => {
   });
 
   it('(e) real model with a plan-only container: header counts it', () => {
-    const file = '../plans/arch.c4';
     const text = [
       'model {',
       "  sys = system 'Sys' {",
@@ -48,14 +43,14 @@ describe('withRenderedContainerCount (P14-T5c)', () => {
       '  }',
       '}',
     ].join('\n');
-    const r = parseC4(text, file);
-    const plan: Plan = { files: [file], elements: r.elements.sort((a, b) => a.id.localeCompare(b.id)), relations: r.relations, issues: r.issues };
-    const meta: SnapshotMeta = { tool: 'c4pm@0.1.0', repoPath: '/test/x', repoName: 'X', createdAt: '2026-01-01T00:00:00.000Z', git: null };
-    const web: Container = { id: 'web', name: 'Web', path: 'web', tech: 'Node.js', manifest: 'package.json' };
-    const outlines: FileOutline[] = [{ file: 'web/a.ts', lineCount: 3, parseError: false, elements: [{ name: 'f', kind: 'function', startLine: 1, endLine: 3, lineCount: 3 }] }];
-    const input: BuildInput = { meta, containers: [web], components: [{ id: 'web/_root', name: 'Root files', containerId: 'web', path: 'web', files: ['web/a.ts'] }], outlines, imports: [], componentEdges: [], fileEdges: [] };
-    const model = buildViewModel(buildSnapshot(input, plan), 'X — 1 containers, 0 components', plan);
-    const rendered = (function count(n: ViewNode): number { return (n.kind === 'container' ? 1 : 0) + n.children.reduce((s, c) => s + count(c), 0); })(model.root);
+    const plan = planFrom(text);
+    const snap = snapshotFor(plan, {
+      meta: { repoPath: '/test/x', repoName: 'X' }, containers: [{ id: 'web', name: 'Web', path: 'web', tech: 'Node.js', manifest: 'package.json' }],
+      components: [{ id: 'web/_root', name: 'Root files', containerId: 'web', path: 'web', files: ['web/a.ts'] }],
+      outlines: [outline('web/a.ts', [fn('f', 1, 3)])],
+    });
+    const model = buildViewModel(snap, 'X — 1 containers, 0 components', plan);
+    const rendered = allNodes(model.root).filter((n) => n.kind === 'container').length;
     // Phase 34 F1: the scanned 'web' holds no claimed code, so only the plan container is drawn and counted.
     expect(rendered).toBe(1);
     expect(withRenderedContainerCount(model).summary).toBe('X — 1 container, 0 components');

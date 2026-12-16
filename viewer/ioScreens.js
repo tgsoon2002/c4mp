@@ -360,6 +360,23 @@
     }
   }
 
+  // b1205: a screen title in `room` px: at font size fs when it fits, else at the smaller size that fits (not below minFs, default
+  // 60 % of fs and at least 7 px), else cut with an ellipsis at minFs. Returns { text, fs }; leaves ctx.font at that size.
+  function fitTitle(dc, text, weight, fs, room, minFs) {
+    const { ctx } = dc, lo = Math.min(fs, minFs || Math.max(7, fs * 0.6));
+    ctx.font = `${weight} ${fs}px ${dc.font}`;
+    const w = ctx.measureText(text).width;
+    if (w <= room) return { text, fs };
+    // text width is about linear in the size: start at the proportional size, step down 0.25 px for the rounding of the glyphs
+    let f = Math.max(lo, Math.floor(fs * room / w * 4) / 4);
+    for (;;) {
+      ctx.font = `${weight} ${f}px ${dc.font}`;
+      if (ctx.measureText(text).width <= room) return { text, fs: f };
+      if (f <= lo) return { text: dc.fit(text, room) || text, fs: f };
+      f = Math.max(lo, f - 0.25);
+    }
+  }
+
   function drawScreen(dc, band, e, lvl) {
     const { ctx, C, cam } = dc, s = cam.s, sh = band.shapes[e.fqn], W = worldRect(band, e.fqn), R = dc.toPx(W);
     if (dc.offScreen({ x: R.x - 40, y: R.y - 40, w: R.w + 80, h: R.h + 80 })) return;
@@ -378,12 +395,20 @@
     ctx.strokeStyle = C.screenLine; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(R.x, R.y + tbH); ctx.lineTo(R.x + R.w, R.y + tbH); ctx.stroke();
     ctx.restore();
     if (tbH >= 14) {
-      const fs = Math.min(14, tbH * 0.5), title = dc.fit(e.title, R.w * (sh.dev === 'phone' ? 0.8 : 0.55)) || e.title;
-      ctx.fillStyle = C.ink; ctx.font = `700 ${fs}px ${dc.font}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(title, R.x + 8 * s, R.y + tbH / 2);
-      titleTail(dc, band, e, sh, R, tbH, R.x + 16 * s + ctx.measureText(title).width);
+      // b1205: the title takes the whole bar (it was held to 55 %: 'Order confir…'), less the room of the badge's short mark;
+      // the viewport size and the long badge text follow only when they still fit (titleTail)
+      const fs = Math.min(14, tbH * 0.5), mark = band.mark ? band.mark[e.fqn] : undefined;
+      let room = R.w - 16 * s;
+      if (MARK_SHORT[mark]) { const mf = Math.min(10, tbH * 0.42); ctx.font = `600 ${mf}px ${dc.font}`; room -= ctx.measureText(MARK_SHORT[mark]).width + mf * 1.2 + 6 * s; }
+      const t = fitTitle(dc, e.title, 700, fs, room);
+      ctx.fillStyle = C.ink; ctx.font = `700 ${t.fs}px ${dc.font}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(t.text, R.x + 8 * s, R.y + tbH / 2);
+      titleTail(dc, band, e, sh, R, tbH, R.x + 16 * s + ctx.measureText(t.text).width);
     } else {
-      const fs = clamp(R.w / 7, 9, 12), title = dc.fit(e.title, SW * 1.3 * s) || e.title;
+      // b1205: written above a small frame, centred; it may run into the gap between the columns (most of COLGAP) and shrinks
+      // down to 6 px, the size from which the view draws region and control names, before it is cut
+      const t = fitTitle(dc, e.title, 600, clamp(R.w / 7, 9, 12), Math.max(R.w, SW * s) + COLGAP * 0.8 * s, 6);
+      const fs = t.fs, title = t.text;
       ctx.fillStyle = C.ink; ctx.font = `600 ${fs}px ${dc.font}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
       ctx.fillText(title, R.x + R.w / 2, R.y - 4);
       const mark = band.mark ? band.mark[e.fqn] : undefined;

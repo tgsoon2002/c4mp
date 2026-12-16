@@ -1,8 +1,7 @@
 import path from 'path';
 import { buildView, renderViewHtml } from '../src/page/html';
 import { TOOL_VERSION } from '../src/constants';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
+import { byId as el, type FakeEl, type HarnessResult, runViewerScripts, win } from './helpers/viewer-harness';
 
 // P20-T11 (b232): the settings popup (gear) and the C4PM_SETTINGS module, run in the fake DOM.
 
@@ -10,7 +9,7 @@ const IDS = ['btn-details', 'details-pop', 'btn-gear', 'settings-pop', 'search-m
 
 // oldPage: a page built before P33, its data has no toolVersion.
 // live: a fake C4PM_LIVE (a served page, b646); none = the static page.
-function setup(store: Record<string, string> = {}, storage?: unknown, oldPage = false, live?: unknown) {
+function setup(store: Record<string, string> = {}, storage?: unknown, oldPage = false, live?: unknown, extra: Record<string, unknown> = {}) {
   const { model } = buildView({ repo: path.join(__dirname, 'fixtures/sample-v2') });
   const ls = storage ?? {
     getItem: (k: string) => (k in store ? store[k] : null),
@@ -19,7 +18,7 @@ function setup(store: Record<string, string> = {}, storage?: unknown, oldPage = 
   };
   let html = renderViewHtml(model);
   if (oldPage) html = html.replace(`,"toolVersion":${JSON.stringify(TOOL_VERSION)}`, '');
-  const h = runViewerScripts(html, { extraIds: IDS, globals: live ? { localStorage: ls, C4PM_LIVE: live } : { localStorage: ls } });
+  const h = runViewerScripts(html, { extraIds: IDS, globals: { ...(live ? { localStorage: ls, C4PM_LIVE: live } : { localStorage: ls }), ...extra } });
   // the fake DOM does not read the markup's `hidden` attribute: both popups start hidden, as in the page
   // and has no Node.contains: give the four popup elements one
   const has = (a: any, b: any): boolean => a === b || (a.children ?? []).some((c: any) => has(c, b));
@@ -32,8 +31,6 @@ function setup(store: Record<string, string> = {}, storage?: unknown, oldPage = 
 }
 
 const doc = (h: HarnessResult) => h.sandbox.document as any;
-const win = (h: HarnessResult) => h.sandbox.window as any;
-const el = (h: HarnessResult, id: string): FakeEl => doc(h).getElementById(id);
 const settings = (h: HarnessResult) => win(h).C4PM_SETTINGS;
 const pop = (h: HarnessResult) => el(h, 'settings-pop');
 const choice = (h: HarnessResult, text: string): FakeEl => pop(h).querySelectorAll('button').find(b => b.textContent === text)!;
@@ -193,6 +190,39 @@ describe('P20-T11 settings popup', () => {
     expect(() => settings(h).setStatus('nope', () => 'x')).toThrow('no status line');
     expect(() => settings(h).setStatus('link', 'x' as any)).toThrow('fn must be a function');
   });
+
+  // b1204: another window wrote c4mp.settings; the 'storage' event makes this one follow live (no save of its own).
+  it('a theme change stored by another window is applied live (storage event): data-theme, popup, onChange; no write back', () => {
+    const { h, store } = setup();
+    const seen: string[] = [];
+    settings(h).onChange((k: string, v: string) => seen.push(k + '=' + v));
+    const writes: string[] = [];
+    const other = (value: string | null) => {
+      if (value === null) delete store['c4mp.settings']; else store['c4mp.settings'] = value;
+      const before = store['c4mp.settings'];
+      h.fireWindowEvent('storage', { type: 'storage', key: 'c4mp.settings', newValue: value });
+      if (store['c4mp.settings'] !== before) writes.push(String(store['c4mp.settings']));
+    };
+    other(JSON.stringify({ theme: 'dark', search: 'names' }));
+    expect(theme(h)).toBe('dark');
+    expect(settings(h).get('theme')).toBe('dark');
+    expect(choice(h, 'Dark').getAttribute('aria-pressed')).toBe('true');
+    expect(seen).toEqual(['theme=dark']);
+    other(JSON.stringify({ theme: 'light', search: 'content' }));
+    expect(theme(h)).toBe('light');
+    expect(seen).toEqual(['theme=dark', 'theme=light', 'search=content']);
+    // another key, or the same value again: nothing happens
+    h.fireWindowEvent('storage', { type: 'storage', key: 'c4mp.leftWidth', newValue: '300' });
+    other(JSON.stringify({ theme: 'light', search: 'content' }));
+    expect(seen.length).toBe(3);
+    // unparsable: this page keeps its values; removed: the defaults, as at load
+    other('{not json');
+    expect(theme(h)).toBe('light');
+    other(null);
+    expect(theme(h)).toBeUndefined();
+    expect(settings(h).get('search')).toBe('names');
+    expect(writes).toEqual([]);
+  });
 });
 
 // b646 (SV13b): in a served page the file (C4PM_LIVE.settings) wins at load and changes are pushed.
@@ -259,4 +289,81 @@ describe('served page (b646)', () => {
     expect(texts(liveSetup({}).h).some(t => t.startsWith('Kept in your c4mp settings file'))).toBe(true);
     expect(texts(setup().h).some(t => t.startsWith('Kept in this browser only'))).toBe(true);
   });
+});
+
+// Phase 17 E9 S4 (K b1137): the host sets the theme for THIS page only: nothing saved, nothing pushed.
+describe('page-only theme from the VS Code host (E9 S4)', () => {
+  const parent = { postMessage: () => undefined };
+  const hostGlobals = () => ({ parent, location: { href: 'http://x/', search: '?host=vscode', hash: '' } });
+  const send = (h: HarnessResult, data: unknown) => h.fireWindowEvent('message', { source: parent, data });
+  const saved = (store: Record<string, string>) => (store['c4mp.settings'] ? JSON.parse(store['c4mp.settings']) : null);
+
+  it('(a) a setting message in a served page: data-theme dark, get dark, zero requests, nothing in localStorage', () => {
+    const { h, store, calls } = (() => {
+      const r = liveSetupForHost();
+      return r;
+    })();
+    send(h, { c4mp: 'setting', key: 'theme', value: 'dark' });
+    expect(theme(h)).toBe('dark');
+    expect(settings(h).get('theme')).toBe('dark');
+    h.flushTimers();
+    expect(calls.length).toBe(0);
+    expect(saved(store)).toBeNull();
+  });
+
+  it('(b) then a popup click on Light: one PUT with theme light, localStorage holds light', () => {
+    const { h, store, calls } = liveSetupForHost();
+    send(h, { c4mp: 'setting', key: 'theme', value: 'dark' });
+    choice(h, 'Light').click();
+    h.flushTimers();
+    expect(calls.length).toBe(1);
+    expect(calls[0].b.settings.theme).toBe('light');
+    expect(saved(store).theme).toBe('light');
+    expect(theme(h)).toBe('light');
+  });
+
+  it('(c) after (a), a change of help sends the SAVED theme (system), not dark', () => {
+    const { h, store, calls } = liveSetupForHost();
+    send(h, { c4mp: 'setting', key: 'theme', value: 'dark' });
+    settings(h).set('help', 'hide');
+    h.flushTimers();
+    expect(calls.length).toBe(1);
+    expect(calls[0].b.settings.theme).toBe('system');
+    expect(saved(store).theme).toBe('system');
+    expect(theme(h)).toBe('dark');
+  });
+
+  it('(d) static page: set(theme, dark, persist false) writes nothing and applies; choosing the saved value re-applies', () => {
+    const { h, store } = setup();
+    settings(h).set('theme', 'dark', { persist: false });
+    expect(theme(h)).toBe('dark');
+    expect(saved(store)).toBeNull();
+    settings(h).set('theme', 'system');   // equals the saved value but a page-only value was set: it still re-applies the page
+    expect(theme(h) ?? null).toBeNull();
+    expect(settings(h).get('theme')).toBe('system');
+  });
+
+  it('(e) a bad value throws; the onChange listeners run for a page-only change', () => {
+    const { h } = setup();
+    expect(() => settings(h).set('theme', 'bad', { persist: false })).toThrow('cannot be bad');
+    const seen: string[] = [];
+    settings(h).onChange((k: string, v: string) => seen.push(k + '=' + v));
+    settings(h).set('theme', 'light', { persist: false });
+    settings(h).set('theme', 'light', { persist: false });
+    expect(seen).toEqual(['theme=light']);
+  });
+
+  function liveSetupForHost() {
+    const store: Record<string, string> = {};
+    const calls: Array<{ m: string; p: string; b: any }> = [];
+    const live = {
+      generation: 1, stamps: {}, settings: {}, error: null, dirty: () => {}, isDirty: () => false,
+      request: (m: string, p: string, b: any) => {
+        if (p !== 'api/settings') return new Promise(() => {});
+        calls.push({ m, p, b });
+        return Promise.resolve({ status: 200, json: { ok: true } });
+      },
+    };
+    return { ...setup(store, undefined, false, live, hostGlobals()), calls };
+  }
 });

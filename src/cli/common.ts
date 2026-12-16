@@ -10,14 +10,16 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Command } from 'commander';
 import { cmdError } from '../services/planState';
-import { newProjectBesideOthers } from '../scan/project';
+import { defaultRepoRoot, isSameOrInside, newProjectBesideOthers, repoDefault } from '../scan/project';
 import type { NewProjectBesideOthers } from '../scan/project';
 import type { Candidate, CmdError, Opts, WriteReport } from '../services/planState';
-import type { BoardItem, C4pmConfig, PlanFinding, ViewName } from '../types';
+import type { BoardItem, C4pmConfig, PlanFinding, RenameSite, ViewName } from '../types';
 import { CMD_NAME, LEGACY_CMD_NAME, VIEW_NAMES } from '../constants';
 import { noteOnce } from '../env';
 import { failureCode, guardedWriteJson, thrownOutcome } from '../query/guardedWrite';
 import type { GuardedOutcome } from '../query/guardedWrite';
+import { commitAsked, commitBoardFile, commitMessage, commitNeedsYes, printCommitReport } from './boardCommit';
+import { errorText } from '../util/text';
 
 // b462: the error shape lives with the Plan editing service (src/services/planState.ts); the commands keep importing it here.
 export { cmdError };
@@ -39,7 +41,7 @@ export interface PlanEditDeps {
 export { NO_PLAN_MESSAGE } from '../query/planShow';
 
 /** Printed by the read commands when the repo has no board file. */
-export const NO_BOARD_MESSAGE = 'no board file (c4mp board add --repo R --title T --kind task --yes to start one)';
+export const NO_BOARD_MESSAGE = 'no board file (c4mp board create <id> --name "<name>" --repo R --yes starts one; it also makes .c4mp/ when the repo has none)';
 
 /** One text line for an item: `b12  bug  in-progress  K  Fix header  due 2026-10-30  [api, billing]  -> 2 links`. */
 export function formatBoardItemLine(i: BoardItem): string {
@@ -125,24 +127,32 @@ export function emitThrown(opts: Opts, command: string, err: unknown): number {
  * Run one guarded write (`op` gets the repo root and --yes; it runs the operation and writes only with --yes) and print
  * the dry run or what was written: text, or with --json one object `{ok, command, dryRun, written, file, changes, minted?, error}`.
  * Returns the exit code (never process.exit). Any refusal, unreadable file, concurrent change or rollback becomes one failure report (exit 1).
+ * b1166: with --commit (needs --yes) the written board file is then git-committed alone (boardCommit.ts; `subject` goes into
+ * the generated message); --json adds a `commit` key; a failed commit keeps the write and returns 1.
  */
-export function runGuardedWrite(opts: Opts, command: string, op: (repo: string, yes: boolean) => GuardedOutcome): number {
+export function runGuardedWrite(opts: Opts, command: string, op: (repo: string, yes: boolean) => GuardedOutcome, subject?: string): number {
+  const needsYes = commitNeedsYes(opts);   // b1166
+  if (needsYes) return emitFailure(opts, command, needsYes);
   try {
     const repoRoot = path.resolve(opts.repo as string);
     const yes = opts.yes === true;
     const outcome = op(repoRoot, yes);
     if ('error' in outcome) return emitFailure(opts, command, outcome.error, outcome.reasons);
+    const commit = yes && commitAsked(opts)
+      ? commitBoardFile(path.resolve(repoRoot, outcome.file), outcome.written, commitMessage(opts, command, subject, outcome.result.minted))
+      : null;
     if (opts.json) {
-      console.log(JSON.stringify(guardedWriteJson(command, outcome, yes), null, 2));
-      return 0;
+      console.log(JSON.stringify(commit ? { ...guardedWriteJson(command, outcome, yes), commit: commit.report } : guardedWriteJson(command, outcome, yes), null, 2));
+      return commit?.code ?? 0;
     }
     if (!outcome.changed) {
       console.log('nothing to change');
-      return 0;
+    } else {
+      for (const l of outcome.result.lines) console.log(l);
+      console.log(yes ? `written: ${outcome.file}` : 'dry run: nothing written. Add --yes to apply.');
     }
-    for (const l of outcome.result.lines) console.log(l);
-    console.log(yes ? `written: ${outcome.file}` : 'dry run: nothing written. Add --yes to apply.');
-    return 0;
+    if (commit) printCommitReport(commit.report);
+    return commit?.code ?? 0;
   } catch (err) {
     return emitThrown(opts, command, err);
   }
@@ -162,6 +172,8 @@ export function emitResult(opts: Opts, r: WriteReport): number {
   out.push(r.headline ?? `${r.command}${r.target ? ` ${r.target.fqn}${r.target.uid ? `  (uid ${r.target.uid})` : ''}` : ''}`);
   for (const f of r.files) out.push(f.diff.replace(/\n$/, ''));
   out.push(...moveLines(r));
+  if (r.renamed) out.push(...siteBlock('renamed', r.renamed, 'kind'));
+  if (r.unproven) out.push(...siteBlock('same name, not proven', r.unproven, 'caller',r.unproven.length > 0 ? '  add --all-matches to rename these too' : undefined));
   for (const [label, list] of [['new findings', r.findings.new], ['fixed findings', r.findings.fixed]] as const) {
     if (list.length === 0) continue;
     out.push(`${label}:`);
@@ -181,6 +193,16 @@ export function emitResult(opts: Opts, r: WriteReport): number {
 }
 
 const MAX_MENTION_LINES = 20;
+
+/** One rename site list (edit rename): `<label> (N):`, one `file:line:column kind[ caller]` line each, capped, then the hint. */
+function siteBlock(label: string, sites: RenameSite[], what: 'kind' | 'caller', hint?: string): string[] {
+  const lines = [`${label} (${sites.length}):`];
+  lines.push(...sites.slice(0, MAX_MENTION_LINES).map(s => `  ${s.file}:${s.line}:${s.column} ${(what === 'caller' && s.caller) || s.kind}`));
+  if (sites.length > MAX_MENTION_LINES) lines.push(`  ... ${sites.length - MAX_MENTION_LINES} more (use --json for all)`);
+  if (hint) lines.push(hint);
+  return lines;
+}
+
 const fileName = (f: string) => f.slice(f.lastIndexOf('/') + 1);
 
 /**
@@ -210,8 +232,8 @@ function moveLines(r: WriteReport): string[] {
 }
 
 /**
- * Run `fn` with console.log sent to stderr: log() (src/log.ts) prints debug lines to stdout when C4MP_DEBUG is set,
- * and stdout must carry only the result.
+ * Run `fn` with console.log sent to stderr, so stdout carries only the result. log() (src/log.ts) already writes its
+ * debug lines to stderr (b745); this guards any other console.log inside `fn`.
  */
 export function withQuietLogs<T>(fn: () => T): T {
   const stdoutLog = console.log;
@@ -228,7 +250,7 @@ export function runAction(opts: Opts, command: string, body: () => number): void
   try {
     process.exitCode = body();
   } catch (err) {
-    process.exitCode = emitError(opts, command, cmdError('invalid', err instanceof Error ? err.message : String(err)));
+    process.exitCode = emitError(opts, command, cmdError('invalid', errorText(err)));
   }
 }
 
@@ -242,6 +264,25 @@ export function commandPath(cmd: Command): string {
   const names: string[] = [];
   for (let c: Command | null = cmd; c !== null && c.parent !== null; c = c.parent) names.unshift(c.name());
   return names.join(' ');
+}
+
+/**
+ * b1094: the commands that never read code (no --lang option, no scan): the board and sim groups, the plan commands
+ * that only touch the .c4 text, the stored-snapshot commands and the setup commands. Their preAction starts the
+ * built-in languages only, so a language pack the repo's config or lock names (its JavaScript) is never loaded for
+ * them; every other command prepares the project's languages as before. Keys: the command path (`board list`) or a
+ * whole group (`board`).
+ */
+const COMMANDS_WITHOUT_CODE = new Set([
+  'board', 'sim', 'plan tree', 'plan ids', 'plan remove', 'plan apply-layout', 'snapshots', 'diff', 'guide',
+  'config init', 'init', 'install', 'uninstall', 'migrate', 'uninstall-hooks',
+]);
+
+/** b1094: true when the command reads code and so needs the project's languages (packs included) prepared. */
+export function commandReadsCode(cmd: Command): boolean {
+  const full = commandPath(cmd);
+  const group = full.split(' ')[0];
+  return !COMMANDS_WITHOUT_CODE.has(full) && !COMMANDS_WITHOUT_CODE.has(group);
 }
 
 /** True for a folder (a symlink to one counts); false for a file, a missing path or one that cannot be read. */
@@ -280,15 +321,31 @@ export function noteOtherProjects(repo: string): void {
  * sub-folder of a repo is fine (findAnchor still walks up from it). Commands without --repo pass untouched.
  */
 export function checkRepoOption(cmd: Command): void {
-  const opts = cmd.opts();
+  const opts = cmd.optsWithGlobals();   // LP-5: `languages list --json` gets --json from the group
   const repo = opts.repo;
   if (typeof repo !== 'string') return;
+  // b1164: no --repo on the command line and C4MP_REPO set -> the default is that variable's folder; name it, not --repo.
+  const fromEnv = cmd.getOptionValueSourceWithGlobals('repo') === 'default' ? repoDefault() : null;
+  const envName = fromEnv?.source === 'env' ? fromEnv.name ?? 'C4MP_REPO' : null;
   if (!isDirectory(repo)) {
     const json = opts.json === true || opts.format === 'json';
-    emitError({ json }, commandPath(cmd), cmdError('invalid', `--repo is not a directory: ${repo}`));
-    throw new CommandRefused(`--repo is not a directory: ${repo}`);
+    const what = envName ? `${envName} is not a directory: ${repo} (unset it or give --repo)` : `--repo is not a directory: ${repo}`;
+    emitError({ json }, commandPath(cmd), cmdError('invalid', what));
+    throw new CommandRefused(what);
   }
+  if (envName) noteEnvRepo(envName, repo);
   if (cmd.name() !== 'init') noteOtherProjects(repo);
+}
+
+/**
+ * b1164: one stderr note when C4MP_REPO picked the repo and the working folder belongs to another one (the walk-up from
+ * it is neither that folder nor holds it), so a stale variable in a shell or an agent's worktree cannot write to
+ * the wrong board unnoticed. Silent with --json and C4MP_NO_NOTES=1 (noteOnce).
+ */
+export function noteEnvRepo(envName: string, repo: string): void {
+  const walk = defaultRepoRoot();
+  if (isSameOrInside(walk, repo)) return;
+  noteOnce('env-repo', `note: using ${envName}=${repo} (the working folder belongs to ${walk}); give --repo to override`);
 }
 
 /** Phase 32 (ED-2): all of stdin as utf8 text (the new code of `c4mp edit`). The one place a command reads stdin. */

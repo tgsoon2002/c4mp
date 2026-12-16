@@ -1,37 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { Command } from 'commander';
+import { captureCli } from './cliCapture';
 import { registerBoardCommands } from '../../src/cli/board';
 import { boardFileFor } from '../../src/board/load';
 import { requireProject } from '../../src/outputs';
-import { makeRepo } from './planEditHarness';
-import type { CliRun } from './planEditHarness';
+import { tmpDir, makeTree } from './tmp';
+import { boardItem } from './boardItems';
+import type { BoardFile } from '../../src/types';
 
 /** In-process runner of `c4pm board ...` (registerBoardCommands only). */
-export async function runBoardCli(args: string[]): Promise<CliRun> {
-  const program = new Command();
-  program.exitOverride();
-  registerBoardCommands(program);
-  const out: string[] = [];
-  const err: string[] = [];
-  const log = console.log;
-  const error = console.error;
-  console.log = (...a: unknown[]) => { out.push(a.join(' ')); };
-  console.error = (...a: unknown[]) => { err.push(a.join(' ')); };
-  process.exitCode = undefined;
-  try {
-    await program.parseAsync(['node', 'c4pm', 'board', ...args]);
-  } catch (e) {
-    err.push(e instanceof Error ? e.message : String(e));
-    process.exitCode = 1;
-  } finally {
-    console.log = log;
-    console.error = error;
-  }
-  const code = typeof process.exitCode === 'number' ? process.exitCode : 0;
-  process.exitCode = undefined;
-  return { stdout: out.join('\n'), stderr: err.join('\n'), code };
-}
+export const runBoardCli = captureCli(registerBoardCommands, ['board']);
 
 export const PLAN_WITH_UIDS = [
   'model {',
@@ -43,8 +21,7 @@ export const PLAN_WITH_UIDS = [
   '',
 ].join('\n');
 
-const item = (id: string, over: Record<string, unknown> = {}) =>
-  ({ id, title: `T ${id}`, kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [], ...over });
+const item = boardItem;
 
 /** Two boards, nesting, dependsOn (also across boards), a custom group, an overdue item and a dead link. */
 export const START_BOARD = {
@@ -63,15 +40,24 @@ export const START_BOARD = {
   ],
 };
 
-export interface BoardRepo { root: string; file: string; text: () => string }
+export interface BoardRepo { root: string; file: string; text: () => string; data: () => BoardFile }
 
-/** Tmp repo with a plan (uids u-api, u-web) and, unless `board` is null, `board/board.json`. */
-export function makeBoardRepo(prefix: string, board: unknown = START_BOARD): BoardRepo {
-  const repo = makeRepo(prefix, { 'a.c4': PLAN_WITH_UIDS });
-  const file = boardFileFor(requireProject(repo.root));
+/**
+ * Tmp repo (tmpDir, so removed after the test file; `.git` marker) with a plan in the plan folder (PLAN_WITH_UIDS:
+ * uids u-api, u-web; `plan`: other plan text, or false for an empty plan folder) and, unless `board` is null,
+ * `board/board.json` (a string is written as is: broken-file tests). text() / data() read the board file back.
+ */
+export function makeBoardRepo(prefix: string, board: unknown = START_BOARD, opts: { plan?: string | false } = {}): BoardRepo {
+  const root = tmpDir(prefix);
+  fs.mkdirSync(path.join(root, '.git'));
+  const project = requireProject(root);
+  fs.mkdirSync(project.planDir, { recursive: true });
+  if (opts.plan !== false) makeTree(project.planDir, { 'a.c4': opts.plan ?? PLAN_WITH_UIDS });
+  const file = boardFileFor(project);
   if (board !== null) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(board, null, 2) + '\n');
+    fs.writeFileSync(file, typeof board === 'string' ? board : JSON.stringify(board, null, 2) + '\n');
   }
-  return { root: repo.root, file, text: () => fs.readFileSync(file, 'utf8') };
+  const text = () => fs.readFileSync(file, 'utf8');
+  return { root, file, text, data: () => JSON.parse(text()) as BoardFile };
 }

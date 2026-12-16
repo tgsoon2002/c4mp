@@ -25,7 +25,6 @@ const PLAN = [
 
 let repo: ReturnType<typeof makeRepo>;
 beforeEach(() => { repo = makeRepo('c4mp-tree-', { 'a.c4': PLAN }); });
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const tree = (...args: string[]) => runPlanCli(['plan', 'tree', ...args, '--repo', repo.root]);
 
@@ -139,7 +138,6 @@ describe('c4mp plan tree', () => {
     const noPlan = await runPlanCli(['plan', 'tree', 'c2', 'api', '--repo', none.root]);
     expect(noPlan.code).toBe(1);
     expect(noPlan.stderr).toContain('no .c4 files found; run c4mp plan generate to start a plan');
-    fs.rmSync(none.root, { recursive: true, force: true });
   });
 
   it('writes nothing: listing and plan bytes identical', async () => {

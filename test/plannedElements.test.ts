@@ -121,12 +121,6 @@ describe('resolvePlannedParent', () => {
     expect(hit).toEqual({ parentId: 'billing', via: 'fqn' });
   });
 
-  test('fqn wins over a linked file node', () => {
-    const p = plannedWith('billing', 'src/a.ts');
-    const hit = resolvePlannedParent(p, ctxOf({ nodeIds: new Set(['billing']), fileNodeIds: new Set(['src/a.ts']) }));
-    expect(hit).toEqual({ parentId: 'billing', via: 'fqn' });
-  });
-
   test('folder mode, link to a scanned file: via file', () => {
     const byId = new Map(extractPlannedCode(fixturePlan()).map(p => [p.element.id, p]));
     const stub = byId.get('reports.stub_fn')!;
@@ -134,36 +128,25 @@ describe('resolvePlannedParent', () => {
     expect(hit).toEqual({ parentId: stub.link!.path, via: 'file' });
   });
 
-  test('folder mode, link to a file not yet scanned inside a scanned folder: via folder', () => {
-    const p = plannedWith('shop', 'api/services/new.ts');
-    const hit = resolvePlannedParent(p, ctxOf({ components: [{ id: 'shop/services', path: 'api/services' }] }));
-    expect(hit).toEqual({ parentId: 'shop/services', via: 'folder' });
-  });
-
-  test('link-less element whose parent component links api/services/: via parent-link', () => {
-    const p = plannedWith('shop', null);
-    const hit = resolvePlannedParent(p, ctxOf({
+  test.each<[string, string, string | null, Partial<ParentCtx>, ReturnType<typeof resolvePlannedParent>]>([
+    ['fqn wins over a linked file node', 'billing', 'src/a.ts',
+      { nodeIds: new Set(['billing']), fileNodeIds: new Set(['src/a.ts']) }, { parentId: 'billing', via: 'fqn' }],
+    ['folder mode, link to a file not yet scanned inside a scanned folder: via folder', 'shop', 'api/services/new.ts',
+      { components: [{ id: 'shop/services', path: 'api/services' }] }, { parentId: 'shop/services', via: 'folder' }],
+    ['link-less element whose parent component links api/services/: via parent-link', 'shop', null, {
       components: [{ id: 'shop/services', path: 'api/services' }],
       parentLinkPaths: parent => (parent === 'shop' ? ['api/services/'] : []),
-    }));
-    expect(hit).toEqual({ parentId: 'shop/services', via: 'parent-link' });
+    }, { parentId: 'shop/services', via: 'parent-link' }],
+    ['longest prefix wins: api/services over api', 'shop', 'api/services/x.ts',
+      { components: [{ id: 'api', path: 'api' }, { id: 'api/services', path: 'api/services' }] }, { parentId: 'api/services', via: 'folder' }],
+  ])('%s', (_title, parent, link, ctx, expected) => {
+    expect(resolvePlannedParent(plannedWith(parent, link), ctxOf(ctx))).toEqual(expected);
   });
 
-  test('nothing matches: null', () => {
-    const p = plannedWith('shop', 'other/x.ts');
-    expect(resolvePlannedParent(p, ctxOf({ components: [{ id: 'a', path: 'api/services' }] }))).toBeNull();
-  });
-
-  test('prefix boundary: api/services2 does not match api/services', () => {
-    const p = plannedWith('shop', 'api/services2/x.ts');
-    expect(resolvePlannedParent(p, ctxOf({ components: [{ id: 'a', path: 'api/services' }] }))).toBeNull();
-  });
-
-  test('longest prefix wins: api/services over api', () => {
-    const p = plannedWith('shop', 'api/services/x.ts');
-    const hit = resolvePlannedParent(p, ctxOf({
-      components: [{ id: 'api', path: 'api' }, { id: 'api/services', path: 'api/services' }],
-    }));
-    expect(hit).toEqual({ parentId: 'api/services', via: 'folder' });
+  test.each([
+    ['nothing matches: null', 'other/x.ts'],
+    ['prefix boundary: api/services2 does not match api/services', 'api/services2/x.ts'],
+  ])('%s', (_title, link) => {
+    expect(resolvePlannedParent(plannedWith('shop', link), ctxOf({ components: [{ id: 'a', path: 'api/services' }] }))).toBeNull();
   });
 });

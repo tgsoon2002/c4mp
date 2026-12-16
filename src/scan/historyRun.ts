@@ -10,7 +10,8 @@ import { loadManifest, saveToHistory, historyDir } from '../history/store';
 import { toId } from '../names';
 import { HistoryEntry, C4pmConfig } from '../types';
 import { log } from '../log';
-import { isAlive } from '../util/fileLock';
+import { isAlive, LockBusyError } from '../util/fileLock';
+import { errorText } from '../util/text';
 
 /**
  * Prefix of the per-commit export dirs in os.tmpdir(); the start-of-run sweep matches only this prefix.
@@ -39,7 +40,14 @@ export interface HistoryRunOptions {
   quiet?: boolean;
 }
 
-export function runHistory(opts: HistoryRunOptions): HistoryEntry[] {
+/**
+ * What runHistory returns: the new entries (still an array, so callers that only read the entries keep working),
+ * plus `failed`, how many commits failed to record (the same count as the summary line's "N failed").
+ * b722: the history command exits 1 when failed > 0.
+ */
+export type HistoryRunResult = HistoryEntry[] & { failed: number };
+
+export function runHistory(opts: HistoryRunOptions): HistoryRunResult {
   const { repo, store } = opts;
   const maxCommits = opts.max ?? 20;
   const since = opts.since;
@@ -61,7 +69,8 @@ export function runHistory(opts: HistoryRunOptions): HistoryEntry[] {
   let alreadyStored = 0;
   let failed = 0;
 
-  for (const commitInfo of commits) {
+  let stopped = false;
+  for (const [index, commitInfo] of commits.entries()) {
     const { commit, date, subject, depth } = commitInfo;
     const sha7 = commit.slice(0, 7);
 
@@ -97,7 +106,9 @@ export function runHistory(opts: HistoryRunOptions): HistoryEntry[] {
           }
         },
         config: opts.config,
-        collectCalls: opts.collectCalls
+        collectCalls: opts.collectCalls,
+        // b1123: container ids/names from the real repo folder, not the random export dir name (same as live)
+        rootFolderName: path.basename(base.repoPath)
       });
 
       // Save to history
@@ -110,14 +121,23 @@ export function runHistory(opts: HistoryRunOptions): HistoryEntry[] {
       say(`+ ${sha7} ${date.slice(0, 10)} ${displaySubject} · ${stats.components} components, ${stats.files} files, ${stats.codeElements} elements`);
     } catch (err) {
       failed++;
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       say(`! ${sha7} failed: ${message}`);
       if (opts.throwOnFail) throw err;
+      // b1112: the history lock stayed busy for the whole wait; every later commit would wait as long again, so stop
+      // here and count the commits not tried as failed.
+      if (err instanceof LockBusyError) {
+        const left = commits.length - index - 1;
+        failed += left;
+        say(`! stopped: the history lock is busy, ${left} more commit(s) not tried; run history again when it is free`);
+        stopped = true;
+      }
     } finally {
       if (tmp) {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
     }
+    if (stopped) break;
   }
 
   const histDir = historyDir(store, repoId);
@@ -126,7 +146,7 @@ export function runHistory(opts: HistoryRunOptions): HistoryEntry[] {
 
   log('history', 'runHistory complete', { new: newEntries.length, stored: alreadyStored, failed, unresolved: picked.unresolved });
 
-  return newEntries;
+  return Object.assign(newEntries, { failed });
 }
 
 /** The commits of explicit refs, in the given order, each once; refs that name no commit are counted, not listed. */

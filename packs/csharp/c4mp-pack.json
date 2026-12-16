@@ -1,0 +1,21 @@
+{
+  "name": "@c4mp/lang-csharp",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": {
+    "c4mp": ">=0.11.0"
+  },
+  "main": "dist/index.js",
+  "languages": [
+    "csharp"
+  ],
+  "grammars": [
+    {
+      "name": "csharp",
+      "file": "grammars/csharp.wasm",
+      "sha256": "7a6cac48c64ed8e2b6b65738027e7db0198bf311eca2771394efd96ba87c8ddb"
+    }
+  ],
+  "description": "C# for c4mp: outline (types, methods, properties, events), imports (using), resolver (declared namespaces, .csproj packages), calls, tests and the dotnet runner (tree-sitter-c-sharp 0.23.1).",
+  "license": "Apache-2.0"
+}

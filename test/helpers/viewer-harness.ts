@@ -1,4 +1,6 @@
 import vm from 'vm';
+import { renderViewHtml } from '../../src/page/html';
+import type { ViewModel } from '../../src/types';
 
 // ---------- fake DOM / canvas harness ----------
 // map.js and panel.js are plain browser scripts. There is no browser available in this
@@ -7,7 +9,7 @@ import vm from 'vm';
 // Phase 5 that executes the browser code at all — everything else only checks the HTML string.
 //
 // P16-B30a: moved here (cut, not copied) from viewer-smoke.test.ts so the board tests can share it.
-// `viewer-camera-rel.test.ts` still has its own private copy (K's cleanup later).
+// TR-5 (b363): viewer-camera-rel.test.ts dropped its private copy; every viewer test uses this one.
 
 export const KNOWN_IDS = [
   'root', 'header', 'title', 'subtitle', 'summary', 'drift-summary', 'main',
@@ -37,6 +39,7 @@ export interface FakeEl {
   href?: string;
   title?: string;                              // set by the viewer scripts as a plain property (b618)
   onclick?: ((e?: unknown) => void) | null;   // set by the viewer scripts as a plain property (b618)
+  hidden?: boolean;                            // the same (TR-6 b364)
   clientWidth: number;
   clientHeight: number;
   width: number;
@@ -58,6 +61,7 @@ export interface FakeEl {
   querySelector(sel: string): FakeEl | null;
   querySelectorAll(sel: string): FakeEl[];
   getContext?(kind: string): unknown;
+  nodeType?: number;                           // 3 on a text node made by textNode (TR-0 b358)
 }
 
 // moveTo/lineTo calls the canvas received, in order (P9-T3b: edge endpoints are read from these).
@@ -85,7 +89,7 @@ function queryAll(root: FakeEl, sel: string): FakeEl[] {
 }
 
 // b269: style with CSS-variable methods (non-enumerable, so style objects still compare/enumerate as plain maps).
-function fakeStyle(): Record<string, string> {
+export function fakeStyle(): Record<string, string> {
   const st: Record<string, string> = {};
   Object.defineProperty(st, 'setProperty', { value: (k: string, v: string) => { st[k] = String(v); } });
   Object.defineProperty(st, 'removeProperty', { value: (k: string) => { delete st[k]; } });
@@ -232,6 +236,8 @@ export interface HarnessOpts {
    *  P20-T5-0 (b254): the sandbox has NO `location` unless a test passes one here, e.g. { location: { href: 'file:///x.html', hash: '#io' } };
    *  change location.hash on that object, then result.fireWindowEvent('hashchange'). */
   globals?: Record<string, unknown>;
+  /** document.readyState while the scripts run; default 'complete'. A static page is 'loading' (its scripts run while it parses). */
+  readyState?: 'loading' | 'interactive' | 'complete';
 }
 
 export function runViewerScripts(html: string, opts: HarnessOpts = {}): HarnessResult {
@@ -276,7 +282,7 @@ export function runViewerScripts(html: string, opts: HarnessOpts = {}): HarnessR
     head: makeElement('head', fillTextLog),
     documentElement: makeElement('html', fillTextLog),
     body: makeElement('body', fillTextLog),
-    readyState: 'complete',
+    readyState: opts.readyState ?? 'complete',
   };
 
   // Every ResizeObserver map.js creates, so a test can fire its callback again after a size change.
@@ -364,4 +370,117 @@ export function serializeText(el: FakeEl | { nodeType: number; textContent: stri
   for (const c of el.children) parts.push(serializeText(c));
   if (el.href) parts.push(el.href);
   return parts.join(' ');
+}
+
+// ---------- TR-0 (b358): shared fake DOM for the side-panel vm tests ----------
+// The viewer-panel-* files each had their own el(tag) / text(e) / all(...) / mk(...). These are the shared ones, on
+// makeElement, so every viewer test uses one element type. Use them with loadPanelScripts (helpers/panelScripts).
+
+/** A fake element (makeElement without canvas logs). */
+export const el = (tag: string): FakeEl => makeElement(tag, []);
+
+/** A fake text node (nodeType 3): text() and serializeText() read its text. */
+export function textNode(t: string): FakeEl {
+  const n = el('#text');
+  n.nodeType = 3;
+  n._text = String(t);
+  return n;
+}
+
+/** Every element under `root` (root itself not included) for which `pred` holds, depth first. The plain text nodes of
+ *  runViewerScripts ({ nodeType, textContent }, no tagName) are skipped; textNode() nodes are elements here. */
+export function all(root: FakeEl, pred: (e: FakeEl) => boolean, out: FakeEl[] = []): FakeEl[] {
+  for (const c of root.children ?? []) { if (c.tagName && pred(c)) out.push(c); all(c, pred, out); }
+  return out;
+}
+
+/** Elements under `root` that have class `cls`. */
+export const byClass = (root: FakeEl, cls: string): FakeEl[] => all(root, (e) => !!e._classes && e._classes.has(cls));
+
+/** The visible text of `e`: its text, its innerHTML and its children's text, whitespace collapsed. */
+export function text(e: FakeEl): string {
+  return [e._text, e._html, ...(e.children ?? []).map((c) => (c.nodeType === 3 ? c._text : text(c)))].join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/** text(e) without innerHTML: what the panel shows as plain text (code lines and bar labels go in through innerHTML). */
+export function textNoHtml(e: FakeEl): string {
+  return [e._text, ...(e.children ?? []).map((c) => (c.nodeType === 3 ? c._text : textNoHtml(c)))].join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/** The tag name of `e` in lower case ('button', 'code', 'h2'). */
+export const tag = (e: FakeEl): string => e.tagName.toLowerCase();
+
+/** A ViewModel node literal for panel fixtures (weight 1, no rect; `extra` overrides). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const mk = (id: string, kind: string, name: string, children: any[] = [], extra: object = {}): any =>
+  ({ id, kind, name, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false, ...extra });
+
+/** A fake `document` for a panel sandbox: getElementById from `els`, createElement / createTextNode, head. */
+export function panelDocument(els: Record<string, FakeEl>): Record<string, unknown> {
+  return {
+    getElementById: (id: string) => els[id] ?? null,
+    createElement: (t: string) => el(t),
+    createTextNode: (t: string) => textNode(t),
+    head: el('head'),
+    addEventListener: () => {},
+  };
+}
+
+/** Runs every queued animation frame to the end, then 60 more flushes (camera tweens settle). */
+export function settle(h: HarnessResult): void {
+  h.frames.runToCompletion();
+  for (let i = 0; i < 60; i++) h.frames.flush();
+}
+
+// ---------- TR-6 (b364): shared load / settle for the page tests (runViewerScripts on a whole page) ----------
+
+/** extraIds of the settings popover (most page tests). */
+export const SETTINGS_IDS = ['btn-gear', 'settings-pop'];
+/** extraIds of the search mode toggle and its hint. */
+export const SEARCH_IDS = ['search-mode', 'search-hint'];
+
+/** A fake `location` at file:///x.html + hash: change its .hash, then fireWindowEvent('hashchange'). */
+export const fakeLocation = (hash = '', href = 'file:///x.html' + hash): { href: string; hash: string } => ({ href, hash });
+
+/** A fake localStorage on `store` (the same object, also as __s): getItem (null when missing) and setItem only. */
+export function fakeStorage(store: Record<string, string> = {}) {
+  return {
+    __s: store,
+    getItem: (k: string) => (k in store ? store[k] : null),
+    setItem: (k: string, v: string) => { store[k] = String(v); },
+  };
+}
+
+export interface LoadOpts extends HarnessOpts {
+  /** Gives the page `location` = fakeLocation(hash) (returned as loc). */
+  hash?: string;
+}
+
+export interface Loaded extends HarnessResult {
+  /** The page's window (sandbox), untyped. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  w: any;
+  /** The fake location given with opts.hash (undefined without one). */
+  loc?: { href: string; hash: string };
+}
+
+/** Runs the viewer scripts of `page`: a ViewModel (rendered with renderViewHtml) or a page html string. */
+export function loadViewer(page: ViewModel | string, opts: LoadOpts = {}): Loaded {
+  const { hash, ...rest } = opts;
+  const loc = hash === undefined ? undefined : fakeLocation(hash);
+  const globals = loc ? { location: loc, ...rest.globals } : rest.globals;
+  const h = runViewerScripts(typeof page === 'string' ? page : renderViewHtml(page), { ...rest, globals });
+  return { ...h, w: h.sandbox.window, loc };
+}
+
+/** The page's window (sandbox), untyped: win(h).C4PM_MAP ... */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const win = (h: HarnessResult): any => h.sandbox.window;
+
+/** The page element with `id` (null at run time when there is none). */
+export const byId = (h: HarnessResult, id: string): FakeEl => (h.sandbox.document as { getElementById(id: string): FakeEl }).getElementById(id);
+
+/** Lets pending promises (fetch / live requests) run: `n` setImmediate turns. */
+export async function settleAsync(n = 5): Promise<void> {
+  for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
 }

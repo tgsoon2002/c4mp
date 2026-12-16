@@ -14,7 +14,9 @@ Notes:
 - The script writes only inside this folder and npm's global link. It never uses sudo.
 - No `npm install` is needed (node_modules is included).
 - `C4MP_ASSUME_YES=1 bash release-install.sh` skips the question (needed when not run from a terminal). The old name `C4PM_ASSUME_YES` still works.
-- On `FAIL`, send the printed text to K.
-- Check the native parsers on this machine: `node scripts/grammar-smoke.js`; send the output to K.
+- On `FAIL`, open an issue with the printed text: https://github.com/tgsoon2002/c4mp/issues
+- Check the language grammars on this machine: `node scripts/grammar-smoke.js`; open an issue with the output if a line says FAIL. This zip reads TypeScript/JavaScript, Python, Rust, C#, PHP, C++ and Swift; other languages are language packs.
+
+VS Code extension: the release folder (beside this zip) also holds `c4mp-vscode-<version>.vsix`. Install it with `code --install-extension c4mp-vscode-<version>.vsix`. It carries no c4mp program: install c4mp first (the steps above), then the extension finds it on PATH.
 
 For the commands, run c4mp --help.

@@ -147,3 +147,25 @@ describe('stray word (b178)', () => {
     expect(locateElement(text, 'sys.other')).toBeNull();
   });
 });
+
+describe('locateElement test case span', () => {
+  const text = [
+    'model {',
+    "  app = system 'App' {",
+    "    test 'n' { case 'x' }",
+    "    test 'e' {}",
+    "    test 'bare'",
+    "    test 'multi' {",
+    "      case 'y z'",
+    '    }',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+
+  it('case span on one line, multi-line; null for empty block and no block', () => {
+    const tests = locateElement(text, 'app')!.tests;
+    expect(tests.map(t => t.name)).toEqual(['n', 'e', 'bare', 'multi']);
+    expect(tests.map(t => (t.case ? text.slice(t.case.start, t.case.end) : null))).toEqual(["'x'", null, null, "'y z'"]);
+  });
+});

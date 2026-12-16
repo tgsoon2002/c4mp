@@ -1,0 +1,10 @@
+# grammars/swift.wasm: copied unchanged from Project/grammars/swift.wasm (b799, rebuilt by b1071, scripts/build-grammars.sh).
+file: swift.wasm
+package: tree-sitter-swift@0.7.1 (its committed src/parser.c, not regenerated)
+abi: 14
+bytes: 3424601
+built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+patched: src/scanner.c tree_sitter_swift_external_scanner_create: calloc(0, sizeof(struct ScannerState)) -> calloc(1, ...) (b1071; without it every parse after the first in a process has errors)
+sha256: 1d283f5a70f453981fb6c1ec6062a7ab084f1e5398fc7b8a6f433e341689c1bf  (also in c4mp-pack.json and Project/grammars/SHA256SUMS)
+licence: LICENSE.tree-sitter-swift (MIT)
+note: b159 (2026-10-26) shipped Swift on the native tree-sitter-swift 0.7.1 with an npm overrides entry for its tree-sitter peer (^0.22 vs our ^0.21). The wasm grammar (b799) needs neither that entry nor tree-sitter-cli at install time: the pack has no dependencies. The grammar version stays 0.7.1, as b159 decided.

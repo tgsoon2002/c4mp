@@ -24,7 +24,11 @@
  *   UNVERIFIED (not read, or chosen by this implementation, not by the spec):
  *   - ping in the 2026-07-28 revision (page not read; answered with {} plus resultType, same as other results).
  *   - pagination of tools/list (cursor is ignored; the full list is always returned, nextCursor never set).
- *   - notifications/cancelled is accepted and ignored (requests run to completion, in order).
+ *   - notifications/cancelled (params {requestId, reason?}; shape from memory of the 2025-11-25 cancellation page, not
+ *     re-read): b1179 aborts the named request still running and sends no answer for it; only a tool that waits on
+ *     another thread can stop early (search with regex terminates its worker), synchronous tools have already
+ *     finished. Unknown or finished ids are ignored; initialize is never cancelled. b734: an answer that waits on
+ *     another thread is written when ready, after later answers.
  *   - JSON-RPC batch arrays: answered with -32600 (this core does not support batches; spec pages read do not
  *     mention batches).
  *   - 2025-06-18 stdio/tools pages were not read individually; its initialize page was read and matches 2025-11-25.
@@ -32,13 +36,17 @@
  *
  * JSON-RPC rules implemented: ids echoed exactly (string or number); a message without an `id` key is a
  * notification and is NEVER answered (unknown ones included); malformed JSON -> -32700 id null; invalid request or
- * batch -> -32600; unknown method -> -32601; unknown tool / bad params -> -32602.
+ * batch -> -32600; unknown method -> -32601; unknown tool / bad params -> -32602. The framing-free parts (codes,
+ * message checks, answer builders, the stdout guard) live in src/util/jsonRpc.ts, shared with `c4pm lsp` (E1, b811);
+ * this file keeps the line framing and the MCP methods.
  *
  * stdout hygiene: serve() points console.log/info/debug at the log sink (stderr by default) while it runs, because
- * src/log.ts prints C4PM_DEBUG lines with console.log and would otherwise corrupt the protocol stream.
+ * any console.log in a tool would otherwise corrupt the protocol stream (src/log.ts debug lines go to stderr, b745).
  */
 import type { Readable, Writable } from 'stream';
 import { isObj } from '../util/obj';
+import { RPC_CODES, RpcError, classifyMessage, guardStdout, rpcError, rpcResult, type RpcId } from '../util/jsonRpc';
+import { errorText } from '../util/text';
 
 export const MODERN_VERSIONS = ['2026-07-28'];
 export const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18']; // newest first
@@ -48,18 +56,19 @@ export const MAX_LINE_BYTES = 1024 * 1024;
 const META_VERSION = 'io.modelcontextprotocol/protocolVersion';
 const META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo';
 
-const E_PARSE = -32700;
-const E_INVALID_REQUEST = -32600;
-const E_METHOD_NOT_FOUND = -32601;
-const E_INVALID_PARAMS = -32602;
-const E_INTERNAL = -32603;
-const E_UNSUPPORTED_VERSION = -32022;
+const E_UNSUPPORTED_VERSION = -32022; // MCP only; the JSON-RPC codes are RPC_CODES (src/util/jsonRpc.ts)
+
+/** b1179: what a tool learns about its call besides the arguments. */
+export interface ToolCall {
+  /** Aborts when the client sends notifications/cancelled for this request; the answer is then not sent. */
+  signal: AbortSignal;
+}
 
 export interface ToolDef {
   name: string;
   description: string;
   inputSchema: object;
-  handler(args: Record<string, unknown>): Promise<unknown> | unknown;
+  handler(args: Record<string, unknown>, call?: ToolCall): Promise<unknown> | unknown;
 }
 
 export interface McpServerOptions {
@@ -76,21 +85,10 @@ export interface McpServer {
   serve(input: Readable, output: Writable): Promise<void>;
 }
 
-type Id = string | number | null;
 type Obj = Record<string, unknown>;
 
-class RpcError extends Error {
-  constructor(public code: number, message: string, public data?: unknown) {
-    super(message);
-  }
-}
-
-const isId = (v: unknown): v is string | number => typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v));
-
-function errorResponse(id: Id, code: number, message: string, data?: unknown): string {
-  const error: Obj = { code, message };
-  if (data !== undefined) error.data = data;
-  return JSON.stringify({ jsonrpc: '2.0', id, error });
+function errorResponse(id: RpcId | null, code: number, message: string, data?: unknown): string {
+  return JSON.stringify(rpcError(id, code, message, data));
 }
 
 function toolResult(value: unknown): Obj {
@@ -109,12 +107,15 @@ export function createMcpServer(opts: McpServerOptions): McpServer {
   const serverInfo = { name: opts.name, version: opts.version };
   const capabilities = { tools: {} };
 
-  async function dispatch(method: string, params: Obj, modern: boolean): Promise<Obj> {
+  // b1179: the AbortController of each request still running, by its id (JSON text, so 1 and "1" differ)
+  const running = new Map<string, AbortController>();
+
+  async function dispatch(method: string, params: Obj, modern: boolean, signal: AbortSignal): Promise<Obj> {
     const done = (r: Obj): Obj => (modern ? { resultType: 'complete', ...r } : r);
     switch (method) {
       case 'initialize': {
         const requested = params.protocolVersion;
-        if (typeof requested !== 'string') throw new RpcError(E_INVALID_PARAMS, 'initialize requires params.protocolVersion (string)');
+        if (typeof requested !== 'string') throw new RpcError(RPC_CODES.invalidParams, 'initialize requires params.protocolVersion (string)');
         const protocolVersion = LEGACY_VERSIONS.includes(requested) ? requested : LEGACY_VERSIONS[0];
         return { protocolVersion, capabilities, serverInfo };
       }
@@ -126,84 +127,102 @@ export function createMcpServer(opts: McpServerOptions): McpServer {
         return done({ tools: [...tools.values()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });
       case 'tools/call': {
         const name = params.name;
-        if (typeof name !== 'string') throw new RpcError(E_INVALID_PARAMS, 'tools/call requires params.name (string)');
+        if (typeof name !== 'string') throw new RpcError(RPC_CODES.invalidParams, 'tools/call requires params.name (string)');
         const args = params.arguments === undefined ? {} : params.arguments;
-        if (!isObj(args)) throw new RpcError(E_INVALID_PARAMS, 'tools/call params.arguments must be an object');
+        if (!isObj(args)) throw new RpcError(RPC_CODES.invalidParams, 'tools/call params.arguments must be an object');
         const tool = tools.get(name);
-        if (!tool) throw new RpcError(E_INVALID_PARAMS, `Unknown tool: ${name}`);
+        if (!tool) throw new RpcError(RPC_CODES.invalidParams, `Unknown tool: ${name}`);
         try {
-          return done(toolResult(await tool.handler(args)));
+          return done(toolResult(await tool.handler(args, { signal })));
         } catch (e) {
-          const text = e instanceof Error ? e.message : String(e);
+          const text = errorText(e);
           log(`[mcp] tool ${name} failed: ${e instanceof Error && e.stack ? e.stack : text}`);
           return done({ content: [{ type: 'text', text }], isError: true });
         }
       }
       default:
-        throw new RpcError(E_METHOD_NOT_FOUND, `Method not found: ${method}`);
+        throw new RpcError(RPC_CODES.methodNotFound, `Method not found: ${method}`);
     }
   }
 
   async function handleLine(line: string): Promise<string | null> {
     try {
-      if (Buffer.byteLength(line) > MAX_LINE_BYTES) return errorResponse(null, E_INVALID_REQUEST, `Request exceeds ${MAX_LINE_BYTES} bytes`);
+      if (Buffer.byteLength(line) > MAX_LINE_BYTES) return errorResponse(null, RPC_CODES.invalidRequest, `Request exceeds ${MAX_LINE_BYTES} bytes`);
       if (line.trim() === '') return null;
       let msg: unknown;
       try {
         msg = JSON.parse(line);
       } catch (e) {
-        return errorResponse(null, E_PARSE, `Parse error: ${(e as Error).message}`);
+        return errorResponse(null, RPC_CODES.parse, `Parse error: ${(e as Error).message}`);
       }
-      if (Array.isArray(msg)) return errorResponse(null, E_INVALID_REQUEST, 'Batch requests are not supported');
-      if (!isObj(msg) || msg.jsonrpc !== '2.0') return errorResponse(null, E_INVALID_REQUEST, 'Invalid Request');
-      const hasId = Object.prototype.hasOwnProperty.call(msg, 'id');
-      if (typeof msg.method !== 'string') {
-        // A response from the client (result/error, no method) is ignored; anything else is an invalid request.
-        if (hasId && ('result' in msg || 'error' in msg)) return null;
-        return errorResponse(hasId && isId(msg.id) ? msg.id : null, E_INVALID_REQUEST, 'Invalid Request: method must be a string');
+      const m = classifyMessage(msg);
+      if (m.kind === 'invalid') return errorResponse(m.id, RPC_CODES.invalidRequest, m.message);
+      // b1179: notifications/cancelled aborts the request it names (a regex search stops its worker); no answer.
+      if (m.kind === 'notification' && m.method === 'notifications/cancelled' && isObj(m.params)) {
+        const target = m.params.requestId;
+        if (typeof target === 'string' || typeof target === 'number') running.get(JSON.stringify(target))?.abort();
+        return null;
       }
-      if (!hasId) return null; // notification: never answered (known or unknown)
-      if (!isId(msg.id)) return errorResponse(null, E_INVALID_REQUEST, 'Invalid Request: id must be a string or number');
-      const id = msg.id;
-      if (msg.params !== undefined && !isObj(msg.params)) return errorResponse(id, E_INVALID_PARAMS, 'params must be an object');
-      const params = (msg.params ?? {}) as Obj;
+      // A response from the client (result/error, no method) is ignored; a notification is never answered.
+      if (m.kind !== 'request') return null;
+      const id = m.id;
+      if (m.params !== undefined && !isObj(m.params)) return errorResponse(id, RPC_CODES.invalidParams, 'params must be an object');
+      const params = (m.params ?? {}) as Obj;
       const meta = isObj(params._meta) ? params._meta : {};
       const requested = meta[META_VERSION];
       if (requested !== undefined && (typeof requested !== 'string' || !SUPPORTED_VERSIONS.includes(requested))) {
         return errorResponse(id, E_UNSUPPORTED_VERSION, 'Unsupported protocol version', { supported: SUPPORTED_VERSIONS, requested });
       }
+      // b1179: initialize must not be cancelled (spec), so it gets no entry
+      const key = JSON.stringify(id);
+      const controller = new AbortController();
+      if (m.method !== 'initialize') running.set(key, controller);
       try {
-        const result = await dispatch(msg.method, params, requested === MODERN_VERSIONS[0]);
-        return JSON.stringify({ jsonrpc: '2.0', id, result });
+        const result = await dispatch(m.method, params, requested === MODERN_VERSIONS[0], controller.signal);
+        // b1179: a cancelled request is not answered (the client has given up on it)
+        if (controller.signal.aborted) return null;
+        return JSON.stringify(rpcResult(id, result));
       } catch (e) {
+        if (controller.signal.aborted) return null;
         if (e instanceof RpcError) return errorResponse(id, e.code, e.message, e.data);
         log(`[mcp] internal error: ${e instanceof Error && e.stack ? e.stack : String(e)}`);
-        return errorResponse(id, E_INTERNAL, `Internal error: ${e instanceof Error ? e.message : String(e)}`);
+        return errorResponse(id, RPC_CODES.internal, `Internal error: ${errorText(e)}`);
+      } finally {
+        if (running.get(key) === controller) running.delete(key);
       }
     } catch (e) {
       log(`[mcp] handleLine failed: ${e instanceof Error && e.stack ? e.stack : String(e)}`);
-      return errorResponse(null, E_INTERNAL, `Internal error: ${e instanceof Error ? e.message : String(e)}`);
+      return errorResponse(null, RPC_CODES.internal, `Internal error: ${errorText(e)}`);
     }
   }
 
   function serve(input: Readable, output: Writable): Promise<void> {
-    const saved = { log: console.log, info: console.info, debug: console.debug };
-    const toSink = (...a: unknown[]): void => log(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '));
-    console.log = console.info = console.debug = toSink;
+    const restoreConsole = guardStdout(log);
 
     return new Promise<void>((resolve, reject) => {
       let buf = '';
       let discarding = false; // inside an oversized line, skipping until its newline
       let chain: Promise<void> = Promise.resolve();
+      // b734: answers still waiting on another thread (search with regex runs in a worker); end waits for them too
+      const inflight = new Set<Promise<void>>();
       const enqueue = (line: string): void => {
-        chain = chain.then(async () => {
-          const out = await handleLine(line);
-          if (out !== null) output.write(out + '\n');
+        chain = chain.then(() => {
+          const answer = handleLine(line).then((out) => {
+            if (out !== null) output.write(out + '\n');
+          });
+          // Work done on this thread finishes within the microtasks, so answers keep the request order. An answer not
+          // ready by the next macrotask is waiting on another thread: later requests go ahead and it is written when
+          // ready (JSON-RPC matches answers by id), so one slow regex never holds up ping or tools/list.
+          return Promise.race([answer, new Promise<void>((r) => setImmediate(r))]).then(() => {
+            inflight.add(answer);
+            const drop = (): void => void inflight.delete(answer);
+            answer.then(drop, drop);
+          });
         });
       };
       const oversized = (): void => {
         chain = chain.then(() => {
-          output.write(errorResponse(null, E_INVALID_REQUEST, `Request exceeds ${MAX_LINE_BYTES} bytes`) + '\n');
+          output.write(errorResponse(null, RPC_CODES.invalidRequest, `Request exceeds ${MAX_LINE_BYTES} bytes`) + '\n');
         });
       };
       input.setEncoding('utf8');
@@ -223,24 +242,18 @@ export function createMcpServer(opts: McpServerOptions): McpServer {
         } else if (discarding) buf = '';
       });
       input.on('error', (e) => {
-        console.log = saved.log;
-        console.info = saved.info;
-        console.debug = saved.debug;
+        restoreConsole();
         reject(e);
       });
       input.on('end', () => {
         if (buf !== '' && !discarding) enqueue(buf.replace(/\r$/, ''));
-        chain.then(
+        chain.then(() => Promise.all([...inflight])).then(
           () => {
-            console.log = saved.log;
-            console.info = saved.info;
-            console.debug = saved.debug;
+            restoreConsole();
             resolve();
           },
           (e) => {
-            console.log = saved.log;
-            console.info = saved.info;
-            console.debug = saved.debug;
+            restoreConsole();
             reject(e);
           },
         );

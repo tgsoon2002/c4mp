@@ -1,6 +1,5 @@
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { fakeLocation, type HarnessResult, runViewerScripts, win } from './helpers/viewer-harness';
 import { storageModel, CLASSES } from './helpers/storage-view';
 import { simHtml, simModel, CREATE } from './helpers/sim-view';
 
@@ -10,10 +9,9 @@ import { simHtml, simModel, CREATE } from './helpers/sim-view';
 
 const IDS = ['btn-gear', 'settings-pop'];
 function load(hash?: string, html = simHtml()): HarnessResult {
-  const globals: Record<string, unknown> = hash === undefined ? {} : { location: { href: 'file:///x.html' + hash, hash } };
+  const globals: Record<string, unknown> = hash === undefined ? {} : { location: fakeLocation(hash) };
   return runViewerScripts(html, { extraIds: IDS, globals });
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const SIM = (h: HarnessResult) => win(h).C4PM_SIM;
 const doc = (h: HarnessResult) => h.sandbox.document as any;
 const lit = (h: HarnessResult) => Object.fromEntries(win(h).C4PM_STATE.map.sim.ids);

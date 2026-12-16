@@ -1,11 +1,15 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { makeRepo, writeSource } from './helpers/planEditHarness';
 import { PlanEditChain, addCodeEdit, codeElementOf, codeOwnerOf } from '../src/services/planEditChain';
-import { linkCheckError, uidEdit, writeSpecOf } from '../src/services/planOps';
+import { firstFreeDerivedUid, linkCheckError, mintPlanUid, planShape, uidEdit, writeSpecOf } from '../src/services/planOps';
 import type { EditResult } from '../src/services/planOps';
 import { loadPlanState, reparsePlan, runWrite } from '../src/services/planState';
 import type { PlanState } from '../src/services/planState';
 import { readFileOutline } from '../src/services/codeEdit';
 import type { FileOutline } from '../src/types';
+import { derivedUid } from '../src/util/uid';
+import { simFileFor } from '../src/sim/load';
 
 // b899 slice 2: uidEdit, addCodeEdit, codeOwnerOf, codeElementOf, PlanEditChain on a tmp repo.
 const SOURCES: Record<string, string> = {
@@ -95,6 +99,38 @@ describe('uidEdit', () => {
     expect(!again.ok && again.error.message).toMatch(/already has uid/);
     const nope = uidEdit(state, 'shop.nope');
     expect(!nope.ok && nope.error.code).toBe('not-found');
+  });
+
+  it('b1098: the same plan and fqn mint the same uid', () => {
+    const { state } = fixture();
+    const a = okEdit(uidEdit(state, 'shop.api.cart.addItem'));
+    const b = okEdit(uidEdit(state, 'shop.api.cart.addItem'));
+    expect(a.target.uid).toBe(b.target.uid);
+    expect(a.target.uid).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('b1098: a derived uid that is already taken is not reused', () => {
+    const base = 'plan add seed shop.api.NewOne';
+    const first = derivedUid(base);
+    const taken = new Set([first, derivedUid(`${base} #2`)]);
+    expect(firstFreeDerivedUid(new Set(), base)).toBe(first);
+    expect(firstFreeDerivedUid(taken, base)).toBe(derivedUid(`${base} #3`));
+    expect(firstFreeDerivedUid(taken, base)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('b1098: a uid a sim still names is not minted for the same request', () => {
+    const { root, state } = fixture();
+    const target = 'shop.api.NewOne';
+    const uid = mintPlanUid(state, 'plan add', target);
+    const project = state.project;
+    if (!project) throw new Error('fixture has no project');
+    const file = simFileFor(project, 's-1');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, id: 's-1', kind: 'flow', title: 'Keep', steps: [{ target: uid, view: 'arch' }] }) + '\n');
+    const again = loadPlanState(root) as PlanState;
+    const next = mintPlanUid(again, 'plan add', target);
+    expect(next).not.toBe(uid);
+    expect(next).toBe(derivedUid(`plan add ${derivedUid(planShape(again.plan))} ${target} #2`));
   });
 });
 

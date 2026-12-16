@@ -376,3 +376,51 @@ describe('nested functions (b782)', () => {
     ]));
   });
 });
+
+describe('top-level values (b681)', () => {
+  const outlineOf = (code: string, file = 'src/v.ts') => extractOutline(parseSource(code, file).tree, file, code);
+  const rows = (code: string, file?: string) => (outlineOf(code, file).values ?? []).map((v) => [v.name, v.kind, v.startLine, v.endLine]);
+
+  it('lists export const call, const array, let without value as kind value with whole-statement lines', () => {
+    const code = ['export const h = defineLanguage({', '  a: 1,', '});', 'const QUERY_TOOLS = [', '  1,', '];', 'let x;', ''].join('\n');
+    expect(rows(code)).toEqual([['h', 'value', 1, 3], ['QUERY_TOOLS', 'value', 4, 6], ['x', 'value', 7, 7]]);
+  });
+
+  it('does not list values as elements: elements keep functions, arrow consts, classes, types only', () => {
+    const code = ['export const v = call();', 'export const f = () => 1;', 'function g() {}', 'class C {}', 'type T = number;', ''].join('\n');
+    const outline = outlineOf(code);
+    expect(outline.elements.map((e) => [e.name, e.kind])).toEqual([['f', 'function'], ['g', 'function'], ['C', 'class'], ['T', 'type']]);
+    expect(outline.values!.map((e) => e.name)).toEqual(['v']);
+  });
+
+  it('a value inside an IIFE, a function body or a class is not listed; destructuring is skipped', () => {
+    const code = [
+      '(function () {', '  const inIife = call();', '})();', 'function fn() { const inFn = call(); }',
+      'class K { field = call(); }', 'const { a, b } = obj;', 'const [c] = arr;', '',
+    ].join('\n');
+    expect(outlineOf(code).values).toBeUndefined();
+  });
+
+  it('const a = 1, b = 2 gives two values on their declarator lines (D4a); a single declarator gives the statement', () => {
+    const code = ['const a = 1,', '  b = 2;', 'export const c = 3;', ''].join('\n');
+    expect(rows(code)).toEqual([['a', 'value', 1, 1], ['b', 'value', 2, 2], ['c', 'value', 3, 3]]);
+  });
+
+  it('object literal with methods: methods stay elements and the object is also a value (D5)', () => {
+    const code = ['const api = {', '  load() { return 1; },', '};', ''].join('\n');
+    const outline = outlineOf(code);
+    expect(outline.elements.map((e) => e.name)).toEqual(['api.load']);
+    expect(rows(code)).toEqual([['api', 'value', 1, 3]]);
+  });
+
+  it('a value named like a type gets #2; no key values for a file without values', () => {
+    const code = ['export type Foo = number;', 'export const Foo = call();', ''].join('\n');
+    expect(outlineOf(code).elements.map((e) => e.name)).toEqual(['Foo']);
+    expect(rows(code)).toEqual([['Foo#2', 'value', 2, 2]]);
+    expect('values' in outlineOf('export function f() {}\n')).toBe(false);
+  });
+
+  it.each(['src/v.js', 'src/v.jsx'])('JS (%s) files list values too', (file) => {
+    expect(rows('const LIMIT = 5;\n', file)).toEqual([['LIMIT', 'value', 1, 1]]);
+  });
+});

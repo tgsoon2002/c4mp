@@ -53,7 +53,7 @@ function run(opts: { live?: boolean; error?: string | null; isDirty?: (() => boo
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
-  return { requests, timers, events, header, badge, kids, settle, answers };
+  return { requests, timers, events, header, badge, kids, settle, answers, live: live as { renew: () => void } };
 }
 
 const IDLE = { status: 200, json: { generation: 1, building: false, error: null } };
@@ -163,6 +163,25 @@ describe('viewer/live.js', () => {
     expect(r.badge.textContent).toBe('c4mp serve was restarted. Open the link it printed.');
     expect(r.timers).toHaveLength(0);
     expect(r.requests).toHaveLength(1);
+  });
+
+  // b1224: serve-boot.js calls renew() when a new link was pasted into the page
+  it('renew, not dirty: saves the view state and reloads', () => {
+    const r = run({ isDirty: () => false });
+    r.live.renew();
+    expect(r.events).toEqual({ save: 1, reload: 1 });
+  });
+
+  it('renew, dirty: no reload, the Reload button; polling that a 401 ended starts again, a running one is not doubled', async () => {
+    const r = run({ isDirty: () => true, answers: [{ status: 401, json: null }] });
+    await r.settle();
+    r.live.renew();
+    expect(r.events.reload).toBe(0);
+    expect(r.header.attrs['data-live']).toBe('new');
+    expect(r.kids.map((k) => k.className)).toEqual(['live-reload']);
+    expect(r.requests).toHaveLength(2);
+    r.live.renew();
+    expect(r.requests).toHaveLength(2);
   });
 
   it('500 -> failed + 5000 ms retry', async () => {

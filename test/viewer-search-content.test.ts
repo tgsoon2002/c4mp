@@ -1,9 +1,8 @@
 import path from 'path';
-import { buildView, renderViewHtml } from '../src/page/html';
+import { buildView } from '../src/page/html';
 import type { ViewNode } from '../src/types';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
+import { byId as el, type FakeEl, type HarnessResult, loadViewer, serializeText } from './helpers/viewer-harness';
 import { BOARD_EXTRA_IDS, sampleBoard } from './helpers/viewer-board-fixture';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
 import { storageModel } from './helpers/storage-view';
 
 // b144: the search box also searches content (the function source and plan-file text the page already holds).
@@ -30,11 +29,10 @@ function setup(globals: Record<string, unknown> = {}, board = false) {
     model.board = sampleBoard(model);
     model.board.boards[0].items[0].description = 'Uses computeTotal for the sum.';
   }
-  const h = runViewerScripts(renderViewHtml(model), { extraIds: board ? [...IDS, ...BOARD_EXTRA_IDS] : IDS, globals });
+  const h = loadViewer(model, { extraIds: board ? [...IDS, ...BOARD_EXTRA_IDS] : IDS, globals });
   return { h, a: fnNodes[0] };
 }
 
-const el = (h: HarnessResult, id: string): FakeEl => (h.sandbox.document as any).getElementById(id);
 const modeBtn = (h: HarnessResult, label: string): FakeEl => el(h, 'search-mode').children.find(c => c.textContent === label)!;
 const hint = (h: HarnessResult) => el(h, 'search-hint').textContent;
 const type = (h: HarnessResult, q: string, flush = true) => {
@@ -118,7 +116,8 @@ describe('b144 search Content mode', () => {
     modeBtn(h, 'Content').click();
     type(h, 'computeTotal');
     const kids = h.searchResults.children;
-    expect(kids.map(k => k.className)).toEqual(['pn-search-result pn-search-content', 'bd-search-label', 'bd-search-result']);
+    // the first classes say what a row is; the shared look classes (.ui-item, .ui-sub-sm, b353) follow them
+    expect(kids.map(k => k.className.split(' ').filter((c: string) => !c.startsWith('ui-')).join(' '))).toEqual(['pn-search-result pn-search-content', 'bd-search-label', 'bd-search-result']);
     expect(serializeText(kids[0])).toContain(a.name);
     expect(kids[1].textContent).toBe('Board items');
     expect(serializeText(kids[2])).toContain('b1');
@@ -146,7 +145,7 @@ describe('b144 search Content mode', () => {
     const { model } = buildView({ repo: path.join(__dirname, 'fixtures/sample-v2') });
     const pf = { path: 'arch/x.c4', kind: 'plan' as const, owners: [], lines: ['system x {', '  uniqueplanword', '}'] };
     model.files.push(pf);
-    const h = runViewerScripts(renderViewHtml(model), { extraIds: IDS });
+    const h = loadViewer(model, { extraIds: IDS });
     modeBtn(h, 'Content').click();
     type(h, 'uniqueplanword');
     expect(serializeText(rows(h)[0])).toContain(pf.path + ':2');
@@ -175,7 +174,7 @@ describe('STOR-6b search in the storage view', () => {
     const fn = (function find(n: ViewNode): ViewNode | null { return n.kind === 'function' ? n : n.children.map(find).find(Boolean) || null; })(m.root)!;
     fn.file = 'src/a.ts'; fn.line = 10;
     fn.code = ['const at: timestamptz = 1;', 'enrollments();'];
-    const h = runViewerScripts(renderViewHtml(m), { extraIds: [...IDS, 'btn-gear', 'settings-pop'], globals: { location: { href: 'file:///x.html' + hash, hash } } });
+    const h = loadViewer(m, { extraIds: [...IDS, 'btn-gear', 'settings-pop'], hash: hash });
     return { h, w: h.sandbox.window as any, fn };
   }
   const names = (h: HarnessResult) => rows(h).map(r => r.children[0].textContent);

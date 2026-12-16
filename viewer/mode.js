@@ -1,7 +1,7 @@
 // mode.js: which view the page shows, ONE module (P20-T5-0, b254; T5-B b256 fills in the tree swap).
 // Loaded right after settings.js (src/view/html.ts VIEWER_SCRIPTS), before every script that shows a tree.
 //
-// CONTRACT  window.C4PM_MODE = { get, has, set, registerView, renderer, word, tag, region, color, legend, counts, isHolder, needsCode, onChange, callKinds, start, bare, setTreeLoader }
+// CONTRACT  window.C4PM_MODE = { get, has, set, registerView, renderer, word, tag, region, color, legend, counts, isHolder, needsCode, onChange, callKinds, start, bare, setTreeLoader, keepHash, windowName }
 //           window.C4PM_VIEWS = { <name>: spec }   VIEW-0 (b337): the ONE registry of views, filled by registerView only; others read it.
 //   registerView(name, spec)  spec = { label, short, tree(data) -> { root, edges } | null, renderer() -> object | null,
 //                  chips?(data) -> string, color? }. label = full name ('IO view'), short = narrow-width text ('IO'), tree = the tree
@@ -32,6 +32,11 @@
 //                  ['screen','command','command'] -> '1 screen · 2 commands'. Word = hud word lower-cased, plural by 's' unless N is 1.
 //   callKinds      -> string[]: the plan kinds a screen's "Calls" row and the "Light implemented components" ring accept (b130).
 //   bare()         -> boolean: this window was opened with '&bare' (C4PM_OPEN does it); false before start().
+//   keepHash(hash) -> the hash to write or open. A page of a GitHub repo (b1268) has C4PM_DATA.keepHash ('gh=owner/repo@branch'): it
+//                  is added after the other parts ('' -> '#arch&gh=...'). Every other page: `hash` unchanged. Every script that
+//                  writes a new hash goes through it; viewState.js keeps the parts it finds.
+//   windowName(name) -> the name of an own window; with C4PM_DATA.stateName (b1268) it is in the name, so that a window open for
+//                  another repo is not taken over (its sessionStorage is the other repo's). Every other page: `name` unchanged.
 (function () {
   // b142: kind words, ONE table, built on the server from KIND_TABLE + a word table (src/view/kindWords.ts) and injected as
   // C4PM_DATA.kindWords = { arch|io|storage: { kind: { tag, region?, hud, legend?, color, holder?, needsCode? } } }. Nothing else in the viewer lists kinds.
@@ -138,6 +143,14 @@
     // target lights its nearest component (NavCall.toComponent).
     callKinds: ['component', 'function', 'class', 'method', 'type'],
     bare() { return bare; },
+    keepHash(hash) {
+      const keep = window.C4PM_DATA && window.C4PM_DATA.keepHash;
+      return keep ? (hash || '#arch') + '&' + keep : hash;
+    },
+    windowName(name) {
+      const state = window.C4PM_DATA && window.C4PM_DATA.stateName;
+      return state ? name + ':' + state : name;
+    },
     start() {
       // P20-T5-Q (b264): '#io&bare' / '#arch&bare': the map-only window. Read once; the class is on #root before the first fit.
       bare = (window.location && window.location.hash || '').split('&').slice(1).indexOf('bare') >= 0;

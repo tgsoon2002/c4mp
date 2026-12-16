@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { SyntaxNode } from '../../syntax';
 import type { StubKind } from '../../types';
 
 /**
@@ -6,7 +6,7 @@ import type { StubKind } from '../../types';
  * Empty bodies are not stubs (constructors and no-op hooks are normal); abstract and
  * interface methods have no body and are not stubs either.
  */
-export function phpStubKind(fn: Parser.SyntaxNode): StubKind | null {
+export function phpStubKind(fn: SyntaxNode): StubKind | null {
   const body = fn.childForFieldName('body');
   if (!body || body.type !== 'compound_statement') return null;
   const statements = body.namedChildren.filter((c) => c.type !== 'comment');

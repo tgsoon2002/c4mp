@@ -1,8 +1,7 @@
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 import { READERS, buildReaderRegistry, readStore, detectAll, mergeModels, dedupeRecords, readDrizzleSchema } from '../src/schema';
 import type { StorageReader, SchemaModel, StoreDescription, RecordType } from '../src/schema';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { fixture } from './helpers/fixtures';
 
 // P23-D3c (b275): the storage reader gateway. Fake readers for the picking rules, Drizzle for the real one.
 
@@ -16,14 +15,7 @@ const fake = (over: Partial<StorageReader> = {}): StorageReader => ({
 const FILES = ['a.fake', 'sub/b.fake', 'sub/c.fake', 'z.ts'];
 const run = (readers: StorageReader[], store: StoreDescription, files = FILES) =>
   readStore('/nowhere', files, store, buildReaderRegistry(readers));
-const withTempDir = (fn: (dir: string) => void) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-readers-'));
-  try {
-    fn(dir);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-};
+const withTempFiles = (files: Record<string, string>, fn: (dir: string) => void) => fn(makeTree(tmpDir('c4pm-readers-'), files));
 
 describe('reader registry', () => {
   it('rejects a repeated id', () => {
@@ -50,8 +42,11 @@ describe('readStore', () => {
   it('picks by reader id even without technology', () => {
     expect(run([fake()], { reader: 'fake' }).reader).toBe('fake');
   });
-  it('unknown reader id lists the known ids', () => {
-    expect(() => run([fake()], { reader: 'nope' })).toThrow("unknown reader 'nope'; known readers: fake");
+  it.each<[string, StorageReader, StoreDescription, string | RegExp]>([
+    ['unknown reader id lists the known ids', fake(), { reader: 'nope' }, "unknown reader 'nope'; known readers: fake"],
+    ['refuses a live reader', fake({ family: 'live' }), { reader: 'fake' }, /live reader/],
+  ])('%s', (_label, reader, store, error) => {
+    expect(() => run([reader], store)).toThrow(error);
   });
   it('several readers for a tech: the one with files wins; two with files is ambiguous', () => {
     const a = fake({ id: 'a' });
@@ -60,22 +55,17 @@ describe('readStore', () => {
     expect(() => run([a, fake({ id: 'b' })], { technology: 'postgres' })).toThrow(/ambiguous.*set metadata reader/);
     expect(run([a, b], { technology: 'postgres' }, ['q.ts']).model).toBeNull();
   });
-  it('refuses a live reader', () => {
-    expect(() => run([fake({ family: 'live' })], { reader: 'fake' })).toThrow(/live reader/);
-  });
-  it('no reader for the store is a result, not an error', () => {
-    expect(run([fake()], { technology: 'mongodb' })).toMatchObject({ reader: null, model: null });
-    expect(run([fake()], {})).toMatchObject({ reader: null, model: null });
-  });
-  it('a reader that finds no files gives model null with its id', () => {
-    expect(run([fake()], { reader: 'fake' }, ['z.ts'])).toMatchObject({ reader: 'fake', model: null });
+  // per test: the runs [store, files?] that all give `want`
+  it.each<[string, [StoreDescription, string[]?][], object]>([
+    ['no reader for the store is a result, not an error', [[{ technology: 'mongodb' }], [{}]], { reader: null, model: null }],
+    ['a reader that finds no files gives model null with its id', [[{ reader: 'fake' }, ['z.ts']]], { reader: 'fake', model: null }],
+    ['unknown technology text gives no reader', [[{ technology: 'Oracle 19' }]], { reader: null, model: null }],
+  ])('%s', (_label, runs, want) => {
+    for (const [store, files] of runs) expect(run([fake()], store, files)).toMatchObject(want);
   });
   it('source (file or folder) restricts the files', () => {
     expect(run([fake()], { reader: 'fake', source: 'sub' }).model?.records.map((r) => r.name)).toEqual(['sub/b.fake', 'sub/c.fake']);
     expect(run([fake()], { reader: 'fake', source: 'a.fake' }).model?.records.map((r) => r.name)).toEqual(['a.fake']);
-  });
-  it('unknown technology text gives no reader', () => {
-    expect(run([fake()], { technology: 'Oracle 19' })).toMatchObject({ reader: null, model: null });
   });
   it('a named source file is read even when detect would skip it; a folder still filters', () => {
     const files = ['sub/x.txt', 'sub/b.fake'];
@@ -85,8 +75,7 @@ describe('readStore', () => {
   it('enforces limits with errors', () => {
     expect(() => run([fake({ limits: { maxFiles: 2 } })], { reader: 'fake' })).toThrow(/maxFiles 2/);
     expect(() => run([fake({ limits: { maxRecords: 1 } })], { reader: 'fake' })).toThrow(/maxRecords 1/);
-    withTempDir((dir) => {
-      fs.writeFileSync(path.join(dir, 'a.fake'), '0123456789');
+    withTempFiles({ 'a.fake': '0123456789' }, (dir) => {
       const reg = buildReaderRegistry([fake({ limits: { maxBytes: 5 } })]);
       expect(() => readStore(dir, ['a.fake'], { reader: 'fake' }, reg)).toThrow(/maxBytes 5/);
     });
@@ -107,7 +96,7 @@ describe('detectAll and mergeModels', () => {
 });
 
 describe('drizzle as reader #1', () => {
-  const ROOT = path.join(__dirname, 'fixtures', 'schema-drizzle');
+  const ROOT = fixture('schema-drizzle');
   const all = ['db/columns.ts', 'db/schema/users.ts', 'db/schema/classes.ts', 'db/schema/index.ts', 'other/mysql.ts', 'other/edge.ts'];
   it('is first and read() equals readDrizzleSchema', () => {
     expect(READERS.all[0].id).toBe('drizzle');
@@ -116,9 +105,7 @@ describe('drizzle as reader #1', () => {
   });
   it('detect finds drizzle files and not unrelated files', () => {
     expect(READERS.byId.drizzle.detect(ROOT, ['db/schema/users.ts', 'db/schema/classes.ts'])).toEqual(['db/schema/users.ts', 'db/schema/classes.ts']);
-    withTempDir((dir) => {
-      fs.writeFileSync(path.join(dir, 'plain.ts'), 'export const x = 1;\n');
-      fs.writeFileSync(path.join(dir, 'notes.md'), 'drizzle-orm/pg-core\n');
+    withTempFiles({ 'plain.ts': 'export const x = 1;\n', 'notes.md': 'drizzle-orm/pg-core\n' }, (dir) => {
       expect(READERS.byId.drizzle.detect(dir, ['plain.ts', 'notes.md'])).toEqual([]);
     });
   });
@@ -160,7 +147,7 @@ describe('dedupeRecords (STOR-1, b282)', () => {
     expect(res.model?.records[0].alsoIn).toEqual([{ file: 'sub/b.fake', line: 1, endLine: 3 }]);
   });
   it('drizzle fixture: 6 declarations of 3 tables give 3 records; the raw reader still gives 6', () => {
-    const root = path.join(__dirname, 'fixtures', 'schema-dedupe');
+    const root = fixture('schema-dedupe');
     const files = ['db/core.ts', 'db/relations.ts', 'db/legacy.ts'];
     expect(readDrizzleSchema(root, files).records).toHaveLength(6);
     const model = readStore(root, files, { reader: 'drizzle' }).model;

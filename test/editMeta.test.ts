@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-  setElementMetadata, removeElementMetadata, quoteC4String, _scanForTest, editMetadataBatch, wholeLineSplice, type MetaEdit,
+  setElementMetadata, removeElementMetadata, quoteC4String, unquoteC4Token, _scanForTest, editMetadataBatch, wholeLineSplice, type MetaEdit,
 } from '../src/c4/editMeta';
 import { textCursor } from '../src/c4/textEdit';
 import * as logMod from '../src/log';
@@ -92,6 +92,15 @@ function roundTrip(text: string, fqn: string, key: string, value: string) {
   expect(after.rels.map(r => [r.from, r.to, r.label])).toEqual(before.rels.map(r => [r.from, r.to, r.label]));
   return res;
 }
+
+describe('unquoteC4Token', () => {
+  it('quoted tokens lose quotes and the lexer escapes; bare tokens stay', () => {
+    expect(unquoteC4Token("'a b'")).toBe('a b');
+    expect(unquoteC4Token(quoteC4String("it's a\\b"))).toBe("it's a\\b");
+    expect(unquoteC4Token('"say \\"hi\\" \\n"')).toBe('say "hi" \\n');
+    expect(unquoteC4Token('../src/a.ts#fn')).toBe('../src/a.ts#fn');
+  });
+});
 
 describe('setElementMetadata', () => {
   it('adds a metadata block when absent, in the file indentation style', () => {

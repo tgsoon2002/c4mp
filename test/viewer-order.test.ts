@@ -1,24 +1,19 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { buildView, PANEL_SCRIPTS, PRELUDE_SCRIPTS, SHELL_SCRIPTS, VIEWER_SCRIPTS } from '../src/page/html';
+import { buildView, PANEL_SCRIPTS, PRELUDE_SCRIPTS, SHELL_SCRIPTS, UNPACK_SCRIPT, VIEWER_SCRIPTS } from '../src/page/html';
+import { makeTree, tmpDir } from './helpers/tmp';
 
 // P14-G1: pins the concatenation order of the viewer scripts and the 2-script-tag rule.
 
-let tmp: string;
 let html: string;
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-order-')));
+  const tmp = makeTree(tmpDir('c4pm-order-'), {
+    'package.json': JSON.stringify({ name: 'order-demo' }),
+    'src/index.ts': 'export function a() { return b(); }\nexport function b() { return 1; }\n',
+  });
   fs.mkdirSync(path.join(tmp, '.git'));
-  fs.mkdirSync(path.join(tmp, 'src'));
-  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 'order-demo' }));
-  fs.writeFileSync(path.join(tmp, 'src', 'index.ts'), 'export function a() { return b(); }\nexport function b() { return 1; }\n');
   html = buildView({ repo: tmp }).html;
-});
-
-afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe('P14-G1 viewer script order', () => {
@@ -58,7 +53,8 @@ describe('P14-G1 viewer script order', () => {
   it('every viewer/*.js is in VIEWER_SCRIPTS or SHELL_SCRIPTS (c4pm serve shell only, SV4 b791), and in one list only', () => {
     const files = fs.readdirSync(path.join(__dirname, '..', 'viewer')).filter(f => f.endsWith('.js')).sort();
     // Phase 35 C (b945): PRELUDE_SCRIPTS (store.js, brand.js) are the third list: at the start of the script block of every page
-    expect([...PRELUDE_SCRIPTS, ...VIEWER_SCRIPTS, ...SHELL_SCRIPTS].sort()).toEqual(files);
+    // b574: unpack.js (UNPACK_SCRIPT) is inlined only in the data slot of a packed page
+    expect([...PRELUDE_SCRIPTS, ...VIEWER_SCRIPTS, ...SHELL_SCRIPTS, UNPACK_SCRIPT].sort()).toEqual(files);
     expect(SHELL_SCRIPTS.filter(f => VIEWER_SCRIPTS.includes(f))).toEqual([]);
     expect(PRELUDE_SCRIPTS.filter(f => VIEWER_SCRIPTS.includes(f) || SHELL_SCRIPTS.includes(f))).toEqual([]);
   });

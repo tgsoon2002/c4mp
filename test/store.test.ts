@@ -288,10 +288,9 @@ describe('store', () => {
 
     it('two processes saving 5 snapshots each into one store end with 10 entries', async () => {
       const project = path.join(__dirname, '..');
-      // each child: ts-node (transpile only) loads the real store and saves 5 commit snapshots, one after another
+      // each child: compiled dist store, saves 5 commit snapshots, one after another
       const child = (letter: string) => `
-        require(${JSON.stringify(path.join(project, 'node_modules', 'ts-node'))}).register({ transpileOnly: true, project: ${JSON.stringify(path.join(project, 'tsconfig.json'))} });
-        const { saveToHistory } = require(${JSON.stringify(path.join(project, 'src', 'history', 'store.ts'))});
+        const { saveToHistory } = require(${JSON.stringify(path.join(project, 'dist', 'src', 'history', 'store.js'))});
         for (let i = 1; i <= 5; i++) {
           const commit = '${letter}'.repeat(39) + i;
           saveToHistory(process.argv[1], {
@@ -551,45 +550,55 @@ describe('store', () => {
       manifest = loadManifest(storeRoot, 'sample-shop');
     });
 
-    it('resolves "latest"', () => {
-      const entry = resolveRef(manifest, 'latest');
-      expect(entry.id).toBe('2026-01-03T100000Z--nogit');
+    it.each([
+      ['resolves "latest"', 'latest', '2026-01-03T100000Z--nogit'],
+      ['resolves "oldest"', 'oldest', '2026-01-01T100000Z--aaaaaaa'],
+      ['resolves "prev"', 'prev', '2026-01-02T100000Z--bbbbbbb'],
+      ['resolves exact id', '2026-01-02T100000Z--bbbbbbb', '2026-01-02T100000Z--bbbbbbb'],
+      ['resolves commit prefix', 'bbbb', '2026-01-02T100000Z--bbbbbbb'],
+      ['resolves date', '2026-01-02', '2026-01-02T100000Z--bbbbbbb'],
+      ['resolves date that falls between snapshots', '2026-01-02', '2026-01-02T100000Z--bbbbbbb'],
+    ])('%s', (_title, ref, id) => {
+      expect(resolveRef(manifest, ref).id).toBe(id);
     });
 
-    it('resolves "oldest"', () => {
-      const entry = resolveRef(manifest, 'oldest');
-      expect(entry.id).toBe('2026-01-01T100000Z--aaaaaaa');
-    });
-
-    it('resolves "prev"', () => {
-      const entry = resolveRef(manifest, 'prev');
-      expect(entry.id).toBe('2026-01-02T100000Z--bbbbbbb');
-    });
-
-    it('resolves exact id', () => {
-      const entry = resolveRef(manifest, '2026-01-02T100000Z--bbbbbbb');
-      expect(entry.id).toBe('2026-01-02T100000Z--bbbbbbb');
-    });
-
-    it('resolves commit prefix', () => {
-      const entry = resolveRef(manifest, 'bbbb');
-      expect(entry.id).toBe('2026-01-02T100000Z--bbbbbbb');
-    });
-
-    it('resolves date', () => {
-      const entry = resolveRef(manifest, '2026-01-02');
-      expect(entry.id).toBe('2026-01-02T100000Z--bbbbbbb');
-    });
-
-    it('resolves date that falls between snapshots', () => {
-      const entry = resolveRef(manifest, '2026-01-02');
-      expect(entry.id).toBe('2026-01-02T100000Z--bbbbbbb');
-    });
+    /** Two or more snapshots whose commits share a prefix. Newest is last, as the store keeps them. */
+    function ambiguousManifest(commits: string[]): Manifest {
+      const base = manifest.entries[0];
+      return {
+        repoId: 'test',
+        repoName: 'test',
+        entries: commits.map((commit, i) => ({ ...base, id: `snap${i}`, commit })),
+      };
+    }
 
     it('throws on ambiguous commit prefix', () => {
-      expect(() => {
-        resolveRef(manifest, 'aa');  // Too short, might match multiple
-      }).toThrow();
+      const two = ambiguousManifest(['4ef3a1aaaa', '4ef39ccccc']);
+      expect(() => resolveRef(two, '4ef3')).toThrow(new Error(
+        "Ambiguous commit prefix '4ef3' matches 2 snapshots: snap1 (4ef39cc...), snap0 (4ef3a1a...); use a longer prefix or a snapshot id",
+      ));
+    });
+
+    it('an uppercase ambiguous prefix keeps the typed prefix and lists the commits', () => {
+      const two = ambiguousManifest(['4ef3a1aaaa', '4ef39ccccc']);
+      expect(() => resolveRef(two, '4EF3')).toThrow(new Error(
+        "Ambiguous commit prefix '4EF3' matches 2 snapshots: snap1 (4ef39cc...), snap0 (4ef3a1a...); use a longer prefix or a snapshot id",
+      ));
+    });
+
+    it('a longer prefix of an ambiguous pair still resolves', () => {
+      const two = ambiguousManifest(['4ef3a1aaaa', '4ef39ccccc']);
+      expect(resolveRef(two, '4ef3a').id).toBe('snap0');
+      expect(resolveRef(two, '4EF39').id).toBe('snap1');
+    });
+
+    it('lists only the 5 newest matches of an ambiguous prefix, with the count', () => {
+      const many = ambiguousManifest(Array.from({ length: 6 }, (_, i) => `abcd${i}ffff`));
+      expect(() => resolveRef(many, 'abcd')).toThrow(new Error(
+        'Ambiguous commit prefix \'abcd\' matches 6 snapshots: ' +
+        'snap5 (abcd5ff...), snap4 (abcd4ff...), snap3 (abcd3ff...), snap2 (abcd2ff...), snap1 (abcd1ff...) ' +
+        '(6 in all: c4mp snapshots lists them); use a longer prefix or a snapshot id',
+      ));
     });
 
     it('throws on prev with < 2 entries', () => {
@@ -607,6 +616,46 @@ describe('store', () => {
       expect(() => {
         resolveRef(manifest, 'unknown-ref-123');
       }).toThrow('Unknown snapshot ref');
+    });
+
+    // b732 (Stress4 failing/b531/no-error-prefix): one specific message per kind of bad ref
+    it('accepts an uppercase commit prefix', () => {
+      expect(resolveRef(manifest, 'BBBB').id).toBe('2026-01-02T100000Z--bbbbbbb');
+      expect(resolveRef(manifest, 'AaAaAaA1').id).toBe('2026-01-01T100000Z--aaaaaaa');
+    });
+
+    it.each(['deadbeef', 'DEADBEEF', 'cccccccccccccccccccccccccccccccccccccccc'])(
+      'a hash with no snapshot (%s): no snapshot for commit <x>: run c4mp history', (ref) => {
+        expect(() => resolveRef(manifest, ref)).toThrow(new Error(`no snapshot for commit ${ref}: run c4mp history`));
+      });
+
+    it.each(['2026-02-30', '2026-13-45', '2026-00-10'])('an invalid date (%s) is refused, not rolled over', (ref) => {
+      expect(() => resolveRef(manifest, ref)).toThrow(new Error(`not a real date: ${ref}`));
+    });
+
+    it('a real date before the oldest snapshot names the oldest', () => {
+      expect(() => resolveRef(manifest, '2025-12-31')).toThrow(
+        new Error('no snapshot on or before 2025-12-31: the oldest is 2026-01-01T100000Z--aaaaaaa'));
+    });
+
+    it.each(['latest', 'prev', 'bbbb', '2026-01-02', 'main'])('an empty store (%s): no snapshots yet', (ref) => {
+      expect(() => resolveRef({ repoId: 'test', repoName: 'test', entries: [] }, ref))
+        .toThrow(new Error('no snapshots yet: run c4mp history'));
+    });
+
+    it.each(['main', 'HEAD', 'v1.0', 'abc', ''])('a branch, tag, HEAD or short prefix (%s) lists the ref kinds and the newest ids', (ref) => {
+      expect(() => resolveRef(manifest, ref)).toThrow(new Error(
+        `Unknown snapshot ref '${ref}': use prev, latest, oldest, a snapshot id, a commit hash prefix (4-40 hex digits) ` +
+        'or a date YYYY-MM-DD; branch and tag names (and HEAD) are not refs\n' +
+        'newest snapshots: 2026-01-03T100000Z--nogit, 2026-01-02T100000Z--bbbbbbb, 2026-01-01T100000Z--aaaaaaa'));
+    });
+
+    it('lists only the 5 newest ids of a long history', () => {
+      const many: Manifest = {
+        repoId: 'test', repoName: 'test',
+        entries: Array.from({ length: 8 }, (_, i) => ({ ...manifest.entries[0], id: `id${i}` })),
+      };
+      expect(() => resolveRef(many, 'main')).toThrow(/\nnewest snapshots: id7, id6, id5, id4, id3 \(8 in all: c4mp snapshots lists them\)$/);
     });
   });
 });

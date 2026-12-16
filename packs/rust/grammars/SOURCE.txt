@@ -1,0 +1,7 @@
+# grammars/rust.wasm: copied unchanged from Project/grammars/rust.wasm (b799, scripts/build-grammars.sh).
+file: rust.wasm
+package: tree-sitter-rust@0.23.1 (its committed src/parser.c, not regenerated)
+abi: 14
+built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+sha256: 92d2bd879d1559dd49d9ab06bf36ad6b79735797c49e6077fdfcccee758badd5  (also in c4mp-pack.json and Project/grammars/SHA256SUMS)
+licence: LICENSE.tree-sitter-rust (MIT)

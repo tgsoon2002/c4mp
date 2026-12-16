@@ -1,14 +1,13 @@
-import type { BoardFile, BoardItem } from '../src/types';
-import { addGroup, deleteBoard, expandBulk, groupSlug, isOpError, mintItemIds, moveItem, orderGroups, removeGroup, removeItem, renameBoard, setBoardArchived } from '../src/board/ops';
+import type { BoardFile } from '../src/types';
+import { addGroup, createBoard, deleteBoard, expandBulk, groupSlug, isOpError, mintItemIds, moveItem, orderGroups, removeGroup, removeItem, renameBoard, setBoardArchived } from '../src/board/ops';
 import type { OpOk, OpResult, BulkOk } from '../src/board/ops';
+import { boardItem as it1 } from './helpers/boardItems';
 
 // P18-PB1: pure board operations, on a two-board fixture.
 
 const TODAY = '2026-10-23';
 const O = { today: TODAY };
 
-const it1 = (id: string, over: Partial<BoardItem> = {}): BoardItem =>
-  ({ id, title: `T ${id}`, kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [], ...over });
 
 function fixture(): BoardFile {
   return {
@@ -71,6 +70,29 @@ describe('renameBoard', () => {
     expect(err(renameBoard(fixture(), 'main', { id: '1 bad' }, O)).error).toContain('must match');
     expect(err(renameBoard(fixture(), 'main', { name: '  ' }, O)).error).toContain('must not be empty');
     expect(err(renameBoard(fixture(), 'main', { id: 'main', name: 'Main' }, O)).error).toContain('nothing changed');
+  });
+});
+
+describe('createBoard (b220)', () => {
+  it('adds an empty board at the end, named --name or its id, no groups key (the defaults show); input untouched', () => {
+    const f = fixture();
+    const r = ok(createBoard(f, 'phase-9', ' Phase 9 ', O));
+    expect(r.file.boards.map((b) => b.id)).toEqual(['main', 'other', 'old', 'phase-9']);
+    expect(r.file.boards[3]).toEqual({ id: 'phase-9', name: 'Phase 9', items: [] });
+    expect(r.lines).toEqual(["create board 'phase-9' (Phase 9): empty, groups Planned, In progress, Done (the defaults)"]);
+    expect(f.boards).toHaveLength(3);
+    expect(ok(createBoard(fixture(), 'x', undefined, O)).file.boards[3]).toEqual({ id: 'x', name: 'x', items: [] });
+    expect(ok(createBoard({ schemaVersion: 1, boards: [] }, 'main', undefined, O)).file.boards).toHaveLength(1);
+  });
+  it('refuses an existing id (archived too, with the unarchive hint), an invalid id, an empty name', () => {
+    expect(err(createBoard(fixture(), 'main', 'X', O)).error).toBe("board 'main' already exists (Main); to change its name use c4mp board rename main <name>");
+    expect(err(createBoard(fixture(), 'old', undefined, O)).error).toBe("board 'old' already exists and is archived; bring it back with c4mp board unarchive old");
+    expect(err(createBoard(fixture(), '1 bad', undefined, O)).error).toContain('must match');
+    expect(err(createBoard(fixture(), 'x', '  ', O)).error).toContain('must not be empty');
+  });
+  it('a missing board in other ops names the closest id (did you mean)', () => {
+    expect(err(renameBoard(fixture(), 'othr', { name: 'X' }, O)).error).toBe("no board 'othr' (boards: main, other, old); did you mean 'other'?");
+    expect(err(renameBoard(fixture(), 'zzzzzz', { name: 'X' }, O)).error).toBe("no board 'zzzzzz' (boards: main, other, old)");
   });
 });
 

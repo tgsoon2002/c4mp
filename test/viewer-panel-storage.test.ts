@@ -1,6 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { FakeEl } from './helpers/viewer-harness';
+import { byClass as all, type FakeEl, loadViewer, serializeText, SETTINGS_IDS } from './helpers/viewer-harness';
 import { BOARD_EXTRA_IDS } from './helpers/viewer-board-fixture';
 import { drizzleStorageView, storageModel } from './helpers/storage-view';
 import type { ViewBoard, ViewModel, ViewNode } from '../src/types';
@@ -57,19 +55,11 @@ function model(edit: (m: ViewModel) => void = () => undefined): ViewModel {
 }
 
 function page(m: ViewModel = model()) {
-  const loc = { href: 'file:///x.html#storage', hash: '#storage' };
-  const h = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop', ...BOARD_EXTRA_IDS], globals: { location: loc } });
-  const w = h.sandbox.window as any;
-  const select = (id: string) => { expect(w.C4PM_MAP.select(id)).not.toBe(false); };
-  return { h, w, select, loc };
+  const h = loadViewer(m, { extraIds: [...SETTINGS_IDS, ...BOARD_EXTRA_IDS], hash: '#storage' });
+  const select = (id: string) => { expect(h.w.C4PM_MAP.select(id)).not.toBe(false); };
+  return { h, w: h.w, select, loc: h.loc! };
 }
 
-const all = (root: FakeEl, cls: string): FakeEl[] => {
-  const out: FakeEl[] = [];
-  const walk = (n: FakeEl) => (n.children || []).forEach(c => { if (c.classList && c.classList.contains(cls)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
 const text = (el: FakeEl) => serializeText(el).replace(/\s+/g, ' ').trim();
 const label = (sec: FakeEl) => text(sec.children[0]);
 const sectionOf = (panel: FakeEl, name: string): FakeEl => {

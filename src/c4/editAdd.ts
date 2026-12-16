@@ -1,4 +1,4 @@
-import { locateElement, locateExtendBlocks, locateModelBlock, quoteC4String } from './editMeta';
+import { c4LinkToken, locateElement, locateExtendBlocks, locateModelBlock, quoteC4String } from './editMeta';
 import { insertChildBlock } from './textEdit';
 import { viewOfKind } from '../plan/kinds';
 import type { Plan } from '../types';
@@ -27,7 +27,7 @@ function str(label: string, value: string): string {
 // A bare link ends at whitespace or a brace (c4.md section 4); anything else risky is quoted.
 function linkText(raw: string): string {
   if (raw.length === 0 || /[\r\n]/.test(raw)) throw new Error('link must be non-empty and have no line breaks');
-  return /[\s{}'"]/.test(raw) ? quoteC4String(raw) : raw;
+  return c4LinkToken(raw);
 }
 
 /**

@@ -1,5 +1,6 @@
 import { boardPage, sampleBoard, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
+import { all } from './helpers/viewer-harness';
 
 // b645 (SV12): the Edit section of the b-item panel in a served page. C4PM_LIVE.request is a fake that the test answers by hand.
 
@@ -12,13 +13,8 @@ window.C4PM_LIVE = { generation: 1, stamps: { plan: 'p1', board: 's1' }, setting
   isDirty: function () { return window.__dirty.some(function (f) { return f(); }); },
   request: function (m, p, b) { return new Promise(function (res, rej) { window.__calls.push({ m: m, p: p, b: b, res: res, rej: rej }); }); } };`;
 
-const find = (root: any, pred: (n: any) => boolean): any[] => {
-  const out: any[] = [];
-  const walk = (n: any) => (n.children || []).forEach((c: any) => { if (c.tagName && pred(c)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
 const panel = () => p.h.panel;
+const find = (root: any, pred: (n: any) => boolean): any[] => all(root, pred);
 const byClass = (cls: string) => find(panel(), n => n.classList.contains(cls));
 const btn = (label: string) => find(panel(), n => n.tagName === 'BUTTON').find((b: any) => b.textContent === label);
 const ctl = (field: string) => find(panel(), n => n.dataset && n.dataset.field === field)[0];

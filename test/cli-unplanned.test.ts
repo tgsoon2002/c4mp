@@ -30,13 +30,10 @@ function repoWith(links: (l: Record<string, string>) => string[]) {
   return repo;
 }
 
-const repos: string[] = [];
-afterAll(() => { for (const r of repos) fs.rmSync(r, { recursive: true, force: true }); });
-const mk = (links: (l: Record<string, string>) => string[]) => { const r = repoWith(links); repos.push(r.root); return r; };
 
 describe('c4mp plan unplanned', () => {
   it('folder mode: the unclaimed file is listed under unplanned-code; nothing is written', async () => {
-    const repo = mk(l => [l.a]);
+    const repo = repoWith(l => [l.a]);
     const before = listing(repo.root);
     const r = await runPlanCli(['plan', 'unplanned', '--repo', repo.root]);
     expect(r.code).toBe(0);
@@ -47,7 +44,7 @@ describe('c4mp plan unplanned', () => {
   });
 
   it('claim mode: the unclaimed function is listed under unassigned-code', async () => {
-    const repo = mk(l => [`${l.a}#fnA`]);
+    const repo = repoWith(l => [`${l.a}#fnA`]);
     const r = await runPlanCli(['plan', 'unplanned', '--repo', repo.root]);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('unassigned-code');
@@ -55,13 +52,13 @@ describe('c4mp plan unplanned', () => {
   });
 
   it('clean repo: "nothing unplanned", exit 0', async () => {
-    const repo = mk(l => [l.a, l.b]);
+    const repo = repoWith(l => [l.a, l.b]);
     const r = await runPlanCli(['plan', 'unplanned', '--repo', repo.root]);
     expect(r).toMatchObject({ stdout: 'nothing unplanned', code: 0 });
   });
 
   it('--json is one object equal to the matching rules of check (parity)', async () => {
-    const repo = mk(l => [`${l.a}#fnA`]);
+    const repo = repoWith(l => [`${l.a}#fnA`]);
     const r = await runPlanCli(['plan', 'unplanned', '--repo', repo.root, '--json']);
     expect(r.code).toBe(0);
     const out = JSON.parse(r.stdout) as { groups: { rule: string; items: { id: string; message: string }[] }[] };
@@ -76,7 +73,6 @@ describe('c4mp plan unplanned', () => {
 
   it('no plan: hint on stdout, exit 0 (as check)', async () => {
     const repo = makeRepo('c4mp-unplanned-none-', {});
-    repos.push(repo.root);
     const r = await runPlanCli(['plan', 'unplanned', '--repo', repo.root]);
     expect(r).toMatchObject({ stdout: 'no .c4 files found; run c4mp plan generate to start a plan', code: 0 });
   });

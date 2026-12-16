@@ -11,7 +11,9 @@ import type { Command } from 'commander';
 import { addExamples, addRepo, addScanOptions, collectValues as collect } from '../cliHelp';
 import { addRules, loadPlanState } from '../services/planState';
 import { NO_PLAN_MESSAGE, cmdError, emitResult, failedReport, runAction, runWrite, withQuietLogs } from './common';
-import type { Opts, PlanEditDeps, WriteReport } from './common';
+import type { Candidate, CmdError, Opts, PlanEditDeps, TargetInfo, WriteReport } from './common';
+import type { RemoveOutcome } from '../services/planFileEdits';
+import type { LookupItem } from '../types';
 import { registerPlanCommand } from './planGroup';
 import { ADD_CONTEXT as CONTEXT, addEdit, isCmdError, linkCheckError, orList, parseAddArgs, removeTestEdit, writeSpecOf } from '../services/planOps';
 
@@ -41,6 +43,61 @@ export function removeTestAction(target: string, name: string, opts: Opts, deps:
     if (!built.ok) return failedReport('remove', opts, built.error, built.target);
     return runWrite(writeSpecOf('remove', opts, state, built.edit));
   })));
+}
+
+/**
+ * b1092: `c4mp plan remove <target> --json` (the element removal, not --test): what Plan editing removeElement found,
+ * as one D15 report object, plus `removed` (element fqns) and `relations` on a removal. With --yes the removal (or the
+ * scanned box's ignore edit) is written here. Refusals are ok:false with the codes of plan apply's remove op;
+ * emitResult prints it and gives exit 1 for them, 0 otherwise (the text form's exit codes).
+ */
+export function removeElementReport(target: string, found: RemoveOutcome, opts: Opts): WriteReport {
+  const fail = (error: CmdError, t: TargetInfo | null = null): WriteReport => failedReport('remove', opts, error, t);
+  const yes = opts.yes === true;
+  const report = (t: TargetInfo | null, files: { file: string; diff: string }[], notes: string[], extra: object = {}): WriteReport =>
+    ({ ok: true, command: 'remove', dryRun: !yes, written: yes && files.length > 0, target: t, files, findings: { new: [], fixed: [] }, notes, error: null, ...extra });
+  const candidate = (m: LookupItem): Candidate => ({ uid: m.uid ?? null, fqn: m.fqn ?? m.id, title: m.title });
+  switch (found.kind) {
+    case 'none':
+      if (found.noPlan) return fail(cmdError('no-plan', NO_PLAN_MESSAGE));
+      return fail(cmdError('not-found', `no plan element matches '${target}'`, { candidates: found.closest.map(candidate) }));
+    case 'ambiguous':
+      return fail(cmdError('ambiguous', `'${target}' matches ${found.matches.length} elements, use a uid:`, { candidates: found.matches.map(m => candidate(m.item)) }));
+    case 'scanned-ambiguous':
+      return fail(cmdError('ambiguous', `'${target}' matches ${found.matches.length} scanned boxes, use the full id:`, { candidates: found.matches.map(candidate) }));
+    case 'refused':
+      return fail(cmdError('invalid', found.message));
+    case 'blocked':
+      return fail(cmdError('invalid', `children live in other files; remove them first: ${found.children.map(c => c.fqn).join(', ')}`));
+    case 'ignore': {
+      const { edit } = found;
+      const t: TargetInfo = { uid: null, fqn: found.box, kind: 'scanned' };
+      if (edit.status === 'already') return report(t, [], [`'${edit.folder}' is already in ignore; nothing to change`]);
+      if (edit.status === 'refused') return fail(cmdError('invalid', edit.reason ?? 'refused'), t);
+      const files = [{ file: edit.configFile, diff: found.diff }];
+      const notes = [`remove scanned box ${found.box}: add '${edit.folder}' to ignore in ${edit.configFile}`];
+      if (yes) {
+        const failed = edit.write();
+        if (failed !== null) return fail(cmdError('rolled-back', `the config no longer loads (${failed})`), t);
+      }
+      return report(t, files, notes);
+    }
+    case 'remove': {
+      const t: TargetInfo = { uid: found.item.uid ?? null, fqn: found.fqn, kind: found.item.level };
+      const relations = found.relations.map(r => ({
+        ...r, status: r.insideBlock ? 'removed' : r.manual ? 'kept-manual' : opts.relations ? 'removed' : 'kept',
+      }));
+      const notes = relations.filter(r => r.status === 'kept-manual').map(r => `relation ${r.from} -> ${r.to} (${r.file}:${r.line}): kept, edit by hand`);
+      const extra = { removed: found.removedElements, relations };
+      if (yes) {
+        if (found.outside.length > 0) {
+          return { ...fail(cmdError('outside-c4pm', `${found.outside.join(', ')} is outside .c4mp/ (use --force)`), t), files: found.files };
+        }
+        if (!found.write()) return fail(cmdError('rolled-back', 'the plan has new parse issues or the element is still there'), t);
+      }
+      return report(t, found.files, notes, extra);
+    }
+  }
 }
 
 export function registerAddCommand(program: Command, deps: PlanEditDeps): void {

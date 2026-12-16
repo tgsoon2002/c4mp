@@ -1,7 +1,5 @@
 import { openProject } from '../scan/project';
-import { computeFingerprint } from '../scan/fingerprint';
-import { startProjectWatch } from '../scan/watchSession';
-import { readerExtensions } from '../schema/readers';
+import { createWatchedJob, type FingerprintFn, type WatchFn, type WatchedRun } from '../scan/watchedJob';
 import { textStamp } from '../util/stamp';
 import { log } from '../log';
 import type { C4pmConfig } from '../types';
@@ -37,8 +35,8 @@ export interface LiveModelOptions {
   onBuild?: (report: LiveBuildReport) => void;
   /** Test seams, default the real ones: the page build, the project watcher, the input fingerprint. */
   build?: (opts: BuildViewOptions) => PageBuild;
-  watch?: (repoRoot: string, config: C4pmConfig, opts: { debounceMs: number; onChange: (files: string[]) => void }) => () => void;
-  fingerprint?: (repoRoot: string, config: C4pmConfig) => string;
+  watch?: WatchFn;
+  fingerprint?: FingerprintFn;
 }
 
 /** One state of the model. Replaced (never changed in place) on every change, so a reader may keep it. */
@@ -75,8 +73,6 @@ function builtState(built: PageBuild): Pick<LiveState, 'dataJson' | 'stamps'> {
   };
 }
 
-const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 /**
  * Build the page data of repoRoot once (a config, plan-scan or `--from` error throws to the caller, nothing is left
  * running), then watch the project and rebuild after each debounced change:
@@ -88,8 +84,6 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
  */
 export function createLiveModel(repoRoot: string, cli: Partial<C4pmConfig>, opts: LiveModelOptions): LiveModel {
   const build = opts.build ?? buildPageModel;
-  const watch = opts.watch ?? startProjectWatch;
-  const fingerprint = opts.fingerprint ?? ((root: string, config: C4pmConfig) => computeFingerprint(root, config, readerExtensions()));
   // b915: the store view uses (writeProjectView, viewExport.ts:33-38): the explicit store beats config.store, which beats
   // the anchor default; without both, none (buildPageModel would fall back to the legacy ~/.c4pm/store, html.ts:345).
   const opened = openProject(repoRoot, opts.store ? { ...cli, store: opts.store } : cli, { store: 'known' });
@@ -97,12 +91,10 @@ export function createLiveModel(repoRoot: string, cli: Partial<C4pmConfig>, opts
   const buildOpts: BuildViewOptions = { repo: repoRoot, config: cli, from: opts.from, store: opened.store ?? undefined, sprint: opts.sprint };
 
   const waiters = new Set<{ resolve: (s: LiveState) => void; timer: NodeJS.Timeout }>();
-  let pending: Set<string> | null = null;   // changed files not built yet
-  let timer: NodeJS.Timeout | null = null;  // the queued rebuild
   let stopped = false;
 
-  const report = (files: string[], startedAt: number, outcome: LiveBuildReport['outcome']): void => {
-    const r: LiveBuildReport = { files, ms: Date.now() - startedAt, outcome, generation: state.generation, error: state.error };
+  const report = (files: string[], ms: number, outcome: LiveBuildReport['outcome']): void => {
+    const r: LiveBuildReport = { files, ms, outcome, generation: state.generation, error: state.error };
     log('live', 'build', r);
     opts.onBuild?.(r);
   };
@@ -118,60 +110,45 @@ export function createLiveModel(repoRoot: string, cli: Partial<C4pmConfig>, opts
     for (const w of [...waiters]) settle(w);
   };
 
-  const run = (): void => {
-    timer = null;
-    if (stopped || !pending) return;
-    const files = [...pending].sort();
-    pending = null;
-    const startedAt = Date.now();
+  // The loop (pending files, one run at a time, one more after a change during a run, the fingerprint skip) is the
+  // watched job's (E4); the generations, the last good data and the waiters stay here.
+  const onDone = (r: WatchedRun<Pick<LiveState, 'dataJson' | 'stamps'>>): void => {
     let patch: Partial<LiveState> = {};
     let outcome: LiveBuildReport['outcome'];
-    try {
-      const now = fingerprint(repoRoot, config);
-      if (now === fp) {
-        outcome = 'skipped';
-      } else {
-        fp = now;
-        const next = builtState(build(buildOpts));
-        const same = next.dataJson === state.dataJson && next.stamps.plan === state.stamps.plan && next.stamps.board === state.stamps.board;
-        outcome = same ? 'same' : 'new';
-        patch = same ? { error: null } : { ...next, generation: state.generation + 1, error: null };
-      }
-    } catch (err) {
+    if (r.error !== null) {
       outcome = 'failed';
-      patch = { error: errorText(err) };
+      patch = { error: r.error };
+    } else if (r.skipped || !r.value) {
+      outcome = 'skipped';
+    } else {
+      const next = r.value;
+      const same = next.dataJson === state.dataJson && next.stamps.plan === state.stamps.plan && next.stamps.board === state.stamps.board;
+      outcome = same ? 'same' : 'new';
+      patch = same ? { error: null } : { ...next, generation: state.generation + 1, error: null };
     }
     // a change that came while this build ran: one more build, still `building`
-    if (pending && !stopped) {
-      update(patch);
-      timer = setTimeout(run, 0);
-    } else {
-      update({ ...patch, building: false });
-    }
-    report(files, startedAt, outcome);
-  };
-
-  const onChange = (files: string[]): void => {
-    if (stopped) return;
-    pending = pending ?? new Set();
-    for (const f of files) pending.add(f);
-    if (state.building) return;   // the queued or running rebuild takes these files too
-    update({ building: true });   // waiters hear it first: the page can show "updating"
-    timer = setTimeout(run, 0);
+    update(r.again ? patch : { ...patch, building: false });
+    report(r.files, r.ms, outcome);
   };
 
   // The fingerprint before the first build and the watcher before it too: a change made while it runs is not lost.
-  let fp = fingerprint(repoRoot, config);
-  const stopWatch = watch(repoRoot, config, { debounceMs: opts.debounceMs, onChange });
+  const job = createWatchedJob(repoRoot, config, {
+    debounceMs: opts.debounceMs,
+    run: () => builtState(build(buildOpts)),
+    onDone,
+    onQueued: () => update({ building: true }),   // waiters hear it first: the page can show "updating"
+    watch: opts.watch,
+    fingerprint: opts.fingerprint,
+  });
   const startedAt = Date.now();
   let state: LiveState;
   try {
     state = { generation: 1, ...builtState(build(buildOpts)), building: false, error: null };
   } catch (err) {
-    stopWatch();
+    job.stop();
     throw err;
   }
-  report([], startedAt, 'new');
+  report([], Date.now() - startedAt, 'new');
 
   return {
     current: () => state,
@@ -185,10 +162,7 @@ export function createLiveModel(repoRoot: string, cli: Partial<C4pmConfig>, opts
     stop(): void {
       if (stopped) return;
       stopped = true;
-      stopWatch();
-      if (timer) clearTimeout(timer);
-      timer = null;
-      pending = null;
+      job.stop();
       update({ building: false });
     },
   };

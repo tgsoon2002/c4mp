@@ -1,10 +1,13 @@
 import { didYouMean } from './text';
 
-/** One entry of a JSON ops file (plan apply, later board batch): its index, op name and the other keys. */
+/** One entry of a JSON ops file (board apply, b442): its index, op name and the other keys. */
 export interface OpEntry { index: number; op: string; fields: Record<string, unknown> }
 
-/** The keys one op takes and their types, for checkOpKeys. */
-export interface OpShape { required: readonly string[]; strings?: readonly string[]; lists?: readonly string[]; flags?: readonly string[] }
+/**
+ * The keys one op takes and their types, for checkOpKeys. `strings`: one non-empty line; `texts` (b442): any string,
+ * several lines allowed (a description); `lists`: a list of strings; `flags`: true or false.
+ */
+export interface OpShape { required: readonly string[]; strings?: readonly string[]; texts?: readonly string[]; lists?: readonly string[]; flags?: readonly string[] }
 
 const ENVELOPE_KEYS = ['schemaVersion', 'ops'];
 
@@ -61,9 +64,10 @@ export function readOpsText(
 /** Keys of one entry against its shape: unknown key (with did-you-mean), missing required, wrong type. null = fine. */
 export function checkOpKeys(entry: OpEntry, shape: OpShape): string | null {
   const strings = shape.strings ?? [];
+  const texts = shape.texts ?? [];
   const lists = shape.lists ?? [];
   const flags = shape.flags ?? [];
-  const known = [...shape.required, ...strings, ...lists, ...flags];
+  const known = [...shape.required, ...strings, ...texts, ...lists, ...flags];
   for (const k of Object.keys(entry.fields)) {
     if (known.includes(k)) continue;
     const m = didYouMean(k, known);
@@ -77,6 +81,9 @@ export function checkOpKeys(entry: OpEntry, shape: OpShape): string | null {
   const isLine = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '' && !/[\r\n]/.test(v);
   for (const k of [...shape.required, ...strings]) {
     if (k in entry.fields && !isLine(entry.fields[k])) return `'${k}' must be a non-empty string`;
+  }
+  for (const k of texts) {
+    if (k in entry.fields && typeof entry.fields[k] !== 'string') return `'${k}' must be a string`;
   }
   for (const k of lists) {
     const v = entry.fields[k];

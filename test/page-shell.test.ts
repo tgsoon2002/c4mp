@@ -139,7 +139,9 @@ function runBoot(opts: { hash: string; port?: string; stored?: Record<string, st
   const store = new Map(Object.entries(opts.stored ?? {}));
   const mapWrap = { textContent: '' };
   const header = { attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; } };
-  const location = { hash: opts.hash, port: opts.port ?? '4321', pathname: '/', search: '' };
+  const events = { reload: 0, stopped: 0 };
+  const location = { hash: opts.hash, port: opts.port ?? '4321', pathname: '/', search: '', reload: () => { events.reload++; } };
+  const onHash: Array<(ev: unknown) => void> = [];
   const answerOf = (a: Answer) => a === 'network-error'
     ? Promise.reject(new TypeError('Failed to fetch'))
     : Promise.resolve({ status: a.status, json: () => (a.json === undefined ? Promise.reject(new SyntaxError('no json')) : Promise.resolve(a.json)) });
@@ -147,6 +149,7 @@ function runBoot(opts: { hash: string; port?: string; stored?: Record<string, st
   const blocked = () => { throw new Error('storage blocked'); };
   const ctx: Record<string, unknown> = {
     location,
+    addEventListener: (type: string, fn: (ev: unknown) => void) => { if (type === 'hashchange') onHash.push(fn); },
     history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => { replaced.push(url); } },
     sessionStorage: opts.storageBlocked
       ? { getItem: blocked, setItem: blocked }
@@ -162,7 +165,9 @@ function runBoot(opts: { hash: string; port?: string; stored?: Record<string, st
   vm.createContext(ctx);
   vm.runInContext(readViewer('serve-boot.js'), ctx);
   return {
-    ctx, calls, replaced, appended, store, mapWrap, header,
+    ctx, calls, replaced, appended, store, mapWrap, header, events,
+    /** The address changes to `hash` (a link pasted into the open tab). */
+    changeHash: (hash: string) => { location.hash = hash; onHash.forEach((fn) => fn({ stopImmediatePropagation: () => { events.stopped++; } })); },
     setAnswer: (a: Answer) => { next = a; },
     settle: () => new Promise((r) => setImmediate(r)),
   };
@@ -203,6 +208,40 @@ describe('serve-boot.js (SV4)', () => {
     const b = runBoot({ hash: '#t=abc', storageBlocked: true, answer: { status: 200, json: BOOT } });
     expect(b.calls[0].init.headers['X-C4PM-Token']).toBe('abc');
     expect(b.replaced).toEqual(['/']);
+  });
+
+  // b1224: a new link pasted into the open tab changes only the hash
+  it('a new key by hash change: stored, cut from the URL, kept from the viewer listeners, then the page reloads', async () => {
+    const b = runBoot({ hash: '#t=old', answer: { status: 200, json: BOOT } });
+    await b.settle();
+    b.changeHash('#io&sel=x');   // no key: the viewer's business
+    expect(b.events).toEqual({ reload: 0, stopped: 0 });
+    b.changeHash('#io&t=new');
+    expect(b.store.get('c4mp.token:4321')).toBe('new');
+    expect(b.replaced).toEqual(['/', '/#io']);
+    expect(b.events).toEqual({ reload: 1, stopped: 1 });
+  });
+
+  it('a new key on a running page goes through C4PM_LIVE.renew, and the next request sends it', async () => {
+    const b = runBoot({ hash: '#t=old', answer: { status: 200, json: BOOT } });
+    await b.settle();
+    const live = b.ctx.C4PM_LIVE as { renew: () => void; request: (m: string, p: string) => Promise<unknown> };
+    let renewed = 0;
+    live.renew = () => { renewed++; };
+    b.changeHash('#t=new');
+    expect([renewed, b.events.reload]).toEqual([1, 0]);
+    await live.request('GET', 'api/wait?since=3');
+    expect(b.calls[1].init.headers['X-C4PM-Token']).toBe('new');
+  });
+
+  it('a page that waits for the link reloads on a pasted one; storage blocked: the key stays in the URL for that reload', () => {
+    const b = runBoot({ hash: '', answer: { status: 200, json: BOOT } });
+    expect(b.mapWrap.textContent).toBe(NEEDS_LINK);
+    b.changeHash('#t=new');
+    expect([b.events.reload, b.replaced]).toEqual([1, ['/']]);
+    const c = runBoot({ hash: '', storageBlocked: true, answer: { status: 200, json: BOOT } });
+    c.changeHash('#t=new');
+    expect([c.events.reload, c.replaced]).toEqual([1, []]);
   });
 
   it('a 401 shows the "needs the link" text and loads no viewer script', async () => {

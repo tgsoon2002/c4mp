@@ -1,4 +1,7 @@
-/* board-dashboard.css: the Dashboard view of the board drawer (P16-B27). Scoped under .bdb. Status colours as in board-kanban.css. */
+/* board-dashboard.css: the Dashboard view of the board drawer (P16-B27). Scoped under .bdb. Status colours are the --st-* tokens.
+   b349 CSS-3b (plan section 2 rule 7): colours are tokens; the markup (board-dashboard.js) carries the shared classes
+   from style.css: .ui-card (stat box), .ui-ellipsis (row label), .ui-track (bar track).
+   The rules below keep only what differs from those classes. */
 .bdb {
   height: 100%;
   overflow: auto;
@@ -13,21 +16,16 @@
 }
 
 .bdb-stat {
-  display: flex;
-  flex-direction: column;
   min-width: 78px;
   padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel2);
 }
 
 .bdb-stat.warn {
-  border-color: #D0473B;
+  border-color: var(--danger);
 }
 
 .bdb-stat.warn .bdb-big {
-  color: #D0473B;
+  color: var(--danger);
 }
 
 .bdb-big {
@@ -82,19 +80,6 @@
   font-size: 12.5px;
 }
 
-.bdb-lbl {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bdb-track {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--panel2);
-  overflow: hidden;
-}
-
 .bdb-bar {
   display: block;
   height: 100%;
@@ -103,15 +88,15 @@
 
 .bdb-bar.st-planned,
 .bdb-bar.st-abandoned {
-  background: #A3B0AD;
+  background: var(--st-planned);
 }
 
 .bdb-bar.st-in-progress {
-  background: #E7B24A;
+  background: var(--st-progress);
 }
 
 .bdb-bar.st-done {
-  background: #5CC98C;
+  background: var(--st-done);
 }
 
 .bdb-n {

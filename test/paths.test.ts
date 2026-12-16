@@ -4,12 +4,12 @@ import * as path from 'path';
 import {
   AnchorNotFoundError, EXPORT_DIR, INTERNAL_DIR, LEGACY_EXPORT_DIR, VIEW_FILE, defaultRepoRoot, findAnchor, isAnchorExportDir, isInsideExportDir, otherProjects, resolvePaths,
 } from '../src/paths';
+import { tmpDir } from './helpers/tmp';
 
 let tmp: string;
 const mk = (...p: string[]) => { const d = path.join(tmp, ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
-beforeEach(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-paths-'))); });
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+beforeEach(() => { tmp = tmpDir('c4mp-paths-'); });
 
 // The "nothing found" test is only hermetic if no marker exists above the OS tmp dir.
 function markerAboveTmp(): boolean {
@@ -128,26 +128,14 @@ describe('resolvePaths', () => {
 });
 
 describe('isInsideExportDir', () => {
-  it('true for the C4MP folder and anything below it', () => {
-    expect(isInsideExportDir(tmp, path.join(tmp, 'C4MP'))).toBe(true);
-    expect(isInsideExportDir(tmp, path.join(tmp, 'C4MP', 'repo', 'c4mpView.html'))).toBe(true);
-  });
-
-  // Phase 35 C (b945): the export folder of an earlier version is left alone in a user's repo but still recognised
-  it('true for the old C4PM folder of an earlier version and anything below it', () => {
-    expect(isInsideExportDir(tmp, path.join(tmp, 'C4PM'))).toBe(true);
-    expect(isInsideExportDir(tmp, path.join(tmp, 'C4PM', 'repo', 'c4pmView.html'))).toBe(true);
-  });
-
-  it('false for siblings, the anchor, and prefix look-alikes', () => {
-    expect(isInsideExportDir(tmp, tmp)).toBe(false);
-    expect(isInsideExportDir(tmp, path.join(tmp, 'src'))).toBe(false);
-    expect(isInsideExportDir(tmp, path.join(tmp, 'C4PM-other', 'x'))).toBe(false);
-  });
-
-  it('false for a nested folder merely named C4PM', () => {
-    expect(isInsideExportDir(tmp, path.join(tmp, 'packages', 'C4PM'))).toBe(false);
-    expect(isInsideExportDir(tmp, path.join(tmp, 'packages', 'C4PM', 'a.ts'))).toBe(false);
+  // Phase 35 C (b945): the export folder of an earlier version (C4PM) is left alone in a user's repo but still recognised
+  it.each<[string, string[][], boolean]>([
+    ['true for the C4MP folder and anything below it', [['C4MP'], ['C4MP', 'repo', 'c4mpView.html']], true],
+    ['true for the old C4PM folder of an earlier version and anything below it', [['C4PM'], ['C4PM', 'repo', 'c4pmView.html']], true],
+    ['false for siblings, the anchor, and prefix look-alikes', [[], ['src'], ['C4PM-other', 'x']], false],
+    ['false for a nested folder merely named C4PM', [['packages', 'C4PM'], ['packages', 'C4PM', 'a.ts']], false],
+  ])('%s', (_title, rels, inside) => {
+    for (const rel of rels) expect(isInsideExportDir(tmp, path.join(tmp, ...rel))).toBe(inside);
   });
 });
 

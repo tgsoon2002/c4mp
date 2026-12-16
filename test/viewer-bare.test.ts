@@ -1,5 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { byId, loadViewer, SETTINGS_IDS } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -7,18 +6,11 @@ import { join } from 'path';
 // P20-T5-Q (b264): '&bare' in the hash = a window that shows only the map. mode.js sets class 'bare' on #root once.
 
 function load(hash: string, storage: Record<string, string> = {}) {
-  const loc = { href: 'file:///x.html' + hash, hash };
-  const h = runViewerScripts(renderViewHtml(loadSample()), {
-    extraIds: ['btn-gear', 'settings-pop', 'view-toast'],
-    globals: {
-      location: loc,
-      open: () => ({ focus() {} }),
-      localStorage: { getItem: (k: string) => storage[k] ?? null, setItem: (k: string, v: string) => { storage[k] = v; } },
-    },
+  const h = loadViewer(loadSample(), {
+    extraIds: [...SETTINGS_IDS, 'view-toast'], hash,
+    globals: { open: () => ({ focus() {} }), localStorage: { getItem: (k: string) => storage[k] ?? null, setItem: (k: string, v: string) => { storage[k] = v; } } },
   });
-  const w = h.sandbox.window as any;
-  const root = (h.sandbox.document as any).getElementById('root');
-  return { w, root, loc, storage };
+  return { w: h.w, root: byId(h, 'root'), loc: h.loc!, storage };
 }
 
 describe('bare window', () => {
@@ -49,7 +41,7 @@ describe('bare window', () => {
   it('C4PM_OPEN urls end with &bare', () => {
     const calls: string[] = [];
     const loc = { href: 'file:///x.html?a=1#io', hash: '#io' };
-    const h = runViewerScripts(renderViewHtml(loadSample()), {
+    const h = loadViewer(loadSample(), {
       extraIds: ['view-toast'],
       globals: { location: loc, open: (u: string) => { calls.push(u); return { focus() {} }; } },
     });

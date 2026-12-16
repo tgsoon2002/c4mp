@@ -1,0 +1,12 @@
+[
+  {
+    "directory": ".",
+    "arguments": ["c++", "-Ithird/inc", "-isystem", "vendor/sys", "-c", "src/app.cpp"],
+    "file": "src/app.cpp"
+  },
+  {
+    "directory": "src",
+    "command": "c++ -I ../gen \"-I../third/inc\" -iquote . -I/usr/include -I ../../outside -c util.cpp",
+    "file": "util.cpp"
+  }
+]

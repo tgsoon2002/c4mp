@@ -15,7 +15,6 @@ import { findPlan, planScanSession } from '../scan/planScan';
 import type { ScanSession } from '../scan/session';
 import { parsePlan } from '../plan/parser';
 import { addRuleOf, addableKinds, topLevelKinds } from '../plan/kinds';
-import { PLANNED_CODE_KINDS } from '../plan/plannedElements';
 import { evaluatePlanEdit, commitPlanEdit } from '../c4/planTx';
 import type { MovedElement } from '../c4/planTx';
 import { isAutoWritable } from '../c4/writeGuard';
@@ -24,9 +23,10 @@ import { textStamp } from '../util/stamp';
 import { closestItems, lookupElement, pickOne } from '../util/lookup';
 import type { LookupItem } from '../util/lookup';
 import { planItems } from '../plan/planItems';
-import type { C4pmConfig, Plan, PlanElement, PlanFinding, ProjectPaths } from '../types';
+import type { C4pmConfig, Plan, PlanElement, PlanFinding, ProjectPaths, RenameSite } from '../types';
 import type { Mention, WireframeChange } from './planMove';
 import { CMD_NAME } from '../constants';
+import { errorText } from '../util/text';
 
 // --- errors (the shape every plan command reports) ---------------------------------------------------------
 
@@ -59,13 +59,14 @@ export interface PlanState {
 /**
  * The ONE place the plan commands load a plan: config, plan files, parsed plan, the file texts and the project paths.
  * Returns null when the repo has no .c4 files. Throws when the repo is not a folder or a plan file cannot be read.
- * Writes nothing (no `.c4pm/` is created).
+ * Writes nothing (no `.c4pm/` is created). `session` (b1170): a scan session of the same repo and config to use instead of
+ * opening one (the MCP server's QueryContext session, so a read-only MCP plan tool does not scan again).
  */
-export function loadPlanState(repoRoot: string, cli: Partial<C4pmConfig> = {}): PlanState | null {
-  return timed('load plan', () => loadPlanStateUntimed(repoRoot, cli));
+export function loadPlanState(repoRoot: string, cli: Partial<C4pmConfig> = {}, opts: { session?: ScanSession } = {}): PlanState | null {
+  return timed('load plan', () => loadPlanStateUntimed(repoRoot, cli, opts.session));
 }
 
-function loadPlanStateUntimed(repoRoot: string, cli: Partial<C4pmConfig>): PlanState | null {
+function loadPlanStateUntimed(repoRoot: string, cli: Partial<C4pmConfig>, session?: ScanSession): PlanState | null {
   const root = path.resolve(repoRoot);
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`repo is not a directory: ${root}`);
   // Project & scan opens the project (config, project folders) and finds and parses the plan.
@@ -74,7 +75,7 @@ function loadPlanStateUntimed(repoRoot: string, cli: Partial<C4pmConfig>): PlanS
   if (!plan) return null;
   const texts = new Map<string, string>();
   for (const f of c4Files) texts.set(f, fs.readFileSync(path.resolve(root, f), 'utf-8'));
-  return { repoRoot: root, config, c4Files, plan, texts, project, planDir, session: planScanSession(root, config) };
+  return { repoRoot: root, config, c4Files, plan, texts, project, planDir, session: session ?? planScanSession(root, config) };
 }
 
 /** A copy of the plan texts with one file's text replaced (b477: moved from src/cli/common.ts). */
@@ -105,17 +106,11 @@ const candidateOf = (m: LookupItem): Candidate => ({ uid: m.uid ?? null, fqn: m.
 
 /**
  * Find ONE plan element by uid, fqn, id, local id or name (lookupElement tiers). system/container/component only;
- * `codeToo` also searches planned code (function/class/method/type). Wording of `c4pm plan show`.
+ * `codeToo` also searches planned code (function/class/method/type): planItems(plan, { code }), as `plan show` and
+ * `plan remove` do (b1017). Wording of `c4pm plan show`.
  */
 export function resolveTarget(state: PlanState, target: string, opts: { codeToo?: boolean } = {}): Resolved {
-  const entries = planItems(state.plan);
-  if (opts.codeToo) {
-    for (const el of state.plan.elements) {
-      if (PLANNED_CODE_KINDS.includes(el.kind)) {
-        entries.push({ item: { uid: el.metadata.uid, id: el.id, fqn: el.id, title: el.title, level: el.kind }, el });
-      }
-    }
-  }
+  const entries = planItems(state.plan, { code: opts.codeToo === true }); // b1017: the one 'planned code too' switch
   const items = entries.map(e => e.item);
   const picked = pickOne(lookupElement(target, items));
   if (picked.ok) return { ok: true, el: entries.find(e => e.item === picked.item)!.el, item: picked.item };
@@ -183,6 +178,11 @@ export interface WriteReport {
   /** Lines outside the references that still name an old fqn: listed, never edited (absent with --no-mentions). */
   mentions?: Mention[];
   mentionsTotal?: number;
+  // `edit rename` only (ED-4, b1004); absent for every other command.
+  /** Every code or plan position the rename edits (or would edit): file:line:column and what it is. */
+  renamed?: RenameSite[];
+  /** Same-name calls the call graph could not prove: listed, edited only with --all-matches. */
+  unproven?: RenameSite[];
 }
 
 /** Failed report with no files. */
@@ -262,7 +262,7 @@ export function runWrite(spec: WriteSpec): WriteReport {
       ...(spec.allowLayout ? { allowLayout: true } : {}),
     });
   } catch (err) {
-    return fail(cmdError('invalid', `the plan check could not run, nothing written: ${err instanceof Error ? err.message : String(err)}`));
+    return fail(cmdError('invalid', `the plan check could not run, nothing written: ${errorText(err)}`));
   }
   if (spec.moved) extra = { ...extra, moved: evaluated.moved };
 

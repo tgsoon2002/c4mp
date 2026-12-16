@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import type { ElementKind, FileOutline } from '../../types';
 import { createOutlineBuilder } from '../treesitter';
 
@@ -20,17 +20,17 @@ const TYPE_KINDS: Record<string, ElementKind> = {
 const FUNCTION_TYPES = ['function_declaration', 'protocol_function_declaration'];
 
 /** Base name of an extension's `user_type`: A.B -> B, Array<Int> -> Array. */
-function extendedName(node: Parser.SyntaxNode | null): string | null {
+function extendedName(node: SyntaxNode | null): string | null {
   if (!node) return null;
   const parts = node.namedChildren.filter((c) => c.type === 'type_identifier');
   return parts.length > 0 ? parts[parts.length - 1].text : node.text || null;
 }
 
-export function extractSwiftOutline(tree: Parser.Tree, file: string, code: string): FileOutline {
+export function extractSwiftOutline(tree: Tree, file: string, code: string): FileOutline {
   const out = createOutlineBuilder('swift-outline', tree, file, code);
 
   // One class_declaration or protocol_declaration: the type itself (not for an extension) and its body.
-  function typeDeclaration(node: Parser.SyntaxNode): void {
+  function typeDeclaration(node: SyntaxNode): void {
     const declKind = node.childForFieldName('declaration_kind')?.text ?? '';
     const nameNode = node.childForFieldName('name');
     const owner = declKind === 'extension' ? extendedName(nameNode) : nameNode?.text;
@@ -45,7 +45,7 @@ export function extractSwiftOutline(tree: Parser.Tree, file: string, code: strin
   }
 
   // Declarations of the file (owner null) or of a type body (owner = the type name).
-  function walk(parent: Parser.SyntaxNode, owner: string | null): void {
+  function walk(parent: SyntaxNode, owner: string | null): void {
     for (const node of parent.namedChildren) {
       if (FUNCTION_TYPES.includes(node.type)) {
         const name = node.childForFieldName('name')?.text;

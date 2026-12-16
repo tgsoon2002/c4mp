@@ -1,44 +1,8 @@
-import vm from 'vm';
-import { loadPanelScripts } from './helpers/panelScripts';
+import { runPanel } from './helpers/panelScripts';
+import { all, el, mk, tag, textNoHtml as text, type FakeEl } from './helpers/viewer-harness';
 
 // P14-T16: panel uid row, "Copy uid", "Copy remove command", uid in search.
-// Real viewer/panel.js in a vm with a minimal fake DOM (harness copied from viewer-panel-plan.test.ts).
-
-interface El {
-  tag: string; children: El[]; _classes: Set<string>; _text: string; _html: string; style: Record<string, string>;
-  onclick?: (ev?: unknown) => void; nodeType?: number; textContent: string; value?: string; _l: Record<string, ((ev: unknown) => void)[]>;
-  appendChild(c: El): El; addEventListener(t: string, fn: (ev: unknown) => void): void; focus(): void; select(): void;
-  classList: { add(c: string): void }; className: string; innerHTML: string;
-}
-
-function el(tag: string): El {
-  const e: El = {
-    tag, children: [], _classes: new Set(), _text: '', _html: '', style: {}, _l: {},
-    appendChild(c) { e.children.push(c); return c; },
-    addEventListener(t, fn) { (e._l[t] = e._l[t] || []).push(fn); },
-    focus() {},
-    select() {},
-    classList: { add: (c: string) => { e._classes.add(c); } },
-    get className() { return [...e._classes].join(' '); },
-    set className(v: string) { e._classes = new Set(v.split(/\s+/).filter(Boolean)); },
-    get textContent() { return e._text; },
-    set textContent(v: string) { e._text = String(v); e.children = []; },
-    get innerHTML() { return e._html; },
-    set innerHTML(v: string) { e._html = String(v); e.children = []; },
-  };
-  return e;
-}
-
-function all(root: El, pred: (e: El) => boolean, out: El[] = []): El[] {
-  for (const c of root.children) { if (pred(c)) out.push(c); all(c, pred, out); }
-  return out;
-}
-function text(e: El): string {
-  return [e._text, ...e.children.map(c => (c.nodeType === 3 ? c._text : text(c)))].join(' ').replace(/\s+/g, ' ').trim();
-}
-
-const mk = (id: string, kind: string, name: string, children: any[], extra: object = {}): any =>
-  ({ id, kind, name, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false, ...extra });
+// Real viewer/panel.js in a vm on the shared fake DOM (runPanel).
 
 const UID = '3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c';
 
@@ -54,19 +18,14 @@ function fixture() {
 }
 
 interface Harness {
-  panel: El; search: El; results: El; data: any; select: (n: unknown) => void;
-  copied: () => string | undefined; execCalls: string[]; body: El[];
+  panel: FakeEl; search: FakeEl; searchListeners: Record<string, ((ev: unknown) => void)[]>; results: FakeEl; data: any; select: (n: unknown) => void;
+  copied: () => string | undefined; execCalls: string[]; body: FakeEl[];
 }
 
 function run(opts: { clipboard?: 'ok' | 'none' | 'reject'; execReturn?: boolean } = {}): Harness {
-  const panel = el('div');
-  const search = el('input');
-  const results = el('div');
-  const els: Record<string, El> = { panel, search, 'search-results': results, legend: el('div') };
-  let onSelect: (n: unknown) => void = () => {};
   let copied: string | undefined;
   const execCalls: string[] = [];
-  const body: El[] = [];
+  const body: FakeEl[] = [];
   const navigator: Record<string, any> = {};
   if (opts.clipboard !== 'none') {
     navigator.clipboard = {
@@ -77,48 +36,36 @@ function run(opts: { clipboard?: 'ok' | 'none' | 'reject'; execReturn?: boolean 
       },
     };
   }
-  const sandbox: Record<string, any> = {
-    console: { ...console, debug: () => {}, warn: () => {}, log: () => {} },
-    Set, Map, Array, Object, String, Number, JSON, Math, RegExp, Error, Promise,
-    navigator,
+  const search = el('input');
+  const searchListeners: Record<string, ((ev: unknown) => void)[]> = {};
+  search.addEventListener = (t, fn) => { (searchListeners[t] = searchListeners[t] || []).push(fn); };
+  const h = runPanel(fixture(), {
+    els: { search },
+    globals: { Error, Promise, navigator },
     document: {
-      getElementById: (id: string) => els[id] ?? null,
-      createElement: (t: string) => el(t),
-      createTextNode: (t: string) => { const n = el('#text'); n.nodeType = 3; n._text = t; return n; },
-      head: el('head'),
+      createElement: (t: string) => Object.assign(el(t), { select() {} }),
       body: {
-        appendChild: (c: El) => { body.push(c); return c; },
-        removeChild: (c: El) => { body.splice(body.indexOf(c), 1); return c; },
+        appendChild: (c: FakeEl) => { body.push(c); return c; },
+        removeChild: (c: FakeEl) => { body.splice(body.indexOf(c), 1); return c; },
       },
       execCommand: (cmd: string) => {
         if (cmd === 'copy') execCalls.push(body.map(b => b.value || '').join('|'));
         return opts.execReturn !== false;
       },
-      addEventListener: () => {},
     },
-    getComputedStyle: () => ({ getPropertyValue: () => '#888' }),
-  };
-  sandbox.window = sandbox;
-  sandbox.C4PM_DATA = fixture();
-  sandbox.C4PM_MAP = {
-    onSelect: (cb: (n: unknown) => void) => { onSelect = cb; },
-    flyTo: () => {}, select: () => {}, overlays: {}, setOverlay: () => {},
-  };
-  vm.createContext(sandbox);
-  // P20-T11 (b232): panel.js reads window.C4PM_SETTINGS, so the settings module runs first (as in the page)
-  loadPanelScripts(sandbox);
+  });
   return {
-    panel, search, results, data: sandbox.C4PM_DATA,
-    select: (n: unknown) => onSelect(n),
+    panel: h.panel, search, searchListeners, results: h.els['search-results'], data: h.sandbox.C4PM_DATA,
+    select: h.select,
     copied: () => copied,
     execCalls,
     body,
   };
 }
 
-const uidRows = (p: El) => all(p, e => e.className.includes('pn-uid'));
-const buttons = (p: El) => all(p, e => e.tag === 'button');
-const buttonByText = (p: El, t: string) => buttons(p).find(b => text(b) === t);
+const uidRows = (p: FakeEl) => all(p, e => e.className.includes('pn-uid'));
+const buttons = (p: FakeEl) => all(p, e => tag(e) === 'button');
+const buttonByText = (p: FakeEl, t: string) => buttons(p).find(b => text(b) === t);
 const flush = () => new Promise(r => setImmediate(r));
 
 describe('P14-T16: panel uid row and copy buttons', () => {
@@ -173,7 +120,7 @@ describe('P14-T16: panel uid row and copy buttons', () => {
 
   test('search by a uid fragment finds the node', () => {
     const h = run();
-    const input = h.search._l.input;
+    const input = h.searchListeners.input;
     expect(input).toBeDefined();
     input.forEach(fn => fn({ target: { value: '3f2b8c1e' } }));
     expect(text(h.results)).toContain('Orders');

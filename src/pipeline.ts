@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { listSourceFiles } from './importer/walk';
 import { findContainers } from './grouper/containers';
-import { languageDefaultIgnores, languageIgnorePatterns } from './languages/registry';
+import { languageDefaultIgnores, languageIgnorePatterns, languageTestGlobs, loadedLanguageIds } from './languages/registry';
 import { testFilesOf } from './importer/testMatch';
 import { groupComponents } from './grouper/components';
 import { rollupEdges, edgesWithoutTestImporters } from './grouper/rollup';
@@ -16,6 +16,7 @@ import {
 } from './parseCache';
 import { storedResults } from './languages/resolveKit';
 import { markTestFiles } from './languages/testCases';
+import { tooDeepWarning } from './languages/deepTree';
 import { FILE_ONLY_EXTENSIONS } from './constants';
 import { log, timed, timeStart } from './log';
 import { DEFAULT_CONFIG } from './config';
@@ -33,6 +34,7 @@ import {
   C4pmConfig,
   Plan,
   FileCalls,
+  PackageScope,
   ResolveResult,
 } from './types';
 
@@ -52,6 +54,12 @@ export interface SnapshotOptions {
   // P8: also collect the raw call sites of each file into Snapshot.calls (in memory only, never written).
   collectCalls?: CollectCalls;
   parseCacheDir?: string | null;   // QS-2: disk parse cache folder (queries only)
+  // b1123: the repo folder name for container ids/names when no package.json name gives one (findContainers
+  // rootFolderName). The history scan of a temp export dir passes the real repo's. Default: basename(repo).
+  rootFolderName?: string;
+  // b574: called with each source file's text as the scan read it (repo-relative path, utf8), so a caller that needs the
+  // text afterwards (the page build's code snippets) does not read every file a second time.
+  onText?: (file: string, code: string) => void;
 }
 
 /**
@@ -85,6 +93,7 @@ export interface ScanCore {
   meta: SnapshotMeta;
   // Present only when collectCalls was set; sorted by file.
   calls?: FileCalls[];
+  scopes?: Record<string, PackageScope>;   // b1130: with calls, when some language declares packageScope
   warnings: string[];
   // TODO(STOR-2): storeFiles (files a storage reader needs); not collected here.
 }
@@ -97,6 +106,10 @@ export interface ScanCoreOptions {
   // false: meta.git is null without calling git, for a caller whose meta override sets git (runSnapshot with
   // opts.meta.git, e.g. the history scan of an export dir). Default true.
   readGit?: boolean;
+  // b1123: see SnapshotOptions.rootFolderName.
+  rootFolderName?: string;
+  // b574: see SnapshotOptions.onText.
+  onText?: (file: string, code: string) => void;
 }
 
 /** Steps 1-6 of the scan: walk, parse, resolve imports, containers, components, rollup, plus repo meta. */
@@ -117,8 +130,9 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
     ignore: config.ignore,
     languageIgnores: languageIgnorePatterns(config.languages),
     onUnmatchedIgnore: (patterns) => patterns.forEach((p) => warnings.push(`ignore pattern matched nothing: ${p}`)),
+    onSkip: (s) => warnings.push(s.kind === 'symlink' ? `skipped symlink ${s.path}` : `cannot read folder ${s.path}: ${s.code}`),
   }));
-  const testFiles = testFilesOf(sourceFiles, config.tests);
+  const testFiles = testFilesOf(sourceFiles, config.tests, languageTestGlobs(loadedLanguageIds()));
   say(`[1/7] walk: ${sourceFiles.length} source files`);
   for (const d of languageDefaultIgnores(config.languages)) {
     say(`  default ignores for ${d.language}: ${d.dirs.join(', ')}`);
@@ -128,6 +142,8 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
   const outlines: FileOutline[] = [];
   const rawImportsByFile: Map<string, RawImportRecord[]> = new Map();
   const callsByFile: Map<string, FileCalls> = new Map();
+  const factsByFile = new Map<string, unknown>();   // b1207: resolverFacts of the files whose calls are collected
+  const scopeByFile: Record<string, PackageScope> = {};   // b1130
   let totalElements = 0;
   let parseErrors = 0;
   let fileOnlyCount = 0;
@@ -151,6 +167,7 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
       warnings.push(`unreadable ${file}`);
       continue;
     }
+    opts.onText?.(file, code);
     if (!handler && !fileOnly) {
       warnings.push(`no handler ${file}`);
       continue;
@@ -171,8 +188,11 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
       parseErrors++;
       warnings.push(`parse error ${file}`);
     }
+    if (parsed.outline.tooDeep) warnings.push(tooDeepWarning(file, parsed.outline.tooDeep));
     rawImportsByFile.set(file, parsed.rawImports ?? []);
     if (wantCalls && parsed.calls) callsByFile.set(file, parsed.calls);
+    if (wantCalls && parsed.resolverFacts !== undefined) factsByFile.set(file, parsed.resolverFacts);   // b1207
+    if (opts.collectCalls && parsed.scope) scopeByFile[file] = parsed.scope;
   }
   endParseGeneration();   // only reached when the loop finished: a throw leaves the cache as it was
   if (opts.parseCacheDir) saveParseCacheDisk(opts.parseCacheDir);
@@ -194,7 +214,8 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
   const resolversByHandler: Map<string, (fromFile: string, spec: string) => ResolveResult> = new Map();
   const handlerFiles = sourceFiles.filter((f) => handlerFor(f, handlers));
   for (const handler of handlers) {
-    const resolver = handler.createResolver(repoRoot, handlerFiles);
+    // b1207: the resolver reads what the scan's parse kept for it (resolverFacts) instead of parsing those files again
+    const resolver = handler.createResolver(repoRoot, handlerFiles, (f) => factsByFile.get(f));
     resolversByHandler.set(handler.id, resolver);
   }
 
@@ -245,9 +266,19 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
     const fileCalls = callsByFile.get(file);
     if (fileCalls) {
       for (const b of fileCalls.bindings) {
-        const rec = imports.find((i) => i.spec === b.spec);
-        if (rec?.status === 'internal' && rec.target) b.target = rec.target;
-        else if (rec?.status === 'external') b.external = true;
+        let rec: { status: string; target?: string } | undefined = imports.find((i) => i.spec === b.spec);
+        let viaResolver: string[] = [];   // b593: every file the resolver gave a spec that is no import of the file (C# `type T`)
+        if (!rec && b.byResolver) {
+          const results = storedResults(resolver(file, b.spec));
+          rec = results.find((r) => r.status === 'internal' && r.target) ?? results.find((r) => r.status === 'external');
+          viaResolver = results.filter((r) => r.status === 'internal' && r.target).map((r) => r.target as string);
+        }
+        if (rec?.status === 'internal' && rec.target) {
+          b.target = rec.target;
+          // b598: a spec with several files (one record each) keeps all of them for the call judge
+          const all = [...new Set([...imports.filter((i) => i.spec === b.spec && i.status === 'internal' && i.target).map((i) => i.target as string), ...viaResolver])].sort();
+          if (all.length > 1) b.targets = all;
+        } else if (rec?.status === 'external') b.external = true;
       }
       // Phase 26 (D5): a mocked specifier is not an import; the same resolver gives its file.
       for (const m of fileCalls.mocks ?? []) {
@@ -270,7 +301,7 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
   // [4/7] Find containers
   // Phase 26 (T26-14b, D9): a folder or manifest folder holding only test files forms no component or container; a test
   // file in no component gets componentId 'unassigned' (snapshot/build.ts).
-  const containers = findContainers(repoRoot, sourceFiles, { ignore: config.ignore, languages: config.languages, extraManifests: wantsFileOnly(config.languages), testFiles });
+  const containers = findContainers(repoRoot, sourceFiles, { ignore: config.ignore, languages: config.languages, extraManifests: wantsFileOnly(config.languages), testFiles, rootFolderName: opts.rootFolderName });
   const containerIds = containers.map((c) => c.id).sort();
   say(`[4/7] containers: ${containers.length} (${containerIds.join(', ')})`);
 
@@ -307,6 +338,7 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
     componentEdges,
     meta,
     calls,
+    ...(calls && Object.keys(scopeByFile).length > 0 && { scopes: scopeByFile }),
     warnings,
   };
 }
@@ -331,6 +363,7 @@ export function snapshotFromCore(core: ScanCore, plan?: Plan, metaOverride?: Par
   ));
 
   if (core.calls) snapshot.calls = core.calls;
+  if (core.scopes) snapshot.scopes = core.scopes;
   snapshot.imports = core.imports;   // b467: in memory only (deps --files); runSnapshot and saveToHistory drop it
   return snapshot;
 }
@@ -352,7 +385,7 @@ export function runSnapshot(opts: SnapshotOptions): Snapshot {
 
   // The override's git (any value, even null) replaces the core's in snapshotFromCore: no need to read it.
   const readGit = !(opts.meta && 'git' in opts.meta);
-  const core = scanCore(repoRoot, config, { collectCalls: opts.collectCalls, parseCacheDir: opts.parseCacheDir, say, readGit });
+  const core = scanCore(repoRoot, config, { collectCalls: opts.collectCalls, parseCacheDir: opts.parseCacheDir, say, readGit, rootFolderName: opts.rootFolderName, onText: opts.onText });
   const snapshot = snapshotFromCore(core, opts.plan, opts.meta);
   const { meta, outlines, containers, components, componentEdges, warnings } = core;
   const fileImportsArray = core.imports;
@@ -387,7 +420,7 @@ export function runSnapshot(opts: SnapshotOptions): Snapshot {
       path.join(outDir, 'components.json'),
       JSON.stringify(componentsJson, null, 2)
     );
-    writeAtomic(path.join(outDir, 'snapshot.json'), JSON.stringify({ ...snapshot, calls: undefined, imports: undefined }, null, 2));
+    writeAtomic(path.join(outDir, 'snapshot.json'), JSON.stringify({ ...snapshot, calls: undefined, scopes: undefined, imports: undefined }, null, 2));
 
     say(`[7/7] wrote ${outDir}/{outline,imports,components,snapshot}.json`);
   } else {

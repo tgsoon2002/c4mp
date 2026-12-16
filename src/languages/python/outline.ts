@@ -1,4 +1,4 @@
-import Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import { FileOutline, StubKind } from '../../types';
 import { log } from '../../log';
 import { createOutlineBuilder, type NestedRules } from '../treesitter';
@@ -9,7 +9,7 @@ import { pythonStubKind } from './stubs';
  * a type-only signature stub. It is not an element, like a TypeScript overload signature, so the real
  * implementation keeps the plain name instead of getting `#N`.
  */
-function isOverloadStub(decorated: Parser.SyntaxNode): boolean {
+function isOverloadStub(decorated: SyntaxNode): boolean {
   return decorated.namedChildren.some((d) => {
     if (d.type !== 'decorator') return false;
     const expr = d.namedChild(0);
@@ -18,123 +18,144 @@ function isOverloadStub(decorated: Parser.SyntaxNode): boolean {
   });
 }
 
-/** b782: the function a statement declares inside a function body: `def f`, or a decorated `def f` (its decorators included). */
-export function pythonNestedName(node: Parser.SyntaxNode): string | null {
+/** b782: the function a statement declares inside a function body: `def f`, a decorated `def f` (its decorators included),
+ *  or `f = lambda ...` (b579). */
+export function pythonNestedName(node: SyntaxNode): string | null {
   const def = node.type === 'decorated_definition' ? node.childForFieldName('definition') : node;
-  return def?.type === 'function_definition' ? def.childForFieldName('name')?.text || null : null;
+  if (def?.type === 'function_definition') return def.childForFieldName('name')?.text || null;
+  return lambdaName(node);   // b579: `f = lambda ...` in a body
 }
 
-/** b782: nested functions of Python; a class inside a body is not walked (its methods are not the function's). */
+/** b579: the NAME of a `NAME = lambda ...` statement (also `NAME: T = lambda ...`), else null. */
+export function lambdaName(stmt: SyntaxNode): string | null {
+  if (stmt.type !== 'expression_statement') return null;
+  const a = stmt.namedChild(0);
+  if (a?.type !== 'assignment') return null;
+  const left = a.childForFieldName('left');
+  return left?.type === 'identifier' && a.childForFieldName('right')?.type === 'lambda' ? left.text : null;
+}
+
+/** b782: nested functions of Python; a class inside a body is not walked here (b579: it is an element, classesInBody). */
 const PYTHON_NESTED: NestedRules = {
   scopes: ['function_definition', 'lambda'],
   skip: ['class_definition'],
   nameOf: pythonNestedName,
-  stub: (n) => pythonStubKind(n.type === 'decorated_definition' ? n.childForFieldName('definition') ?? n : n),
+  stub: (n) => lambdaName(n) ? null : pythonStubKind(n.type === 'decorated_definition' ? n.childForFieldName('definition') ?? n : n),
 };
 
-export function extractPythonOutline(tree: Parser.Tree, file: string, code: string): FileOutline {
+export function extractPythonOutline(tree: Tree, file: string, code: string): FileOutline {
   const out = createOutlineBuilder('python-outline', tree, file, code);
 
   /** Skip (and log) an @overload stub; true when skipped. */
-  function skipOverload(decorated: Parser.SyntaxNode): boolean {
+  function skipOverload(decorated: SyntaxNode): boolean {
     if (!isOverloadStub(decorated)) return false;
     log('python-outline', 'skip', { file, type: decorated.type, line: decorated.startPosition.row + 1, reason: '@overload signature stub' });
     return true;
   }
 
-  function addNamed(node: Parser.SyntaxNode, kind: 'function' | 'class' | 'method', field: string, prefix?: string, stub?: StubKind | null): void {
-    const n = node.childForFieldName(field);
-    if (n?.text) out.add(prefix ? `${prefix}.${n.text}` : n.text, kind, node, stub);
+  /** A module-level `NAME = value` (also `NAME: T = value`) goes to the side list (b681). Tuple, attribute and
+   *  subscript targets, and an annotation without a value (`X: int`), are skipped; `X = Y = 1` lists X only. */
+  function addAssignment(stmt: SyntaxNode): void {
+    const a = stmt.namedChild(0);
+    if (a?.type !== 'assignment') return;
+    const left = a.childForFieldName('left');
+    if (left?.type !== 'identifier' || !a.childForFieldName('right')) {
+      log('python-outline', 'skip', { file, type: a.type, line: stmt.startPosition.row + 1, reason: 'assignment is not a single NAME = value' });
+      return;
+    }
+    out.addValue(left.text, stmt);
   }
 
-  function processClassBody(classNode: Parser.SyntaxNode, className: string): void {
+  /** b579: class `def` (the class_definition of `node`, itself or its decorated_definition) named `prefix.Name`
+   *  (`Name` at module level), then its body. */
+  function addClass(node: SyntaxNode, def: SyntaxNode, prefix?: string): void {
+    const name = def.childForFieldName('name')?.text;
+    if (!name) return;
+    const full = prefix ? `${prefix}.${name}` : name;
+    out.add(full, 'class', node);
+    processClassBody(def, full);
+  }
+
+  /** A function `def` (of `node`, itself or its decorated_definition) named `name`, then the classes in its body. */
+  function addFunction(node: SyntaxNode, def: SyntaxNode, name: string, kind: 'function' | 'method'): void {
+    // __init__ never gets a stub
+    out.add(name, kind, node, kind === 'method' && name.endsWith('.__init__') ? null : pythonStubKind(def));
+    classesInBody(def, name);
+  }
+
+  /**
+   * b579: the classes declared inside a function body (a factory's local class, django's ManyRelatedManager), named
+   * `fn.Class` with their members. A def on the way extends the prefix the way b782 names nested functions
+   * (`outer.inner.Class`); the defs themselves stay b782's nested list.
+   */
+  function classesInBody(fn: SyntaxNode, prefix: string): void {
+    const visit = (node: SyntaxNode, at: string): void => {
+      for (const child of node.namedChildren) {
+        const def = child.type === 'decorated_definition' ? child.childForFieldName('definition') : child;
+        if (def?.type === 'class_definition') {
+          addClass(child, def, at);
+        } else if (def?.type === 'function_definition') {
+          const name = def.childForFieldName('name')?.text;
+          if (name) visit(def, `${at}.${name}`);
+        } else if (child.type !== 'lambda') {
+          visit(child, at);
+        }
+      }
+    };
+    const body = fn.childForFieldName('body');
+    if (body) visit(body, prefix);
+  }
+
+  /** The members of a class body: methods (`Class.method`), `NAME = lambda ...` attributes as methods (b579) and
+   *  nested classes (`Class.Inner`, b579). Plain attributes are not elements (there is no field kind). */
+  function processClassBody(classNode: SyntaxNode, className: string): void {
     const body = classNode.childForFieldName('body');
     if (!body) return;
 
-    for (const child of body.children) {
-      let node = child;
-
-      // Handle decorated methods
-      if (child.type === 'decorated_definition') {
-        const definition = child.childForFieldName('definition');
-        if (definition && definition.type === 'function_definition' && !skipOverload(child)) {
-          const methodName = definition.childForFieldName('name');
-          if (methodName?.text) {
-            // __init__ never gets a stub
-            if (methodName.text === '__init__') {
-              out.add(`${className}.${methodName.text}`, 'method', child);
-            } else {
-              const stub = pythonStubKind(definition);
-              out.add(`${className}.${methodName.text}`, 'method', child, stub);
-            }
-          }
-        }
+    for (const child of body.namedChildren) {
+      const def = child.type === 'decorated_definition' ? child.childForFieldName('definition') : child;
+      if (def?.type === 'class_definition') {
+        addClass(child, def, className);
         continue;
       }
-
-      // Handle regular methods (function_definition inside class)
-      if (child.type === 'function_definition') {
-        const methodName = child.childForFieldName('name');
-        if (methodName?.text) {
-          // __init__ never gets a stub
-          if (methodName.text === '__init__') {
-            out.add(`${className}.${methodName.text}`, 'method', child);
-          } else {
-            const stub = pythonStubKind(child);
-            out.add(`${className}.${methodName.text}`, 'method', child, stub);
-          }
-        }
+      if (def?.type === 'function_definition') {
+        if (child !== def && skipOverload(child)) continue;
+        const methodName = def.childForFieldName('name');
+        if (methodName?.text) addFunction(child, def, `${className}.${methodName.text}`, 'method');
         continue;
       }
+      const lambda = lambdaName(child);
+      if (lambda) out.add(`${className}.${lambda}`, 'method', child);
     }
   }
 
   // Process top-level definitions
-  for (const child of tree.rootNode.children) {
-    let node = child;
-
-    // Handle decorated definitions at module level
-    if (child.type === 'decorated_definition') {
-      const definition = child.childForFieldName('definition');
-      if (!definition) {
-        log('python-outline', 'skip', { file, type: child.type, line: child.startPosition.row + 1, reason: 'decorated without definition' });
-        continue;
-      }
-
-      if (definition.type === 'class_definition') {
-        const className = definition.childForFieldName('name');
-        if (className?.text) {
-          // Add the class (use decorated_definition's line range)
-          out.add(className.text, 'class', child);
-          // Process class body for methods
-          processClassBody(definition, className.text);
-        }
-        continue;
-      }
-
-      if (definition.type === 'function_definition') {
-        if (skipOverload(child)) continue;
-        const stub = pythonStubKind(definition);
-        addNamed(definition, 'function', 'name', undefined, stub);
-        continue;
-      }
-    }
-
-    // Handle regular class definitions
-    if (node.type === 'class_definition') {
-      const className = node.childForFieldName('name');
-      if (className?.text) {
-        out.add(className.text, 'class', node);
-        processClassBody(node, className.text);
-      }
+  for (const node of tree.rootNode.children) {
+    const def = node.type === 'decorated_definition' ? node.childForFieldName('definition') : node;
+    if (!def) {
+      log('python-outline', 'skip', { file, type: node.type, line: node.startPosition.row + 1, reason: 'decorated without definition' });
       continue;
     }
 
-    // Handle regular function definitions
-    if (node.type === 'function_definition') {
-      const stub = pythonStubKind(node);
-      addNamed(node, 'function', 'name', undefined, stub);
+    if (def.type === 'class_definition') {
+      // a decorated class uses the decorated_definition's line range
+      addClass(node, def);
       continue;
+    }
+
+    if (def.type === 'function_definition') {
+      if (node !== def && skipOverload(node)) continue;
+      const name = def.childForFieldName('name')?.text;
+      // a module-level function's range starts at its `def`, below its decorators
+      if (name) addFunction(def, def, name, 'function');
+      continue;
+    }
+
+    if (node.type === 'expression_statement') {
+      // b579: `f = lambda ...` is a function; any other `NAME = value` a value
+      const lambda = lambdaName(node);
+      if (lambda) out.add(lambda, 'function', node);
+      else addAssignment(node);
     }
 
     // Log skipped types for debugging

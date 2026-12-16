@@ -1,4 +1,6 @@
-/* board-timeline.css: the Timeline view of the board drawer (P16-B26b). Label column + scrolling day grid, bars, dependency arrows, Today line. */
+/* board-timeline.css: the Timeline view of the board drawer (P16-B26b). Label column + scrolling day grid, bars, dependency arrows, Today line.
+   b348 CSS-3a (plan section 2 rule 7): colours are tokens; the markup (board-timeline.js) carries the shared classes
+   from style.css: .ui-sel (selected label row), .ui-ellipsis (label title). */
 #board-drawer-body .tl {
   display: flex;
   height: 100%;
@@ -8,6 +10,7 @@
 
 .tl-labels {
   flex: 0 0 230px;
+  min-width: 0;   /* b1168: a flex item's auto min width is its widest label; without this a long title widened the column and left the bars 0 px */
   border-right: 1px solid var(--line);
   background: var(--panel);
   z-index: 2;
@@ -36,7 +39,7 @@
   overflow: hidden;
 }
 
-.tl-lab:hover {
+.tl-lab:not(.ui-sel):hover {
   background: var(--panel2);
 }
 
@@ -50,14 +53,7 @@
   font-weight: 400;
 }
 
-.tl-lab.sel {
-  background: var(--accentSoft);
-  box-shadow: inset 3px 0 0 #FFB020;
-}
-
 .tl-lab .t {
-  overflow: hidden;
-  text-overflow: ellipsis;
   flex: 1;
 }
 
@@ -84,8 +80,8 @@
   flex-shrink: 0;
   padding: 0 6px;
   border-radius: 8px;
-  background: #D0473B;
-  color: #fff;
+  background: var(--danger);
+  color: var(--on-danger);
   font-size: 10.5px;
   font-weight: 600;
 }
@@ -155,16 +151,16 @@
 }
 
 .tl-bar.over {
-  box-shadow: inset -5px 0 0 #D0473B;
+  box-shadow: inset -5px 0 0 var(--danger);
 }
 
 .tl-ms.over {
-  box-shadow: 0 0 0 2px #D0473B;
+  box-shadow: 0 0 0 2px var(--danger);
 }
 
 .tl-bar.sel,
 .tl-ms.sel {
-  outline: 2px solid #FFB020;
+  outline: 2px solid var(--sel);
   outline-offset: 2px;
 }
 
@@ -240,12 +236,12 @@
 }
 
 .tl-dep.hot {
-  stroke: #FFB020;
+  stroke: var(--sel);
   stroke-width: 2;
 }
 
 .tl-tip.hot {
-  fill: #FFB020;
+  fill: var(--sel);
 }
 
 .tl-lab.unsched {
@@ -256,5 +252,21 @@
 #board-slot-timeline button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
+
+/* timeline js (b354 CSS-4d): what board-timeline.js used to write inline. The row and header heights come from its
+   constants as --tl-row / --tl-head (set on .tl); the phase colour of a dot is --gc, as for the bars. Positions and
+   widths from dates stay inline in the JS (marked css-guard: dynamic). */
+.tl-lab,
+.tl-rowbg { height: var(--tl-row); }
+.tl-lab.tl-head { height: var(--tl-head); }
+.tl-band {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: var(--tl-head);
+}
+.tl-lab .dot { background: var(--gc); }
+.tl-lab.tl-unsched-head { cursor: default; }

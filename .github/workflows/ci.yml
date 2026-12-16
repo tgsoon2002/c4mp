@@ -24,8 +24,11 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # The VS Code extension has its own package: its types are needed by the typecheck and by the tests that build it.
+      - run: npm ci --prefix editors/vscode
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run build --prefix editors/vscode
       # ubuntu-latest has Google Chrome (/usr/bin/google-chrome, found by scripts/find-browser.js), so the real-browser tests run there;
       # on a runner without a Chrome-like browser they skip by themselves.
       # macOS: the hosted runner is too slow for the real-browser tests' fixed waits (a different few fail on each run), so the

@@ -128,3 +128,10 @@ export function c4ElementId(s: string): string {
   const id = c4Id(s);
   return isReservedId(id, false) || id === 'model' ? `${id}_` : id;
 }
+
+/**
+ * Joins the describe titles and the case title of a test name ('timing › prints a table'). One separator for every
+ * language that nests test names (TypeScript writes it; plan tests, code edit and rename read it); packs get it from
+ * the host (packApi.ts).
+ */
+export const TEST_NAME_SEP = ' › ';

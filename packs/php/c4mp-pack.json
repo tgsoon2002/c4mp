@@ -1,0 +1,21 @@
+{
+  "name": "@c4mp/lang-php",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": {
+    "c4mp": ">=0.11.0"
+  },
+  "main": "dist/index.js",
+  "languages": [
+    "php"
+  ],
+  "grammars": [
+    {
+      "name": "php",
+      "file": "grammars/php.wasm",
+      "sha256": "bd0880d9f3ef7807fee1d5ea6defd21da8f362a394ae4999b5c1d163ec041a9b"
+    }
+  ],
+  "description": "PHP for c4mp: outline, imports (use, require/include), resolver (composer.json PSR-4, names the repo declares), calls, tests and the phpunit runner (tree-sitter-php 0.23.12).",
+  "license": "Apache-2.0"
+}

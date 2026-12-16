@@ -1,6 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { loadViewer, SEARCH_IDS, serializeText, SETTINGS_IDS, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { ViewModel, ViewNode } from '../src/types';
 
@@ -16,10 +14,7 @@ function mixed(): ViewModel {
   walk(m.navView!.root, n => { if (kinds[n.id]) n.io = { kind: kinds[n.id], rows: [] } as any; });
   return m;
 }
-function load(model: ViewModel): HarnessResult {
-  return runViewerScripts(renderViewHtml(model), { extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'], globals: { location: { href: 'file:///x.html#io', hash: '#io' } } });
-}
-const win = (h: HarnessResult) => h.sandbox.window as any;
+const load = (model: ViewModel) => loadViewer(model, { extraIds: [...SETTINGS_IDS, ...SEARCH_IDS], hash: '#io' });
 
 describe('IO entries show their real kind (b284)', () => {
   it('C4PM_MODE.counts: table order, lower-case word, plural by s, singular for 1', () => {

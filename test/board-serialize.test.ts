@@ -1,10 +1,8 @@
 import { serializeBoard } from '../src/board/serialize';
 import { parseBoard } from '../src/board/parse';
-import type { BoardFile, BoardItem } from '../src/types';
+import type { BoardFile } from '../src/types';
+import { boardItem as it0 } from './helpers/boardItems';
 
-const it0 = (id: string, extra: Partial<BoardItem> = {}): BoardItem => ({
-  id, title: `T ${id}`, kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [], ...extra,
-});
 
 const FILES: Record<string, BoardFile> = {
   empty: { schemaVersion: 1, boards: [] },

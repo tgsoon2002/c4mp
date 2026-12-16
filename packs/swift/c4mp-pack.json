@@ -1,0 +1,21 @@
+{
+  "name": "@c4mp/lang-swift",
+  "version": "0.1.1",
+  "apiVersion": 1,
+  "engines": {
+    "c4mp": ">=0.11.0"
+  },
+  "main": "dist/index.js",
+  "languages": [
+    "swift"
+  ],
+  "grammars": [
+    {
+      "name": "swift",
+      "file": "grammars/swift.wasm",
+      "sha256": "1d283f5a70f453981fb6c1ec6062a7ab084f1e5398fc7b8a6f433e341689c1bf"
+    }
+  ],
+  "description": "Swift for c4mp: outline, imports, resolver (Package.swift targets), tests and the swift test runner (tree-sitter-swift 0.7.1).",
+  "license": "Apache-2.0"
+}

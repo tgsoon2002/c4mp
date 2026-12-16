@@ -1,4 +1,4 @@
-import Parser from 'tree-sitter';
+import type { SyntaxNode } from '../../syntax';
 import { StubKind } from '../../types';
 import { log } from '../../log';
 
@@ -17,7 +17,7 @@ import { log } from '../../log';
  *
  * Caller skips constructors (__init__), not this function.
  */
-export function pythonStubKind(fn: Parser.SyntaxNode): StubKind | null {
+export function pythonStubKind(fn: SyntaxNode): StubKind | null {
   const body = fn.childForFieldName('body');
 
   // Must have a block body
@@ -35,7 +35,7 @@ export function pythonStubKind(fn: Parser.SyntaxNode): StubKind | null {
   }
 
   // Collect statements from the block body
-  const statements: Parser.SyntaxNode[] = [];
+  const statements: SyntaxNode[] = [];
   let seenDocstring = false;
 
   for (const child of body.children) {

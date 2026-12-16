@@ -1,11 +1,13 @@
 import type { C4pmConfig, Plan, PlanElement } from '../types';
 import { listSourceFiles } from '../importer/walk';
 import { testFileMatcher } from '../importer/testMatch';
-import { SOURCE_EXTENSIONS, languageIgnorePatterns } from '../languages/registry';
+import { languageIgnorePatterns, languageTestGlobs, loadedLanguageIds } from '../languages/registry';
+import { builtinTypescriptExtensions } from '../languages/builtin';
 import { READERS, readStore, readerExtensions } from './readers';
 import type { ReaderRegistry } from './readers';
 import { readPlanStore } from './planStore';
 import type { SchemaModel } from './types';
+import { errorText } from '../util/text';
 
 // b273 (D6): what the readers find in a repo (hits), what the plan's stores read (their models), and whether a
 // plan store already covers a hit. Used by `plan unplanned --view storage` and `plan generate --view storage`.
@@ -15,8 +17,8 @@ import type { SchemaModel } from './types';
  * (readerExtensions), without test files (config tests.globs): a test fixture is not the project's store.
  */
 export function listStoreFiles(repoRoot: string, config: Pick<C4pmConfig, 'ignore' | 'languages' | 'tests'>): string[] {
-  const isTest = testFileMatcher(config.tests);
-  return listSourceFiles(repoRoot, { extensions: [...SOURCE_EXTENSIONS, ...readerExtensions()], ignore: config.ignore, languageIgnores: languageIgnorePatterns(config.languages) })
+  const isTest = testFileMatcher(config.tests, languageTestGlobs(loadedLanguageIds()));
+  return listSourceFiles(repoRoot, { extensions: [...builtinTypescriptExtensions(), ...readerExtensions()], ignore: config.ignore, languageIgnores: languageIgnorePatterns(config.languages) })
     .filter((f) => !isTest(f));
 }
 
@@ -75,7 +77,7 @@ export function readPlanStores(plan: Plan, repoRoot: string, repoFiles: string[]
       const r = readPlanStore(repoRoot, repoFiles, element, registry);
       return { element, reader: r.reader, model: r.model };
     } catch (err) {
-      return { element, reader: null, model: null, error: err instanceof Error ? err.message : String(err) };
+      return { element, reader: null, model: null, error: errorText(err) };
     }
   });
 }

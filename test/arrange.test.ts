@@ -196,3 +196,34 @@ describe('arrangeSlots / regionFromSlots / fitScale', () => {
     }
   });
 });
+
+describe('arrangeSlots scored without building every grid (b574)', () => {
+  // The pre-b574 arrangeSlots: every column count's grid built and sized by regionFromSlots.
+  const oldArrange = (count: number, slot = SLOT): { x: number; y: number }[] => {
+    let best: { slots: { x: number; y: number }[]; score: number } | null = null;
+    for (let cols = 1; cols <= count; cols++) {
+      const rows = Math.ceil(count / cols);
+      const inLastRow = count - (rows - 1) * cols;
+      const slots = Array.from({ length: count }, (_, i) => {
+        const row = Math.floor(i / cols);
+        const centre = row === rows - 1 ? ((cols - inLastRow) * slot.w) / 2 : 0;
+        return { x: PAD + 0 + (i % cols) * slot.w + centre, y: HEAD + PAD + 0 + row * slot.h };
+      });
+      const { w, h } = regionFromSlots(slots, slot);
+      const score = Math.abs(Math.log(w / h / TARGET_ASPECT));
+      if (best === null || score < best.score - 1e-12) best = { slots, score };
+    }
+    return best!.slots;
+  };
+
+  it('gives the same slots as building every grid, for 1..400 children and other slot sizes', () => {
+    for (const slot of [SLOT, { w: 300, h: 210 }, { w: 137.5, h: 61.25 }]) {
+      for (let n = 1; n <= 400; n++) expect(arrangeSlots(n, slot).slots).toEqual(oldArrange(n, slot));
+    }
+  });
+
+  it('regionFromSlots takes 300k slots (no spread of arguments)', () => {
+    const slots = Array.from({ length: 300000 }, (_, i) => ({ x: i % 1000, y: Math.floor(i / 1000) }));
+    expect(regionFromSlots(slots)).toEqual({ w: 999 + SLOT.w + PAD, h: 299 + SLOT.h + PAD });
+  });
+});

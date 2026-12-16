@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { boardPage, sampleBoard } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
 
@@ -109,7 +111,9 @@ describe('P16-B30c note', () => {
   });
 
   it('the note sets no display rule inline (found in real Chrome: it would beat the hidden attribute and show an empty box)', () => {
-    expect(note().style.cssText).not.toMatch(/display/);
+    expect(note().style.cssText).toBeUndefined();   // b355: the look is in board-drawer.css, nothing inline
+    const css = fs.readFileSync(path.join(__dirname, '..', 'viewer', 'board-drawer.css'), 'utf8');
+    expect(css.match(/#bd-note \{[^}]*\}/)![0]).not.toMatch(/display/);
   });
 
   it('title text goes in as text, never as markup', () => {

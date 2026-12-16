@@ -1,6 +1,6 @@
 import { parseBoard } from '../src/board/parse';
+import { rawBoardItem as item } from './helpers/boardItems';
 
-const item = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `T ${id}`, kind: 'task', status: 'planned', ...extra });
 const file = (boards: unknown[], extra: Record<string, unknown> = {}) => JSON.stringify({ schemaVersion: 1, boards, ...extra });
 const board = (id: string, items: unknown[] = [], extra: Record<string, unknown> = {}) => ({ id, name: `Board ${id}`, items, ...extra });
 

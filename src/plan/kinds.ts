@@ -164,5 +164,20 @@ export const needsCode = (kind: string): boolean => KIND_TABLE[kind]?.needsCode 
 /** True for person and external: plan-only map nodes outside the system boundary. */
 export const isMapActor = (kind: string): boolean => KIND_TABLE[kind]?.actor === true;
 
+/**
+ * b329 EXT-2b (K6): true when an element sits below an actor (an `external`: an outside system such as a cloud provider
+ * with its own services; a person holds nothing). Its containers and components are someone else's: no code of ours
+ * backs them, so the check gives them no needs-code, planned or unmatched finding. The actor itself is not "under".
+ * `byId` = plan elements by fqn (parents walked, a cycle stops). Shared by the check and the test tree (b663).
+ */
+export function isUnderExternal(id: string, byId: Map<string, { kind: string; parent: string | null }>): boolean {
+  const seen = new Set<string>();
+  for (let p = byId.get(id)?.parent ?? null; p !== null && !seen.has(p); p = byId.get(p)?.parent ?? null) {
+    seen.add(p);
+    if (isMapActor(byId.get(p)?.kind ?? '')) return true;
+  }
+  return false;
+}
+
 /** True for the boxes of the architecture map that nest: system, container, subregion, component (not person, external, nor the other families). One list for the view model. */
 export const isArchBox = (kind: string): boolean => KIND_TABLE[kind]?.family === 'architecture' && !KIND_TABLE[kind].actor;

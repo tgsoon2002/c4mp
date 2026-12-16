@@ -2,16 +2,17 @@ import { buildNavView, viewportOf } from '../src/view/navLayout';
 import { DEVICE_VIEWPORT } from '../src/plan/ioWords';
 import { loadSample } from './helpers/nav-view';
 import type { NavEntry, NavModel, NavPart, ViewNode } from '../src/types';
+import { allNodes } from './helpers/viewModelBuild';
+import { resetLogCache } from '../src/log';
 
 // P20-T5-A (b255): NavModel -> laid-out IO-view tree.
-const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
 
 const sample = loadSample();
 const nav = sample.nav as NavModel;
 
 describe('buildNavView', () => {
   const view = buildNavView(nav);
-  const nodes = all(view.root);
+  const nodes = allNodes(view.root);
   const byId = new Map(nodes.map(n => [n.id, n]));
 
   it('builds root, groups and screens with the contract fields', () => {
@@ -110,7 +111,8 @@ describe('buildNavView io cards', () => {
     expect(viewportOf(screen('g.s', 'S'), 'web')).toEqual({ ...DEVICE_VIEWPORT.web, source: 'device' });
     const prev = process.env.C4PM_DEBUG;
     process.env.C4PM_DEBUG = 'view-nav';
-    const spy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    resetLogCache();
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);   // debug lines go to stderr (b745)
     try {
       expect(viewportOf(screen('g.s', 'S', [], { viewport: 'abc' }), 'phone')).toEqual({ ...DEVICE_VIEWPORT.phone, source: 'device' });
       const lines = spy.mock.calls.map(c => String(c[0])).filter(l => l.includes('invalid screen viewport'));
@@ -119,6 +121,7 @@ describe('buildNavView io cards', () => {
       spy.mockRestore();
       if (prev === undefined) delete process.env.C4PM_DEBUG;
       else process.env.C4PM_DEBUG = prev;
+      resetLogCache();
     }
   });
 
@@ -181,7 +184,7 @@ describe('buildNavView parts as nodes', () => {
     mk('command', 'g.orphan', [], 'g.elsewhere'),
   ] }] };
   const view = buildNavView(model);
-  const byId = new Map(all(view.root).map(n => [n.id, n]));
+  const byId = new Map(allNodes(view.root).map(n => [n.id, n]));
 
   it('a part is a child of its entry or parent part with its kind, title, uid, status, type / in / required', () => {
     expect(byId.get('g.run.opts')).toMatchObject({ kind: 'options', name: 'opts' });

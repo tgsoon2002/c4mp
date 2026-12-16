@@ -10,10 +10,19 @@ export interface InitResult {
   existing: string[];
 }
 
+/** The write.lock pattern of INTERNAL_GITIGNORE (b1177); `c4mp migrate` adds it to an older .gitignore that lacks it (b1186). */
+export const WRITE_LOCK_IGNORE_LINE = 'projects/*/write.lock';
+
+/** The comment and pattern for the write lock, as INTERNAL_GITIGNORE ends with them (and migrate appends them). */
+export const WRITE_LOCK_IGNORE_BLOCK =
+  '# the project write lock: exists only while a write runs; one left by a killed process is taken over by the next write\n' +
+  `${WRITE_LOCK_IGNORE_LINE}\n`;
+
 export const INTERNAL_GITIGNORE =
   '# c4mp regenerable data (rebuilt from the code and from git). Plan, config and layout stay committed.\n' +
   'projects/*/data/\n' +
-  'projects/*/history/\n';
+  'projects/*/history/\n' +
+  WRITE_LOCK_IGNORE_BLOCK;
 
 /**
  * Make `<anchor>/.c4pm` safe to write into: mkdir -p it and write `.c4pm/.gitignore`

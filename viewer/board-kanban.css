@@ -1,4 +1,8 @@
-/* board-kanban.css: the Kanban view of the board drawer (P16-B25). Everything is scoped under .kb. */
+/* board-kanban.css: the Kanban view of the board drawer (P16-B25). Everything is scoped under .kb.
+   b348 CSS-3a (plan section 2 rule 7): colours are tokens; the markup (board-kanban.js) carries the shared classes
+   from style.css: .ui-card (column), .ui-ctl (card, pending-bar buttons), .ui-field (new-group input),
+   .ui-ellipsis (column name, card title), .ui-row (card sub line, pending-bar rows), .ui-pill (status, due, blocked).
+   The rules below keep only what differs from those classes. */
 .kb {
   height: 100%;
   display: flex;
@@ -18,12 +22,7 @@
 
 .kb .kb-col {
   flex: 0 0 232px;
-  display: flex;
-  flex-direction: column;
   min-height: 0;
-  background: var(--panel2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
 }
 
 .kb .kb-col.closed {
@@ -73,9 +72,6 @@
 
 .kb .kb-name {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .kb .kb-col.closed .kb-name {
@@ -103,12 +99,7 @@
 }
 
 .kb .kb-card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 6px;
   padding: 6px 8px;
-  cursor: pointer;
-  font-size: 12px;
 }
 
 .kb .kb-card:hover {
@@ -116,8 +107,8 @@
 }
 
 .kb .kb-card.selected {
-  border-color: #FFB020;
-  box-shadow: 0 0 0 2px rgba(255, 176, 32, .35);
+  border-color: var(--sel);
+  box-shadow: 0 0 0 2px var(--sel-ring);
 }
 
 .kb .bd-line {
@@ -128,9 +119,6 @@
 }
 
 .kb .bd-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   flex: 1;
 }
 
@@ -141,23 +129,20 @@
 }
 
 .kb .kb-status {
-  flex-shrink: 0;
   font-size: 10.5px;
   line-height: 1;
   padding: 3px 7px;
   border-radius: 9px;
-  border: 1px solid var(--line);
-  color: var(--muted);
 }
 
 .kb .kb-status.st-in-progress {
-  color: #E7B24A;
-  border-color: #E7B24A;
+  color: var(--st-progress);
+  border-color: var(--st-progress);
 }
 
 .kb .kb-status.st-done {
-  color: #5CC98C;
-  border-color: #5CC98C;
+  color: var(--st-done);
+  border-color: var(--st-done);
 }
 
 .kb .kb-id {
@@ -172,25 +157,19 @@
 }
 
 .kb .bd-sub {
-  display: flex;
-  gap: 8px;
-  align-items: center;
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 11px;
-  flex-wrap: wrap;
 }
 
 .kb .bd-due {
   padding: 0 6px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
 }
 
 .kb .bd-due.over {
-  color: #fff;
-  background: #D0473B;
-  border-color: #D0473B;
+  color: var(--on-danger);
+  background: var(--danger);
+  border-color: var(--danger);
 }
 
 .kb .kb-card.moved {
@@ -234,24 +213,17 @@
 
 .kb .kb-new input {
   width: 100%;
-  box-sizing: border-box;
-  font: inherit;
-  font-size: 12px;
   padding: 4px 6px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--ink);
 }
 
 .kb .kb-new input[aria-invalid="true"] {
-  border-color: #D0473B;
+  border-color: var(--danger);
 }
 
 .kb .kb-err {
   margin-top: 4px;
   font-size: 11px;
-  color: #D0473B;
+  color: var(--danger);
 }
 
 .kb .kb-x {
@@ -266,7 +238,7 @@
 }
 
 .kb .kb-x:hover {
-  color: #D0473B;
+  color: var(--danger);
 }
 
 .kb .kb-head[draggable="true"] {
@@ -305,22 +277,8 @@
   display: none;
 }
 
-.kb .kb-pending .row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
 .kb .kb-pending button {
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--ink);
-  border-radius: 6px;
   padding: 2px 9px;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
 }
 
 .kb .kb-pending pre {
@@ -332,8 +290,7 @@
 
 .kb .kb-blocked {
   padding: 0 6px;
-  border-radius: 8px;
-  border: 1px solid #D0473B;
-  color: #D0473B;
+  border-color: var(--danger);
+  color: var(--danger);
   font-weight: 600;
 }

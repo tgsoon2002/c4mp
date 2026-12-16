@@ -1,5 +1,5 @@
 import type { Plan, PlanElement, PlanTest } from '../types';
-import { TEST_NAME_SEP } from '../languages/typescript/tests';
+import { TEST_NAME_SEP } from '../names';
 
 // Phase 26 (T26-13, Document/Roadmap/Phase26/ATTACH-DESIGN.md B.5, B.8): test blocks of the plan (D16) and their match
 // to detected test cases. Pure: no I/O. A test block is an accessory of its parent element (D15): it has no uid and is

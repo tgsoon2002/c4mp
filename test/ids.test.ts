@@ -1,23 +1,20 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { backfillUids } from '../src/c4/ids';
 import { UID_RE } from '../src/util/uid';
 import { isAutoWritable } from '../src/c4/writeGuard';
 import { parsePlan } from '../src/plan/parser';
 import { resolvePaths } from '../src/paths';
 import { requireProject } from '../src/outputs';
-import { runCli as spawnCli } from './helpers/runCli';
+import { runCli } from './helpers/runCli';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 // P14-T20: backfillUids (pure), isAutoWritable, and the `c4mp plan ids` command.
 
 const counter = () => { let n = 0; return () => '00000000-0000-4000-8000-' + String(++n).padStart(12, '0'); };
 
-const projectRoot = path.resolve(__dirname, '..');
 let tmp: string;
-beforeEach(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-ids-'))); });
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+beforeEach(() => { tmp = tmpDir('c4mp-ids-'); });
 
 const PLAN = `model {
   shop = system 'Shop' {
@@ -90,17 +87,11 @@ describe('isAutoWritable', () => {
   });
 });
 
-function runCli(args: string[]) {
-  return spawnCli([...args], { cwd: projectRoot, encoding: 'utf8' });
-}
-
 describe('c4mp plan ids', () => {
   it('dry run changes nothing; --yes adds; second --yes adds 0; outside .c4mp needs --force', () => {
     fs.mkdirSync(path.join(tmp, '.git'));
-    const planDir = requireProject(tmp).planDir;
-    fs.mkdirSync(planDir, { recursive: true });
+    const planDir = makeTree(requireProject(tmp).planDir, { 'a.c4': PLAN });
     const file = path.join(planDir, 'a.c4');
-    fs.writeFileSync(file, PLAN);
     const bytes = fs.readFileSync(file);
     const mtime = fs.statSync(file).mtimeMs;
 

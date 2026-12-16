@@ -1,5 +1,5 @@
 import type { PlanElement } from '../types';
-import { c4ElementId } from '../names';
+import { c4ElementId, localId } from '../names';
 import { parseFk } from './storageMeta';
 import type { Field } from '../schema/types';
 import { sqlTypesEqual } from '../schema/sqlTypes';
@@ -35,7 +35,6 @@ export interface FieldMatching {
   codeOnly: Field[];
 }
 
-const localId = (el: PlanElement): string => el.id.slice(el.id.lastIndexOf('.') + 1);
 const codeFk = (f: Field): string | undefined => (f.fk ? `${f.fk.table}.${f.fk.column}` : undefined);
 
 /**
@@ -48,7 +47,7 @@ export function matchFields(planFields: PlanElement[], codeFields: Field[]): Fie
   const planOnly: PlanElement[] = [];
   const seen = new Set<Field>();
   for (const el of planFields) {
-    const id = localId(el);
+    const id = localId(el.id);
     const code = codeFields.find((f) => !seen.has(f) && (el.title === f.name || id === f.name || id === c4ElementId(f.name)));
     if (!code) {
       planOnly.push(el);

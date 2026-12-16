@@ -1,4 +1,4 @@
-import Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import { ElementKind, FileOutline, StubKind } from '../../types';
 import { log } from '../../log';
 import { createOutlineBuilder } from '../treesitter';
@@ -10,7 +10,7 @@ import { FUNCTION_NODES } from './calls';
 const FUNCTION_VALUES = ['function_expression', 'function', 'arrow_function'];
 
 /** b782: the function a statement declares inside a function body: `function f`, `function* f`, `const f = () => ...`. */
-export function tsNestedName(node: Parser.SyntaxNode): string | null {
+export function tsNestedName(node: SyntaxNode): string | null {
   if (node.type === 'function_declaration' || node.type === 'generator_function_declaration') {
     return node.childForFieldName('name')?.text || null;
   }
@@ -20,7 +20,7 @@ export function tsNestedName(node: Parser.SyntaxNode): string | null {
   return n?.type === 'identifier' && v && FUNCTION_VALUES.includes(v.type) ? n.text : null;
 }
 
-function tsNestedStub(n: Parser.SyntaxNode): StubKind | null {
+function tsNestedStub(n: SyntaxNode): StubKind | null {
   return stubKind(n.type === 'variable_declarator' ? n.childForFieldName('value') ?? n : n);
 }
 
@@ -32,25 +32,25 @@ const TS_NESTED: NestedRules = {
   stub: tsNestedStub,
 };
 
-export function extractOutline(tree: Parser.Tree, file: string, code: string): FileOutline {
+export function extractOutline(tree: Tree, file: string, code: string): FileOutline {
   const out = createOutlineBuilder('outline', tree, file, code);
   const elements = out.elements;
 
-  function addNamed(node: Parser.SyntaxNode, kind: ElementKind, field: string, prefix?: string, stub?: StubKind | null): void {
+  function addNamed(node: SyntaxNode, kind: ElementKind, field: string, prefix?: string, stub?: StubKind | null): void {
     const n = node.childForFieldName(field);
     if (n?.text) out.add(prefix ? `${prefix}.${n.text}` : n.text, kind, node, stub);
   }
 
   // The statements of an immediately-invoked function wrapper `(function(){...})()`, `(() => {...})()`,
   // `(function(){...}())`, `!function(){...}()` or `(function(){...}).call(this)`; null when node is not one.
-  function iifeStatements(node: Parser.SyntaxNode): Parser.SyntaxNode[] | null {
+  function iifeStatements(node: SyntaxNode): SyntaxNode[] | null {
     if (node.type !== 'expression_statement') return null;
-    let n: Parser.SyntaxNode | null = node.namedChild(0);
+    let n: SyntaxNode | null = node.namedChild(0);
     while (n && (n.type === 'parenthesized_expression' || n.type === 'unary_expression')) {
       n = n.type === 'unary_expression' ? n.childForFieldName('argument') : n.namedChild(0);
     }
     if (n?.type !== 'call_expression') return null;
-    let fn: Parser.SyntaxNode | null = n.childForFieldName('function');
+    let fn: SyntaxNode | null = n.childForFieldName('function');
     if (fn?.type === 'member_expression') fn = fn.childForFieldName('object');   // `.call(this)` / `.apply(...)`
     while (fn?.type === 'parenthesized_expression') fn = fn.namedChild(0);
     if (!fn || !FUNCTION_VALUES.includes(fn.type)) return null;
@@ -61,14 +61,14 @@ export function extractOutline(tree: Parser.Tree, file: string, code: string): F
   // `a.b.c = function/arrow` as a statement: the dotted name without a leading `module.exports` / `exports`
   // and without a `prototype` part (`Foo.prototype.bar` -> `Foo.bar`), plus the function node; null otherwise.
   // Only plain identifier chains count (no `a[b]`, no `this`, no calls).
-  function assignedFunction(node: Parser.SyntaxNode): { name: string; fn: Parser.SyntaxNode } | null {
+  function assignedFunction(node: SyntaxNode): { name: string; fn: SyntaxNode } | null {
     if (node.type !== 'expression_statement') return null;
     const asg = node.namedChild(0);
     if (asg?.type !== 'assignment_expression') return null;
     const right = asg.childForFieldName('right');
     if (!right || !FUNCTION_VALUES.includes(right.type)) return null;
     const parts: string[] = [];
-    let l: Parser.SyntaxNode | null = asg.childForFieldName('left');
+    let l: SyntaxNode | null = asg.childForFieldName('left');
     while (l?.type === 'member_expression') {
       const prop = l.childForFieldName('property');
       if (prop?.type !== 'property_identifier') return null;
@@ -83,8 +83,17 @@ export function extractOutline(tree: Parser.Tree, file: string, code: string): F
     return named.length ? { name: named.join('.'), fn: right } : null;
   }
 
-  function visit(nodes: Parser.SyntaxNode[]): void {
+  // One top-level value for the side list (b681): the whole statement (`export` included) when it
+  // declares one name, else (`const a = 1, b = 2`) the declarator's own lines.
+  function addValueDeclarators(stmt: SyntaxNode, decl: SyntaxNode, d: SyntaxNode, name: string): void {
+    const single = decl.children.filter(c => c.type === 'variable_declarator').length === 1;
+    out.addValue(name, single ? stmt : d);
+  }
+
+  // top: true only for the file's own statements; an IIFE body is not top level, so no values there.
+  function visit(nodes: SyntaxNode[], top: boolean): void {
     for (const child of nodes) {
+      const stmt = child;
       let node = child;
       if (child.type === 'export_statement') {
         const decl = child.childForFieldName('declaration');
@@ -149,8 +158,11 @@ export function extractOutline(tree: Parser.Tree, file: string, code: string): F
                   }
                 }
               }
+              if (top) addValueDeclarators(stmt, node, d, varName);
+            } else if (top) {
+              addValueDeclarators(stmt, node, d, varName);
             } else if (v) {
-              log('outline', 'skip', { file, type: d.type, line: d.startPosition.row + 1, reason: `value is ${v.type}, not a function or object-with-methods` });
+              log('outline', 'skip', { file, type: d.type, line: d.startPosition.row + 1, reason: `value is ${v.type}, not a top-level value` });
             }
           }
         }
@@ -171,7 +183,7 @@ export function extractOutline(tree: Parser.Tree, file: string, code: string): F
 
       const inner = iifeStatements(node);
       if (inner) {
-        visit(inner);
+        visit(inner, false);
         continue;
       }
 
@@ -181,7 +193,7 @@ export function extractOutline(tree: Parser.Tree, file: string, code: string): F
     }
   }
 
-  visit(tree.rootNode.children);
+  visit(tree.rootNode.children, true);
 
   // A type sharing its name with a function or class (declaration merging) or with an earlier type
   // is dropped: element names stay unique per file because `file#name` is the element id downstream.

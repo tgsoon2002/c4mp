@@ -10,17 +10,19 @@ import { cmdError, emitResult, failedReport, readStdinText, runAction, withQuiet
 import type { Opts, PlanEditDeps, WriteReport } from './common';
 import { runCodeEdit } from '../services/codeEdit';
 import type { CodeEditOp, CodeEditRequest, CodeEditWhere } from '../services/codeEdit';
+import { runCodeRename } from '../services/codeRename';
+import { errorText } from '../util/text';
 
 const PLACEMENTS: CodeEditWhere[] = ['after', 'before', 'into'];
 
-/** The new text: --from <file> (repo-relative or absolute), else stdin; a TTY stdin without --from is refused. */
+/** The new text: --from <file> (relative to the working folder, or absolute), else stdin; a TTY stdin without --from is refused. */
 function newText(opts: Opts): string | { error: string } {
   if (typeof opts.from === 'string') {
-    const file = path.resolve(opts.repo as string, opts.from);
+    const file = path.resolve(opts.from);
     try {
       return fs.readFileSync(file, 'utf8');
     } catch (err) {
-      return { error: `cannot read --from ${opts.from}: ${err instanceof Error ? err.message : String(err)}` };
+      return { error: `cannot read --from ${opts.from}: ${errorText(err)}` };
     }
   }
   if (process.stdin.isTTY) return { error: 'give --from <file> or pipe the new text' };
@@ -43,16 +45,31 @@ function runEdit(op: CodeEditOp, target: string, opts: Opts, deps: PlanEditDeps)
   return runCodeEdit(opts.repo as string, deps.buildCliConfig(opts), req, { yes: opts.yes === true });
 }
 
+/** edit rename: the code rename service (Phase 32, ED-4): proven sites always, unproven ones only with --all-matches. */
+function runEditRename(target: string, newName: string, opts: Opts, deps: PlanEditDeps): WriteReport {
+  return runCodeRename(
+    opts.repo as string,
+    deps.buildCliConfig(opts),
+    { target, newName, allMatches: opts.allMatches === true },
+    { yes: opts.yes === true },
+  );
+}
+
 /** The options every edit subcommand shares, then its action. */
-function editSubcommand(cmd: Command, op: CodeEditOp, deps: PlanEditDeps, examples: string[]): Command {
+function editSubcommand(cmd: Command, op: CodeEditOp | 'rename', deps: PlanEditDeps, examples: string[]): Command {
   const sub = addScanOptions(
     addRepo(cmd)
       .option('--yes', 'write the change; without it only the diff is printed')
       .option('--json', 'print one JSON object instead of text'),
     // No --ignore: an edit names its file, it is not limited to scanned files (ED-3).
     ['lang', 'tests'],
-  ).action((target: string, opts: Opts) => {
-    runAction(opts, `edit ${op}`, () => emitResult(opts, withQuietLogs(() => runEdit(op, target, opts, deps))));
+  ).action((...args: unknown[]) => {
+    // commander passes the positionals, then the options, then the command: <target> or <target> <newName>.
+    const opts = args[args.length - 2] as Opts;
+    const [target, newName] = args as string[];
+    runAction(opts, `edit ${op}`, () => emitResult(opts, withQuietLogs(() => (
+      op === 'rename' ? runEditRename(target, newName, opts, deps) : runEdit(op, target, opts, deps)
+    ))));
   });
   return addExamples(sub, examples);
 }
@@ -62,7 +79,7 @@ export function registerEditCommands(program: Command, deps: PlanEditDeps): void
   const edit = program
     .command('edit')
     .description(
-      'Edit code by name: replace, insert or remove. ' +
+      'Edit code by name: replace, insert, remove or rename. ' +
         'A target is a function, class, method or test, as in c4mp show (path#name, path#Class.method, ' +
         'path#describe > it). ' +
         'A test target is its whole it(...) statement; removing one also removes the plan test block naming it. ' +
@@ -73,7 +90,7 @@ export function registerEditCommands(program: Command, deps: PlanEditDeps): void
   editSubcommand(
     edit.command('replace <target>')
       .description('Replace exactly the lines c4mp show prints for <target> (its doc comment and decorators stay). Dry run unless --yes')
-      .option('--from <file>', 'read the new text from this file (repo-relative or absolute); default stdin'),
+      .option('--from <file>', 'read the new text from this file (relative to the working folder, or absolute); default stdin'),
     'replace', deps,
     [
       'c4mp edit replace src/a.ts#login --repo . --from /tmp/login.ts         dry run: the diff',
@@ -87,7 +104,7 @@ export function registerEditCommands(program: Command, deps: PlanEditDeps): void
       .option('--after', 'insert below the element')
       .option('--before', 'insert above the element, its doc comment and decorators')
       .option('--into', 'insert at the end of the body (the target is a class or a describe)')
-      .option('--from <file>', 'read the new text from this file (repo-relative or absolute); default stdin'),
+      .option('--from <file>', 'read the new text from this file (relative to the working folder, or absolute); default stdin'),
     'insert', deps,
     [
       'c4mp edit insert src/a.ts#login --after --repo . --from /tmp/logout.ts',
@@ -102,6 +119,17 @@ export function registerEditCommands(program: Command, deps: PlanEditDeps): void
     [
       'c4mp edit remove src/a.ts#oldHelper --repo .              dry run: the diff',
       "c4mp edit remove 'test/a.test.ts#login > rejects' --repo . --yes   code and plan",
+    ],
+  );
+
+  editSubcommand(
+    edit.command('rename <target> <newName>')
+      .description('Rename a function, method or test case (<newName> is the new last segment only): the definition and every call the call graph proves, plus plan links, test cases and the c-item naming it. Calls with the same name that are not proven are listed, not edited. Dry run unless --yes')
+      .option('--all-matches', 'also rename the unproven same-name calls (you take the risk)'),
+    'rename', deps,
+    [
+      'c4mp edit rename src/a.ts#login signIn --repo .          dry run: the diff and the sites',
+      "c4mp edit rename 'src/a.ts#Box.add' put --repo . --yes   code and plan",
     ],
   );
 }

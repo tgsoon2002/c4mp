@@ -20,8 +20,10 @@ import type { C4pmConfig } from '../types';
 import { backfillUids } from '../c4/ids';
 import { newUid } from '../util/uid';
 import { writeAtomic } from '../util/fsAtomic';
+import { withProjectWriteLock } from '../util/writeLock';
 import type { BackfillResult } from '../c4/ids';
 import { planRemoval } from '../c4/removeElement';
+import { unifiedDiff } from '../c4/textDiff';
 import type { RemovalRelation } from '../c4/removeScope';
 import { isAutoWritable } from '../c4/writeGuard';
 import { log } from '../log';
@@ -124,7 +126,7 @@ export function backfillPlanIds(repo: string, opts: { force?: boolean } = {}): P
   for (const r of files.values()) added += r.added.length;
 
   // b724: each file goes through writeAtomic (temp + rename), so a kill never leaves a cut .c4 file.
-  const write = (): boolean => {
+  const write = (): boolean => withProjectWriteLock(project?.projectDir, () => {   // b715: one project write lock
     for (const [f, r] of files) writeAtomic(path.resolve(repoRoot, f), r.text);
     if (files.size > 0) {
       const after = parsePlan(repoRoot, c4Files);
@@ -135,7 +137,7 @@ export function backfillPlanIds(repo: string, opts: { force?: boolean } = {}): P
     }
     log('ids', 'written', { files: files.size, added });
     return true;
-  };
+  });
   return { outside, files: [...files].map(([file, r]) => ({ file, added: r.added.length })), skipped, added, write };
 }
 
@@ -154,7 +156,8 @@ export type RemoveOutcome =
   /** The element has children in other files (extend blocks): remove them first. */
   | { kind: 'blocked'; children: { uid: string | null; fqn: string }[] }
   /** A box only the scan has: its folder goes into the project's ignore list (`box` = the box's name). */
-  | { kind: 'ignore'; box: string; edit: IgnoreFolderEdit }
+  /** diff: the config edit as a unified diff ('' when the folder is already ignored). */
+  | { kind: 'ignore'; box: string; edit: IgnoreFolderEdit; diff: string }
   /** The element removal, planned. */
   | {
       kind: 'remove';
@@ -183,7 +186,7 @@ export function removeElement(repo: string, target: string, opts: { relations?: 
   const c4Files = found.files;
   // No plan files is fine here: an empty plan, a scanned-only box can still be removed (T22c).
   const plan = found.plan ?? parsePlan(repoRoot, c4Files);
-  const entries = planItems(plan);
+  const entries = planItems(plan, { code: true }); // b1016: a planned function/class/method/type element can be removed too
   const items = entries.map((e) => e.item);
   const picked = pickOne(lookupElement(target, items, { all: true }));
   if (!picked.ok) {
@@ -218,7 +221,7 @@ export function removeElement(repo: string, target: string, opts: { relations?: 
     .map((f) => f.file);
 
   // b724: each file goes through writeAtomic (temp + rename), so a kill never leaves a cut .c4 file.
-  const write = (): boolean => {
+  const write = (): boolean => withProjectWriteLock(project?.projectDir, () => {   // b715: one project write lock
     for (const f of result.files) writeAtomic(path.resolve(repoRoot, f.file), f.newText);
     const after = parsePlan(repoRoot, c4Files);
     if (after.issues.length > plan.issues.length || after.elements.some((e) => e.id === fqn)) {
@@ -228,7 +231,7 @@ export function removeElement(repo: string, target: string, opts: { relations?: 
     }
     log('remove', 'written', { fqn, files: result.files.map((f) => f.file), relations: withRelations });
     return true;
-  };
+  });
   return {
     kind: 'remove',
     item: picked.item,
@@ -273,5 +276,6 @@ function findScannedBox(target: string, repoRoot: string): RemoveOutcome | null 
   }
   const edit = ignoreFolder(repoRoot, folder);
   if (edit.status === 'refused') return { kind: 'refused', message: `cannot remove '${node.id}': ${edit.reason}` };
-  return { kind: 'ignore', box: node.name, edit };
+  const diff = edit.status === 'already' ? '' : unifiedDiff(edit.configFile, edit.before, edit.after);
+  return { kind: 'ignore', box: node.name, edit, diff };
 }

@@ -1,6 +1,8 @@
 import { checkLanguages } from '../src/services/languageCheck';
 import { formatLanguageCheck } from '../src/cli/languagesCmd';
-import { LANGUAGES } from '../src/languages/registry';
+import { activeRegistry } from '../src/languages/registry';
+
+const LANGUAGES = activeRegistry();
 
 describe('checkLanguages (c4pm languages)', () => {
   const result = checkLanguages();
@@ -20,6 +22,6 @@ describe('checkLanguages (c4pm languages)', () => {
 
   it('prints FAIL with the reason and the count when a grammar failed', () => {
     const failed = { ...result, ok: false, grammars: [{ ...result.grammars[0], ok: false, error: 'boom' }] };
-    expect(formatLanguageCheck(failed).slice(-2)).toEqual([`FAIL ${failed.grammars[0].label}: boom`, '1 language(s) FAILED. Send this output to K.']);
+    expect(formatLanguageCheck(failed).slice(-2)).toEqual([`FAIL ${failed.grammars[0].label}: boom`, '1 language(s) FAILED. Open an issue with this output: https://github.com/tgsoon2002/c4mp/issues']);
   });
 });

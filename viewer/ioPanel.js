@@ -71,7 +71,7 @@
     if (window.C4PM_SETTINGS.get('openIn') === 'here') {
       window.C4PM_MODE.set('arch');
       // keep the hash in step so the header button can switch back (mode.js follows the hash); keep '&bare'
-      if (window.location) window.location.hash = window.C4PM_MODE.bare() ? '#arch&bare' : '';
+      if (window.location) window.location.hash = window.C4PM_MODE.keepHash(window.C4PM_MODE.bare() ? '#arch&bare' : '');
       map.select(ids[0]);
       map.flyTo(ids[0]);
     } else {
@@ -117,7 +117,7 @@
     rows.forEach(r => {
       const row = document.createElement('div');
       row.className = 'pn-rel';
-      row.style.paddingLeft = (r.depth * 14) + 'px';
+      row.style.paddingLeft = (r.depth * 14) + 'px';   // indent by depth; css-guard: dynamic
       const chip = document.createElement('span');
       chip.className = 'pn-badge';
       chip.textContent = r.word || mode.word(r.kind) || r.kind;
@@ -185,7 +185,7 @@
   function renderScreenUid(node) {
     const row = document.createElement('div');
     row.className = 'pn-uid';
-    row.textContent = node.uid ? 'uid ' + node.uid : 'uid: none yet (run c4mp plan ids)';
+    row.textContent = node.uid ? 'uid ' + node.uid : data.noCode ? 'uid: none' : 'uid: none yet (run c4mp plan ids)';   // b1265: a read-only page names no command
     if (node.uid) {
       const copyUid = document.createElement('button');
       copyUid.className = 'pn-copy';

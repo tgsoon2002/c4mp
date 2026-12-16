@@ -11,6 +11,8 @@ import { registerSetCommand } from './setCmd';
 import { registerLinkCommand, registerUnlinkCommand } from './linkCmd';
 import { registerRelateCommand } from './relateCmd';
 import { registerWireframeCommand } from './wireframeCmd';
+import { registerApplyCommand } from './applyCmd';
+import { registerSuggestCommand } from './suggestCmd';
 
 export function registerPlanEditCommands(program: Command, deps: PlanEditDeps): void {
   registerTreeCommand(program, deps);
@@ -21,4 +23,6 @@ export function registerPlanEditCommands(program: Command, deps: PlanEditDeps): 
   registerUnlinkCommand(program, deps);
   registerRelateCommand(program, deps);
   registerWireframeCommand(program, deps);
+  registerApplyCommand(program, deps);
+  registerSuggestCommand(program, deps);
 }

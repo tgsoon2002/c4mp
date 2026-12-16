@@ -1,7 +1,7 @@
 import { KIND_TABLE, kindsOfView, ViewName } from '../src/plan/kinds';
 import { buildKindWords } from '../src/view/kindWords';
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { fakeLocation, loadViewer, runViewerScripts } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 
 // b142: ONE kind table for the viewer, per view (src/view/kindWords.ts), injected as C4PM_DATA.kindWords and read through C4PM_MODE.
@@ -61,8 +61,8 @@ describe('buildKindWords', () => {
 });
 
 describe('C4PM_MODE accessors in the page', () => {
-  const at = (hash: string) => ({ href: 'file:///x.html' + hash, hash });
-  const mode = (hash: string) => (runViewerScripts(renderViewHtml(loadSample()), { globals: { location: at(hash) } }).sandbox.window as any).C4PM_MODE;
+  const at = fakeLocation;
+  const mode = (hash: string) => (loadViewer(loadSample(), { globals: { location: at(hash) } }).sandbox.window as any).C4PM_MODE;
 
   it('the page carries the table; arch words come from it', () => {
     const m = mode('');

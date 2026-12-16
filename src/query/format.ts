@@ -13,7 +13,12 @@ import type { SearchResult } from './search';
 import type { ShowResult } from './show';
 import type { ShownTestRef, ShownTestsReport } from './itemTests';
 import type { PathEnd, PlanPathResult } from './planPath';
+import type { ShortestPathResult } from './shortestPath';
 import { CMD_NAME } from '../constants';
+import { formatCheckText } from '../findings/format';
+
+// FIND-2 (b323): the check text, re-exported so entry points (bin/cli.ts) reach it through this L3 service (LAY-11).
+export { formatCheckText };
 
 const SEP = '  ';
 
@@ -99,10 +104,13 @@ export function formatOutline(r: FileOutlineResult): string {
 /**
  * `show` result as text: header `path:start-end  kind  name  [owner]  (how)  stub`, then each code line
  * prefixed with its line number right-aligned to the widest number. Truncated adds a last hint line.
+ * b1175: the header range is the whole target (`targetEndLine`), not only the printed part; the hint line says which
+ * lines were printed and how to see the rest.
  */
 export function formatShow(r: ShowResult): string {
   const kind = r.targetKind === 'element' ? (r.elementKind ?? 'element') : r.targetKind;
-  const head = [r.endLine >= r.startLine ? `${r.path}:${span(r.startLine, r.endLine)}` : r.path, kind];
+  const last = Math.max(r.targetEndLine ?? r.endLine, r.endLine);
+  const head = [last >= r.startLine ? `${r.path}:${span(r.startLine, last)}` : r.path, kind];
   if (r.name) head.push(r.name);
   head.push(ownerCol(r.owner));
   if (r.how) head.push(`(${formatHow(r.how)})`);
@@ -112,7 +120,10 @@ export function formatShow(r: ShowResult): string {
   r.code.forEach((line, i) => {
     out.push(`${SEP}${String(r.startLine + i).padStart(width)}${SEP}${line}`);
   });
-  if (r.truncated) out.push(`... truncated, ${r.totalLines} lines in total`);
+  if (r.truncated) {
+    const rest = `${r.path}#L${r.endLine + 1}-L${last}`;
+    out.push(`... truncated: showing ${span(r.startLine, r.endLine)} of ${span(r.startLine, last)} (${r.code.length} lines; ${r.totalLines} in the file); the rest: c4mp show ${rest}`);
+  }
   if (r.tests) out.push(...formatTestsBlock(r.tests, { more: '--json lists every test' }));
   return out.join('\n');
 }
@@ -146,6 +157,7 @@ function compareLines(title: string, rows: DepsCompareRow[]): string[] {
 /** `deps` result as text: header, uses / used by (--files: with the import lines), declared plan relations, unresolved relations, then (--compare) was -> now. */
 export function formatDeps(r: DepsResult): string {
   const out = [[r.id, r.level, r.title, `(resolved from ${r.resolvedFrom})`].join(SEP)];
+  if (r.viaFolder !== undefined) out.push(`folder ${r.viaFolder} -> ${r.id}`);
   out.push(...edgeLines('uses', r.usesFiles ?? r.uses), ...edgeLines('used by', r.usedByFiles ?? r.usedBy));
   if (r.declared.length > 0) {
     out.push('declared:');
@@ -215,6 +227,15 @@ export function formatPlanPath(r: PlanPathResult): string {
   }
   return out.join('\n');
 }
+/** b1030: `path` result as text: the direction when reversed, one line per hop, then the hop count (or the plain "no path"). */
+export function formatShortestPath(r: ShortestPathResult): string {
+  if (r.direction === 'none') return `no path between ${r.from} and ${r.to}`;
+  const out: string[] = [];
+  if (r.direction === 'reverse') out.push(`no path from ${r.from} to ${r.to}; the path runs the other way (${r.to} -> ${r.from})`);
+  for (const h of r.hops) out.push(`${h.from} -> ${h.to}${SEP}(weight ${h.weight})`);
+  out.push(`${r.length} hop${r.length === 1 ? '' : 's'}`);
+  return out.join('\n');
+}
 
 /** Error text for stderr: `error: <code>: <message>` then one candidate per line. Code and message verbatim. */
 export function formatError(e: Pick<QueryError, 'code' | 'message' | 'candidates'>): string {
@@ -273,24 +294,10 @@ export function formatTestsBlock(r: ShownTestsReport, o: { limit?: number; more:
 }
 
 /**
- * `check` findings as text: a header line with the repo name and the counts by severity, then one line per finding
- * (severity padded to 9, rule padded to at least 16 with one space after it, id, two spaces, message).
+ * Findings as raw text: a header line with the repo name and the counts by severity, then one line per finding
+ * (severity padded to 9, rule padded to at least 16 with one space after it, id, two spaces, message). Nothing hidden or
+ * grouped; `c4mp check` text uses formatCheckText (src/findings/format.ts, FIND-2), which this is the `all`, ungrouped form of.
  */
 export function formatFindings(findings: PlanFinding[], repoName: string): string {
-  const critical = findings.filter(f => f.severity === 'critical').length;
-  const warning = findings.filter(f => f.severity === 'warning').length;
-  const info = findings.filter(f => f.severity === 'info').length;
-
-  const header = `${CMD_NAME} check · ${repoName} · ${findings.length} findings (${critical} critical, ${warning} warning, ${info} info)`;
-
-  const lines = [header];
-  for (const f of findings) {
-    const severityPadded = f.severity.padEnd(9);
-    // Ensure at least one space between rule and id; pad to at least 16 for compatibility
-    const rulePadWidth = Math.max(16, f.rule.length + 1);
-    const rulePadded = f.rule.padEnd(rulePadWidth);
-    lines.push(`${severityPadded}${rulePadded}${f.id}  ${f.message}`);
-  }
-
-  return lines.join('\n');
+  return formatCheckText(findings, repoName, { all: true, group: false });
 }

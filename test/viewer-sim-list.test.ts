@@ -1,6 +1,5 @@
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { HarnessResult, FakeEl } from './helpers/viewer-harness';
+import { byId, type FakeEl, type HarnessResult, loadViewer, serializeText, win } from './helpers/viewer-harness';
 import { storageModel, CLASSES } from './helpers/storage-view';
 import { simHtml, CREATE } from './helpers/sim-view';
 
@@ -17,13 +16,8 @@ function fakeStorage(init: Record<string, string> = {}) {
 }
 const throwing = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
 
-function load(opts: { html?: string; storage?: unknown; hash?: string } = {}): HarnessResult {
-  const globals: Record<string, unknown> = { localStorage: opts.storage ?? fakeStorage() };
-  if (opts.hash !== undefined) globals.location = { href: 'file:///x.html' + opts.hash, hash: opts.hash };
-  return runViewerScripts(opts.html ?? simHtml(), { extraIds: IDS, globals });
-}
-const win = (h: HarnessResult) => h.sandbox.window as any;
-const byId = (h: HarnessResult, id: string) => (h.sandbox.document as any).getElementById(id) as FakeEl;
+const load = (opts: { html?: string; storage?: unknown; hash?: string } = {}): HarnessResult =>
+  loadViewer(opts.html ?? simHtml(), { extraIds: IDS, hash: opts.hash, globals: { localStorage: opts.storage ?? fakeStorage() } });
 const left = (h: HarnessResult) => byId(h, 'left');
 type El = FakeEl & { hidden?: boolean };
 const q = (h: HarnessResult, sel: string) => left(h).querySelector(sel) as El;

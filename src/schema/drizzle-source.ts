@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseSource } from '../languages/typescript/language';
+import { releaseTree } from '../languages/treesitter';
 import { stringValue } from './drizzle-ast';
 import type { FileInfo, Node, RelImport, SourceIndex } from './drizzle-ast';
 
@@ -21,7 +22,10 @@ export function loadFile(src: SourceIndex, file: string): FileInfo {
   if (hit) return hit;
   const code = fs.readFileSync(path.join(src.repoRoot, file), 'utf8');
   const { tree } = parseSource(code, file);
-  if (tree.rootNode.hasError) throw new Error(`schema: ${file} has syntax errors; cannot read it`);
+  if (tree.rootNode.hasError) {
+    releaseTree(tree);
+    throw new Error(`schema: ${file} has syntax errors; cannot read it`);
+  }
   const root = tree.rootNode;
   const info: FileInfo = {
     file, tree, root, pg: false, otherDialects: [], imports: new Map(), rel: new Map(),
@@ -30,6 +34,12 @@ export function loadFile(src: SourceIndex, file: string): FileInfo {
   readImports(root, info);
   src.cache.set(file, info);
   return info;
+}
+
+/** b800: frees the syntax trees of every file read into `src`; nothing read from them may be used after. */
+export function releaseSourceIndex(src: SourceIndex): void {
+  for (const info of src.cache.values()) releaseTree(info.tree);
+  src.cache.clear();
 }
 
 /** Repo-relative file a relative import points at, or null (not relative, outside the repo, not found). */

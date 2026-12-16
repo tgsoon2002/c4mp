@@ -50,10 +50,10 @@
     rows.forEach(r => {
       const li = el('li', 'bdb-row');
       li.setAttribute('aria-label', r.label + ': ' + r.n + ' of ' + total);
-      li.appendChild(el('span', 'bdb-lbl', r.label));
-      const track = el('span', 'bdb-track');
+      li.appendChild(el('span', 'bdb-lbl ui-ellipsis', r.label));
+      const track = el('span', 'bdb-track ui-track');
       const bar = el('span', 'bdb-bar' + (opts && opts.status && STATUS_CLASS[r.label] ? ' st-' + r.label : ''));
-      bar.style.width = (total ? Math.round(r.n * 100 / total) : 0) + '%';
+      bar.style.width = (total ? Math.round(r.n * 100 / total) : 0) + '%';   // share of the total; css-guard: dynamic
       track.appendChild(bar);
       li.appendChild(track);
       li.appendChild(el('span', 'bdb-n', String(r.n)));
@@ -65,7 +65,7 @@
   }
 
   function stat(label, n, warn) {
-    const d = el('div', 'bdb-stat' + (warn && n > 0 ? ' warn' : ''));
+    const d = el('div', 'bdb-stat ui-card' + (warn && n > 0 ? ' warn' : ''));
     d.appendChild(el('span', 'bdb-big', String(n)));
     d.appendChild(el('span', 'bdb-slbl', label));
     return d;

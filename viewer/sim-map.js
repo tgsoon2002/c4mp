@@ -60,7 +60,7 @@
   function drawSimArch(map, C, now) {
     const L = map.sim, ctx = map.ctx, E = RD().edges, T = RD().theme;
     const scr = CAM().scr, offScreen = CAM().offScreen;
-    const glow = 8 + 6 * (0.5 + 0.5 * Math.sin(now / 220)), hasCur = L.cur !== null && L.cur !== undefined;
+    const glow = 8 + 6 * CAM().pulse(now), hasCur = L.cur !== null && L.cur !== undefined;
     const groups = new Map();
     (L.calls || []).forEach(c => {
       const P = E.rep(c.from), Q = E.rep(c.to);
@@ -141,7 +141,7 @@
     const L = map.sim, IOV = window.C4PM_IOVIEW;
     if (!IOV || !L.list || !L.list.length) return;
     const ctx = map.ctx, cam = map.cam, T = RD().theme, rr = RD().text.rr, offScreen = CAM().offScreen;
-    const glow = 8 + 6 * (0.5 + 0.5 * Math.sin(now / 220)), hasCur = L.cur !== null && L.cur !== undefined;
+    const glow = 8 + 6 * CAM().pulse(now), hasCur = L.cur !== null && L.cur !== undefined;
     const tgt = new Map();   // io node id -> its step target (entryId and kind, resolved on the server)
     SIM.steps(L.id).forEach(st => st.targets.forEach(t => { if (t.view === 'io' && t.nodeId && !tgt.has(t.nodeId)) tgt.set(t.nodeId, t); }));
     const home = id => (tgt.has(id) && tgt.get(id).entryId) || id;   // the entry (screen, command, route, tool) that holds it

@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { Tree } from '../../syntax';
 import type { RawImport } from '../../types';
 import { collectImports } from '../treesitter';
 import type { ImportRule } from '../treesitter';
@@ -20,6 +20,6 @@ const RULES: Record<string, ImportRule> = {
  * Includes inside #if/#ifdef blocks or namespaces are read too (no preprocessing). A macro include
  * (`#include MACRO`) has no literal path and is skipped.
  */
-export function extractCppImports(tree: Parser.Tree): RawImport[] {
+export function extractCppImports(tree: Tree): RawImport[] {
   return collectImports(tree, RULES, 'cpp-imports');
 }

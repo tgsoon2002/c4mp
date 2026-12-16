@@ -35,7 +35,6 @@ const PLAN = [
 
 let repo: ReturnType<typeof makeRepo>;
 beforeEach(() => { repo = makeRepo('c4pm-set-', { 'a.c4': PLAN }); });
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const set = (...args: string[]) => runPlanCli(['plan', 'set', ...args, '--repo', repo.root]);
 const text = () => fs.readFileSync(repo.files['a.c4'], 'utf-8');
@@ -105,13 +104,9 @@ describe('c4pm plan set', () => {
 
   it('C1 C2 (b834): shape=robot on a person writes the metadata line shape \'robot\'', async () => {
     const r0 = makeRepo('c4pm-set-shape-', { 'a.c4': PLAN.replace('model {', "model {\n  bot = person 'Bot' {\n  }") });
-    try {
-      const r = await runPlanCli(['plan', 'set', 'bot', 'shape=robot', '--repo', r0.root, '--yes']);
-      expect({ code: r.code, err: r.stderr }).toEqual({ code: 0, err: '' });
-      expect(fs.readFileSync(r0.files['a.c4'], 'utf-8')).toMatch(/bot = person 'Bot' \{\n\s+metadata \{\n\s+shape 'robot'\n/);
-    } finally {
-      fs.rmSync(r0.root, { recursive: true, force: true });
-    }
+    const r = await runPlanCli(['plan', 'set', 'bot', 'shape=robot', '--repo', r0.root, '--yes']);
+    expect({ code: r.code, err: r.stderr }).toEqual({ code: 0, err: '' });
+    expect(fs.readFileSync(r0.files['a.c4'], 'utf-8')).toMatch(/bot = person 'Bot' \{\n\s+metadata \{\n\s+shape 'robot'\n/);
   });
 
   it('b908: role=foundation on a component, then --unset role gives back the bytes', async () => {
@@ -139,15 +134,11 @@ describe('c4pm plan set', () => {
 
   it('b908: removing the last key of a metadata block removes the block', async () => {
     const r0 = makeRepo('c4pm-set-unset-', { 'a.c4': PLAN.replace("auth2 = component 'Auth' {", "auth3 = component 'Solo' { metadata { role 'foundation' } }\n      auth2 = component 'Auth' {") });
-    try {
-      const r = await runPlanCli(['plan', 'set', 'app.web.auth3', '--unset', 'role', '--repo', r0.root, '--yes']);
-      expect({ code: r.code, err: r.stderr }).toEqual({ code: 0, err: '' });
-      const out = fs.readFileSync(r0.files['a.c4'], 'utf-8');
-      expect(out).toContain("auth3 = component 'Solo'");
-      expect(out).not.toMatch(/auth3[^\n]*metadata|role/);
-    } finally {
-      fs.rmSync(r0.root, { recursive: true, force: true });
-    }
+    const r = await runPlanCli(['plan', 'set', 'app.web.auth3', '--unset', 'role', '--repo', r0.root, '--yes']);
+    expect({ code: r.code, err: r.stderr }).toEqual({ code: 0, err: '' });
+    const out = fs.readFileSync(r0.files['a.c4'], 'utf-8');
+    expect(out).toContain("auth3 = component 'Solo'");
+    expect(out).not.toMatch(/auth3[^\n]*metadata|role/);
   });
 
   it('status=done with owner= in the same call is accepted by the rules, then the gate wants real code (scan forced)', async () => {

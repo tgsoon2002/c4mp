@@ -1,4 +1,4 @@
-import { addLinkText, removeLinkText } from '../src/c4/editLink';
+import { addLinkText, removeLinkText, replaceLinkValues, replaceTestCaseValues } from '../src/c4/editLink';
 import { parseC4 } from '../src/plan/parser';
 import { parseLink } from '../src/plan/links';
 
@@ -112,5 +112,72 @@ describe('removeLinkText', () => {
     expect(removeLinkText(t, 'app.comp', 9)).toEqual({ text: t, changed: false });
     const base = wrap("      metadata {\n        status 'planned'\n      }\n");
     expect(removeLinkText(addLinkText(base, 'app.comp', '../src/x.ts').text, 'app.comp', 0).text).toBe(base);
+  });
+});
+
+describe('replaceLinkValues', () => {
+  const swap = (raw: string) => (raw.endsWith('#old') ? raw.slice(0, -3) + 'neu' : null);
+  const body = (lines: string) => wrap(lines);
+
+  it('plain link, link with title, two links on one element: only the matching ones change', () => {
+    const t = body("      link ../src/a.ts#old\n      link ../src/b.ts#old 'B title'\n      link ../src/c.ts#other\n");
+    const r = replaceLinkValues(t, 'app.comp', swap);
+    expect(r.count).toBe(2);
+    expect(r.text).toBe(t.replace('a.ts#old', 'a.ts#neu').replace("b.ts#old 'B", "b.ts#neu 'B"));
+    expect(links(r.text).map(x => x.raw)).toEqual(['../src/a.ts#neu', '../src/b.ts#neu', '../src/c.ts#other']);
+    expect(links(r.text)[1].title).toBe('B title');
+  });
+
+  it('quoted link stays readable; a new value that needs quotes is quoted', () => {
+    const t = body("      link '../src/my dir/a.ts#old'\n");
+    expect(replaceLinkValues(t, 'app.comp', swap).text).toBe(body("      link '../src/my dir/a.ts#neu'\n"));
+    const u = body('      link ../src/a.ts#old\n');
+    const r = replaceLinkValues(u, 'app.comp', () => '../src/a b.ts#neu');
+    expect(r.text).toBe(body("      link '../src/a b.ts#neu'\n"));
+    expect(links(r.text)[0].raw).toBe('../src/a b.ts#neu');
+  });
+
+  it('folder link and #L1-L2 range: the callback decides; null leaves them', () => {
+    const t = body('      link ../src/dir/\n      link ../src/a.ts#L1-L2\n');
+    const r = replaceLinkValues(t, 'app.comp', swap);
+    expect(r).toEqual({ text: t, count: 0 });
+  });
+
+  it('element not found: unchanged, count 0', () => {
+    const t = body('      link ../src/a.ts#old\n');
+    expect(replaceLinkValues(t, 'app.nope', swap)).toEqual({ text: t, count: 0 });
+  });
+});
+
+describe('replaceTestCaseValues', () => {
+  const t = [
+    'model {',
+    "  app = system 'App' {",
+    "    comp = component 'Comp' {",
+    "      test 'one' { case 'test/a.test.ts#x › old' }",
+    "      test 'two' {",
+    "        case 'test/a.test.ts#x › old'",
+    '      }',
+    "      test 'three' { case 'test/a.test.ts#x › keep' }",
+    "      test 'four'",
+    '    }',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+
+  it('rewrites every case equal to from, in all blocks', () => {
+    const r = replaceTestCaseValues(t, 'app.comp', 'test/a.test.ts#x › old', "test/a.test.ts#x › it's new");
+    expect(r.count).toBe(2);
+    const back = parseC4(r.text, 'plan/a.c4');
+    expect(back.issues).toEqual([]);
+    expect(back.elements.find(e => e.id === 'app.comp')!.tests!.map(x => x.case)).toEqual([
+      "test/a.test.ts#x › it's new", "test/a.test.ts#x › it's new", 'test/a.test.ts#x › keep', null,
+    ]);
+  });
+
+  it('no match or unknown element: unchanged, count 0', () => {
+    expect(replaceTestCaseValues(t, 'app.comp', 'nope', 'x')).toEqual({ text: t, count: 0 });
+    expect(replaceTestCaseValues(t, 'app.zzz', 'test/a.test.ts#x › old', 'x')).toEqual({ text: t, count: 0 });
   });
 });

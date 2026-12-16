@@ -1,11 +1,11 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { loadQueryContext, openQueryBase } from '../src/query/context';
 import { QueryError } from '../src/query/errors';
 import { outlineFile } from '../src/query/find';
 import { formatOutline, formatShow } from '../src/query/format';
 import { showTarget } from '../src/query/show';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 // b683 slice 3: outline / show answer .json, .md and .c4 files from their structure readers, without the scan.
 
@@ -48,15 +48,7 @@ const SHOP_C4 = [
 
 const UNASSIGNED = { id: 'unassigned', title: 'Unassigned', kind: 'unassigned' };
 
-function tempRepo(files: Record<string, string>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-structure-'));
-  for (const [rel, text] of Object.entries(files)) {
-    const fp = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(fp), { recursive: true });
-    fs.writeFileSync(fp, text);
-  }
-  return fs.realpathSync(dir);
-}
+const tempRepo = (files: Record<string, string>): string => makeTree(tmpDir('c4pm-structure-'), files);
 
 function catchQueryError(fn: () => unknown): QueryError {
   try {
@@ -84,7 +76,6 @@ describe('b683: outline / show of .json, .md and .c4 files', () => {
     fs.mkdirSync(path.join(root, 'conf/dir.json'));
     noScan = noScanOf(openQueryBase(root));
   });
-  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
   it('outline of a .json file: keys, nested keys, [i] for object elements', () => {
     const r = outlineFile(noScan, 'conf/app.json');
@@ -111,25 +102,21 @@ describe('b683: outline / show of .json, .md and .c4 files', () => {
       '    16  heading  Shop › Use  [Unassigned]',
     ].join('\n'));
     const dir = tempRepo({ 'plan/shop.c4': SHOP_C4 });
-    try {
-      const text = formatOutline(outlineFile(noScanOf(openQueryBase(dir)), 'plan/shop.c4'));
-      expect(text).toBe([
-        'plan/shop.c4  14 lines',
-        '  2-10  system  shop  [Unassigned]',
-        '    3-9  container  shop › api  [Unassigned]',
-        '      4-8  component  shop › api › orders  [Unassigned]',
-        '        5-7  test  shop › api › orders › orders api  [Unassigned]',
-        '      12  component  shop › api › pay  [Unassigned]',
-      ].join('\n'));
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const text = formatOutline(outlineFile(noScanOf(openQueryBase(dir)), 'plan/shop.c4'));
+    expect(text).toBe([
+      'plan/shop.c4  14 lines',
+      '  2-10  system  shop  [Unassigned]',
+      '    3-9  container  shop › api  [Unassigned]',
+      '      4-8  component  shop › api › orders  [Unassigned]',
+      '        5-7  test  shop › api › orders › orders api  [Unassigned]',
+      '      12  component  shop › api › pay  [Unassigned]',
+    ].join('\n'));
   });
 
   it.each(['conf/app.json#scripts › test', 'conf/app.json#scripts > test'])('show %s', (target) => {
     const r = showTarget(noScan, target);
     expect(r).toEqual({
-      path: 'conf/app.json', targetKind: 'element', name: 'scripts › test', elementKind: 'key', startLine: 5, endLine: 5, totalLines: 11,
+      path: 'conf/app.json', targetKind: 'element', name: 'scripts › test', elementKind: 'key', startLine: 5, endLine: 5, targetEndLine: 5, totalLines: 11,
       owner: UNASSIGNED, code: ['    "test": "jest"'], truncated: false,
     });
     expect(formatShow(r)).toBe('conf/app.json:5  key  scripts › test  [Unassigned]\n  5      "test": "jest"');
@@ -178,18 +165,14 @@ describe('b683: outline / show of .json, .md and .c4 files', () => {
       'arch/plan/plan.c4': `specification {\n  element system\n  element container\n  element component\n}\n${SHOP_C4}`,
       'arch/plan/notes.json': '{}\n',
     });
-    try {
-      const base = noScanOf(openQueryBase(path.join(top, 'Project'), { cli: { architectureDir: '../arch/plan' } }));
-      const plan = base.planView().plan!;
-      expect(plan.files).toEqual(['../arch/plan/plan.c4']);
-      const outline = outlineFile(base, '../arch/plan/plan.c4');
-      expect(outline.elements[0].name).toBe('shop');
-      const orders = plan.elements.find((e) => e.id === 'shop.api.orders')!;
-      const shown = showTarget(base, '../arch/plan/plan.c4#shop › api › orders');
-      expect([shown.elementKind, shown.startLine, shown.endLine]).toEqual(['component', orders.source.line, orders.source.endLine]);
-      expect(catchQueryError(() => showTarget(base, '../arch/plan/notes.json')).code).toBe('out-of-repo');
-    } finally {
-      fs.rmSync(top, { recursive: true, force: true });
-    }
+    const base = noScanOf(openQueryBase(path.join(top, 'Project'), { cli: { architectureDir: '../arch/plan' } }));
+    const plan = base.planView().plan!;
+    expect(plan.files).toEqual(['../arch/plan/plan.c4']);
+    const outline = outlineFile(base, '../arch/plan/plan.c4');
+    expect(outline.elements[0].name).toBe('shop');
+    const orders = plan.elements.find((e) => e.id === 'shop.api.orders')!;
+    const shown = showTarget(base, '../arch/plan/plan.c4#shop › api › orders');
+    expect([shown.elementKind, shown.startLine, shown.endLine]).toEqual(['component', orders.source.line, orders.source.endLine]);
+    expect(catchQueryError(() => showTarget(base, '../arch/plan/notes.json')).code).toBe('out-of-repo');
   });
 });

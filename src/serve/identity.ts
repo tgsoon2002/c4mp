@@ -25,6 +25,16 @@ export function rememberedServeKey(repoRoot: string, file: string | null): strin
   return typeof known === 'string' && KEY_SHAPE.test(known) ? known : null;
 }
 
+/** b1037: every repo that has a remembered link key in `file`, sorted by path (the keys are real paths). Reads only. */
+export function rememberedServeRepos(file: string | null): string[] {
+  const stored = readUserJson(file).keys;
+  if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) return [];
+  return Object.entries(stored as Record<string, unknown>)
+    .filter(([, key]) => typeof key === 'string' && KEY_SHAPE.test(key))
+    .map(([repo]) => repo)
+    .sort();
+}
+
 /**
  * The link key for a repo: the one remembered in `file` (keyed by the repo's real path), else a new one that is stored.
  * file null (personal files off) or fresh true -> a new key (fresh also replaces the stored one). Throws when the file cannot be written.

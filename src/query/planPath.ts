@@ -67,7 +67,7 @@ export interface PlanPathResult {
 const describe = (m: ElementMatch): string => `${m.id} | ${m.title} | ${m.level}`;
 
 /** One component, by uid, id, fqn, local id or title (the deps rules): not-found / ambiguous / invalid as QueryError. */
-function resolveComponent(ctx: QueryContext, input: string): ElementMatch {
+export function resolveComponent(ctx: QueryContext, input: string): ElementMatch {
   const res = resolveElementId(ctx, input);
   if (res.matches.length === 0 || res.tier === null) {
     throw new QueryError('not-found', `no element matches "${input}"`, closestIds(ctx, input, 5).map(describe));
@@ -104,7 +104,7 @@ function endOf(m: ElementMatch, place: LayerPlace | null): PathEnd {
   return { id: m.id, title: m.title, layer: place?.layer.id ?? null, layerTitle: place?.layer.title ?? null, rank: place?.rank ?? null };
 }
 
-const byWeightThenId = (a: { id: string; w: number }, b: { id: string; w: number }): number =>
+export const byWeightThenId =(a: { id: string; w: number }, b: { id: string; w: number }): number =>
   b.w - a.w || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** Components placed in one layer, sorted by id. */

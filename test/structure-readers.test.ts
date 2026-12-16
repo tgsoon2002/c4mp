@@ -1,4 +1,4 @@
-import { TEST_NAME_SEP } from '../src/languages/typescript/tests';
+import { TEST_NAME_SEP } from '../src/names';
 import {
   STRUCTURE_SEP,
   findStructureNode,

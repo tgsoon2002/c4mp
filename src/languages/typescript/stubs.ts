@@ -1,4 +1,4 @@
-import Parser from 'tree-sitter';
+import type { SyntaxNode } from '../../syntax';
 import { StubKind } from '../../types';
 import { log } from '../../log';
 
@@ -6,13 +6,13 @@ const INTENTIONAL_COMMENT = /\b(nop|no-?op|noop|intentionally|does nothing)\b/i;
 const INTENTIONAL_NAME = /^(handler|callback|cb|noop|nop|mock\w*|stub\w*|dummy\w*|default\w*|on[A-Z]\w*)$/;
 
 /** True for a function declared to return `never`: it throws on purpose, so a lone `throw` is its job. */
-function returnsNever(fn: Parser.SyntaxNode): boolean {
+function returnsNever(fn: SyntaxNode): boolean {
   const rt = fn.childForFieldName('return_type');
   return rt !== null && /^:?\s*never$/.test(rt.text.trim());
 }
 
 /** True for an empty arrow function whose position says "placeholder on purpose" (see the list above). */
-function isIntentionalNoopArrow(fn: Parser.SyntaxNode): boolean {
+function isIntentionalNoopArrow(fn: SyntaxNode): boolean {
   if (fn.type !== 'arrow_function') return false;
   const parent = fn.parent;
   if (!parent) return false;
@@ -20,7 +20,7 @@ function isIntentionalNoopArrow(fn: Parser.SyntaxNode): boolean {
   if (parent.type !== 'variable_declarator') return false;
   if (INTENTIONAL_NAME.test(parent.childForFieldName('name')?.text ?? '')) return true;
   // a comment right above the declaration (`export const x = ...` has the export_statement in between)
-  let stmt: Parser.SyntaxNode | null = parent.parent;
+  let stmt: SyntaxNode | null = parent.parent;
   if (stmt?.parent?.type === 'export_statement') stmt = stmt.parent;
   return stmt?.previousSibling?.type === 'comment' && INTENTIONAL_COMMENT.test(stmt.previousSibling.text);
 }
@@ -42,7 +42,7 @@ function isIntentionalNoopArrow(fn: Parser.SyntaxNode): boolean {
  *
  * Caller skips constructors, not this function.
  */
-export function stubKind(fn: Parser.SyntaxNode): StubKind | null {
+export function stubKind(fn: SyntaxNode): StubKind | null {
   const body = fn.childForFieldName('body');
 
   // Arrow function with expression body (no statement_block) → not a stub
@@ -57,7 +57,7 @@ export function stubKind(fn: Parser.SyntaxNode): StubKind | null {
   }
 
   // Collect named children, excluding braces and comments
-  const statements: Parser.SyntaxNode[] = [];
+  const statements: SyntaxNode[] = [];
   let hasComment = false;
   let commentText = '';
 

@@ -7,6 +7,9 @@ import type { BoardPageOp } from '../services/boardEdit';
 import { cleanSettings, readUserSettings, writeUserJson } from '../util/userFiles';
 import type { C4pmConfig } from '../types';
 import { RequestRefused } from './security';
+import { writeLockProjectDir } from '../services/repoWriteLock';
+import { acquireProjectWriteLockAsync, WriteLockBusyError } from '../util/writeLock';
+import { errorText } from '../util/text';
 
 /**
  * Phase 30 SV6 (b793): the API routes of `c4pm serve`. The server has checked the request (checkRequest) and read the
@@ -25,6 +28,19 @@ export interface ApiContext {
   repo?: { root: string; cli: Partial<C4pmConfig> };
   /** SV18 (b646): the settings file (userFile(SETTINGS_FILE)); null = turned off (C4PM_USER_DIR=off); absent: api/settings 501, api/boot sends {}. */
   settingsFile?: string | null;
+  /** b1037: what this serve says about itself (createServeServer binds it). Absent: api/status answers 501. */
+  status?: () => ServeStatus;
+}
+
+/** b1037: the answer of api/status. lastRequestAt is the last page or api request other than api/status, api/wait and api/shutdown (start time before any). */
+export interface ServeStatus {
+  repo: string | null;
+  pid: number;
+  startedAt: string;
+  lastRequestAt: string;
+  version: string | null;
+  /** E8: the editor allowed to frame the page (`vscode`), or null. */
+  embed: string | null;
 }
 
 /** What a handler gets: the query of the URL and the parsed JSON body (undefined for a route without a body). */
@@ -50,6 +66,21 @@ const notBuilt = (route: string, task: string): ApiHandler => async () => ({
   status: 501,
   json: JSON.stringify({ message: `${route} is not built yet (Phase 30 ${task}); nothing was written` }),
 });
+
+/**
+ * b714: the project write lock for one write route, waited for without blocking the server; its release, or a 409
+ * answer (another c4mp write held it for the whole bounded wait; nothing written).
+ */
+async function serveWriteLock(repoRoot: string): Promise<(() => void) | ApiAnswer> {
+  const projectDir = writeLockProjectDir(repoRoot);
+  if (!projectDir) return () => undefined;
+  try {
+    return await acquireProjectWriteLockAsync(projectDir);
+  } catch (err) {
+    if (err instanceof WriteLockBusyError) return refusal(409, err.message);
+    throw err;
+  }
+}
 
 /** `since` of api/wait: a whole number 0..2^31; anything else is refused. */
 function sinceOf(query: URLSearchParams): number {
@@ -84,7 +115,7 @@ function layoutBody(body: unknown): { expect: string; layout: LayoutFile } {
   try {
     return { expect: b.expect, layout: checkLayout(b.layout) };
   } catch (err) {
-    throw new RequestRefused(400, `api/layout: ${err instanceof Error ? err.message : String(err)}`);
+    throw new RequestRefused(400, `api/layout: ${errorText(err)}`);
   }
 }
 
@@ -131,7 +162,7 @@ function boardBody(body: unknown): { expect: string; ops: BoardPageOp[] } {
     try {
       return boardOp(raw);
     } catch (err) {
-      throw new RequestRefused(400, `${usage}; op ${i}: ${err instanceof Error ? err.message : String(err)}`);
+      throw new RequestRefused(400, `${usage}; op ${i}: ${errorText(err)}`);
     }
   });
   return { expect: b.expect, ops };
@@ -148,6 +179,7 @@ function settingsBody(body: unknown): unknown {
  * The API handlers by route ('api/boot', ...):
  * - api/boot: `{ data, generation, stamps, settings, error }` of the current state; `data` is the live model's dataJson as
  *   it is (never parsed again). `settings` is the cleaned settings file ({} without one).
+ * - api/status (b1037): `{ repo, pid, startedAt, lastRequestAt, version }` of this serve; 501 without ctx.status.
  * - api/wait?since=<n>: held until the state changes (a rebuild starts or ends, a new generation, an error) or waitMs
  *   passes, then `{ generation, building, error }`. A `since` that is not the current generation answers at once.
  * - api/export {noSource} (b914): 409 while a rebuild runs or after a failed one; else exportPage writes the view file and
@@ -165,6 +197,7 @@ export function createApiHandlers(ctx: ApiContext): Record<string, ApiHandler> {
       const rest = JSON.stringify({ generation: s.generation, stamps: s.stamps, settings, error: s.error });
       return ok(`{"data":${s.dataJson},${rest.slice(1)}`);
     },
+    'api/status': async (req) => (ctx.status ? ok(JSON.stringify(ctx.status())) : notBuilt('api/status', 'b1037')(req)),
     'api/wait': async (req) => {
       const since = sinceOf(req.query);
       const s = await ctx.live.waitFor(since, ctx.waitMs);
@@ -180,30 +213,39 @@ export function createApiHandlers(ctx: ApiContext): Record<string, ApiHandler> {
         const r = ctx.exportPage(s.dataJson, { noSource });
         return ok(JSON.stringify({ file: r.file, name: r.name, noSource, html: r.html }));
       } catch (err) {
-        return refusal(500, `export failed: ${err instanceof Error ? err.message : String(err)}`);
+        return refusal(500, `export failed: ${errorText(err)}`);
       }
     },
     'api/layout': async (req) => {
       if (!ctx.repo) return notBuilt('api/layout', 'SV18')(req);
       const { expect, layout } = layoutBody(req.body);
+      const release = await serveWriteLock(ctx.repo.root);
+      if (typeof release !== 'function') return release;
       try {
         const r = applyLayoutService(ctx.repo.root, layout, { yes: true, expectStamp: expect, cli: ctx.repo.cli });   // never force
         const status = r.write.ok ? 200 : r.write.error?.code === 'changed' ? 409 : 422;
         return { status, json: JSON.stringify({ ok: r.write.ok, report: r.report, write: r.write, stamp: r.stamp }) };
       } catch (err) {
-        return refusal(500, `layout save failed: ${err instanceof Error ? err.message : String(err)}`);
+        return refusal(500, `layout save failed: ${errorText(err)}`);
+      } finally {
+        release();
       }
     },
     'api/board': async (req) => {
       if (!ctx.repo) return notBuilt('api/board', 'SV18')(req);
       const { expect, ops } = boardBody(req.body);
+      const release = await serveWriteLock(ctx.repo.root);
+      if (typeof release !== 'function') return release;
       try {
         const r = runBoardOps(ctx.repo.root, ops, { yes: true, expectStamp: expect });
         return { status: r.ok ? 200 : r.error?.code === 'changed' ? 409 : 422, json: JSON.stringify(r) };
       } catch (err) {
-        return refusal(500, `board save failed: ${err instanceof Error ? err.message : String(err)}`);
+        return refusal(500, `board save failed: ${errorText(err)}`);
+      } finally {
+        release();
       }
     },
+    'api/shutdown': async () => ok(JSON.stringify({ ok: true })),
     'api/settings': async (req) => {
       if (ctx.settingsFile === undefined) return notBuilt('api/settings', 'SV18')(req);
       if (ctx.settingsFile === null) {
@@ -214,7 +256,7 @@ export function createApiHandlers(ctx: ApiContext): Record<string, ApiHandler> {
       try {
         writeUserJson(ctx.settingsFile, c.settings);
       } catch (err) {
-        return refusal(500, `cannot save the settings: ${err instanceof Error ? err.message : String(err)}`);
+        return refusal(500, `cannot save the settings: ${errorText(err)}`);
       }
       return ok(JSON.stringify({ ok: true, settings: c.settings }));
     },

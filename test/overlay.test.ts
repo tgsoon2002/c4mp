@@ -1,10 +1,10 @@
 import * as path from 'path';
-import type { ViewNode, ViewModel, CodeElement, Plan, PlanElement, BuildInput, Container, FileOutline, FileEdge, SnapshotMeta } from '../src/types';
+import type { ViewNode, ViewModel, CodeElement, Plan, PlanElement } from '../src/types';
 import { runSnapshot, compareSnapshots } from '../src';
 import { parsePlan, listC4Files, checkPlan } from '../src';
 import { applyDrift, applyFindings } from '../src/view/overlay';
-import { buildSnapshot } from '../src/snapshot/build';
 import { buildViewModel } from '../src/view/model';
+import { container, findNode, fn, outline, snapshotFor, type SnapshotSpec } from './helpers/viewModelBuild';
 
 const SAMPLE_FIXTURE = path.join(__dirname, 'fixtures/sample');
 const SAMPLE_V2_FIXTURE = path.join(__dirname, 'fixtures/sample-v2');
@@ -63,60 +63,16 @@ function buildClaimPlan(): Plan {
   return { files: ['src/auth.c4', 'src/orders.c4', 'src/payments.c4'], elements, relations: [], issues: [] };
 }
 
-function buildClaimBuildInput(): BuildInput {
-  const meta: SnapshotMeta = {
-    tool: 'c4pm@0.1.0',
-    repoPath: '/test/repo',
-    repoName: 'claim-app',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    git: null,
-  };
-  const containers: Container[] = [
-    { id: 'app', name: 'App', path: '.', tech: 'Node.js', manifest: 'package.json' },
-  ];
-  const outlines: FileOutline[] = [
-    {
-      file: 'src/orders/order.ts',
-      lineCount: 20,
-      parseError: false,
-      elements: [
-        { name: 'createOrder', kind: 'function', startLine: 1, endLine: 7, lineCount: 7 },
-        { name: 'listOrders', kind: 'function', startLine: 8, endLine: 14, lineCount: 7 },
-        { name: 'cancelOrder', kind: 'function', startLine: 15, endLine: 20, lineCount: 6 },
-      ],
-    },
-    {
-      file: 'src/payments.ts',
-      lineCount: 20,
-      parseError: false,
-      elements: [
-        { name: 'createPayment', kind: 'function', startLine: 1, endLine: 10, lineCount: 10 },
-        { name: 'refundPayment', kind: 'function', startLine: 11, endLine: 20, lineCount: 10 },
-      ],
-    },
-    {
-      file: 'src/util.ts',
-      lineCount: 10,
-      parseError: false,
-      elements: [
-        { name: 'formatDate', kind: 'function', startLine: 1, endLine: 5, lineCount: 5 },
-        { name: 'parseConfig', kind: 'function', startLine: 6, endLine: 10, lineCount: 5 },
-      ],
-    },
-  ];
-  const fileEdges: FileEdge[] = [{ from: 'src/orders/order.ts', to: 'src/payments.ts' }];
-  return { meta, containers, components: [], outlines, imports: [], componentEdges: [], fileEdges };
-}
-
-// Walk a ViewModel tree and find the node with the given id, or undefined.
-function findNodeById(root: ViewNode, id: string): ViewNode | undefined {
-  if (root.id === id) return root;
-  for (const child of root.children) {
-    const found = findNodeById(child, id);
-    if (found) return found;
-  }
-  return undefined;
-}
+const CLAIM_SCAN: SnapshotSpec = {
+  meta: { repoName: 'claim-app' },
+  containers: [container('app', 'App')],
+  outlines: [
+    outline('src/orders/order.ts', [fn('createOrder', 1, 7), fn('listOrders', 8, 14), fn('cancelOrder', 15, 20)]),
+    outline('src/payments.ts', [fn('createPayment', 1, 10), fn('refundPayment', 11, 20)]),
+    outline('src/util.ts', [fn('formatDate', 1, 5), fn('parseConfig', 6, 10)]),
+  ],
+  fileEdges: [{ from: 'src/orders/order.ts', to: 'src/payments.ts' }],
+};
 
 /**
  * Helper to build a ViewModel tree from a Snapshot.
@@ -333,58 +289,48 @@ describe('overlay', () => {
       expect(model.drift!.from).toBe('sample');
       expect(model.drift!.summary).toMatch(/components.*files.*functions/);
 
-      // Helper to find node by id
-      function findNode(id: string): ViewNode | undefined {
-        function search(node: ViewNode): ViewNode | undefined {
-          if (node.id === id) return node;
-          for (const child of node.children) {
-            const result = search(child);
-            if (result) return result;
-          }
-        }
-        return search(model.root);
-      }
+      const at = (id: string) => findNode(model.root, id);
 
       // Test component drifts
-      const apiServices = findNode('api/services');
+      const apiServices = at('api/services');
       expect(apiServices?.drift).toBe('grew');
 
-      const apiPayments = findNode('api/payments');
+      const apiPayments = at('api/payments');
       expect(apiPayments?.drift).toBe('added');
 
-      const apiUtils = findNode('api/utils');
+      const apiUtils = at('api/utils');
       expect(apiUtils?.drift).toBe('renamed');
 
-      const apiRoutes = findNode('api/routes');
+      const apiRoutes = at('api/routes');
       expect(apiRoutes?.drift).toBe('changed');
 
-      const webRoot = findNode('web/_root');
+      const webRoot = at('web/_root');
       expect(webRoot?.drift).toBe('changed');
 
       // Test file drifts
-      const orderServiceFile = findNode('api/src/services/orderService.ts');
+      const orderServiceFile = at('api/src/services/orderService.ts');
       expect(orderServiceFile?.drift).toBe('grew');
 
-      const stripeFile = findNode('api/src/payments/stripe.ts');
+      const stripeFile = at('api/src/payments/stripe.ts');
       expect(stripeFile?.drift).toBe('added');
 
-      const logUtilFile = findNode('api/src/utils/log.ts');
+      const logUtilFile = at('api/src/utils/log.ts');
       expect(logUtilFile?.drift).toBe('renamed');
 
       // Test element drifts
-      const chargeElement = findNode('api/src/payments/stripe.ts#charge');
+      const chargeElement = at('api/src/payments/stripe.ts#charge');
       expect(chargeElement?.drift).toBe('added');
 
-      const bulkCreateElement = findNode('api/src/services/orderService.ts#OrderService.bulkCreate');
+      const bulkCreateElement = at('api/src/services/orderService.ts#OrderService.bulkCreate');
       expect(bulkCreateElement?.drift).toBe('added');
 
-      const registerElement = findNode('api/src/services/orderService.ts#OrderService.register');
+      const registerElement = at('api/src/services/orderService.ts#OrderService.register');
       expect(registerElement?.drift).toBe('added');
 
-      const ordersElement = findNode('api/src/routes/orders.ts#orderRoutes');
+      const ordersElement = at('api/src/routes/orders.ts#orderRoutes');
       expect(ordersElement?.drift).toBe('changed');
 
-      const orderServiceElement = findNode('api/src/services/orderService.ts#OrderService');
+      const orderServiceElement = at('api/src/services/orderService.ts#OrderService');
       expect(orderServiceElement?.drift).toBe('changed');
 
       // Test removed items
@@ -407,26 +353,16 @@ describe('overlay', () => {
       const model = buildViewModelFromSnapshot(snapshot);
       applyFindings(model, findings);
 
-      // Helper to find node by id
-      function findNode(id: string): ViewNode | undefined {
-        function search(node: ViewNode): ViewNode | undefined {
-          if (node.id === id) return node;
-          for (const child of node.children) {
-            const result = search(child);
-            if (result) return result;
-          }
-        }
-        return search(model.root);
-      }
+      const at = (id: string) => findNode(model.root, id);
 
       // Test file findings
-      const pointsFile = findNode('src/api/loyalty/points.ts');
+      const pointsFile = at('src/api/loyalty/points.ts');
       expect(pointsFile?.findings).toBeDefined();
       expect(pointsFile?.findings?.length).toBe(1);
       expect(pointsFile?.findings?.[0].rule).toBe('unplanned-code');
       expect(pointsFile?.findings?.[0].severity).toBe('critical');
 
-      const dashboardFile = findNode('src/web/admin/Dashboard.tsx');
+      const dashboardFile = at('src/web/admin/Dashboard.tsx');
       expect(dashboardFile?.findings).toBeDefined();
       expect(dashboardFile?.findings?.length).toBe(1);
       expect(dashboardFile?.findings?.[0].rule).toBe('unplanned-code');
@@ -464,7 +400,7 @@ describe('overlay', () => {
       expect(missingCode).toBeDefined();
       // 'phofast.api.payments' (the finding's original id) is a component id -- confirm no node in
       // the tree has that id at all, i.e. this really is the "no match" path, not a coincidence.
-      expect(findNodeById(model.root, 'phofast.api.payments')).toBeUndefined();
+      expect(findNode(model.root, 'phofast.api.payments')).toBeUndefined();
     });
   });
 
@@ -475,7 +411,7 @@ describe('overlay', () => {
     // hand-rolled approximation.
     function buildClaimModel() {
       const plan = buildClaimPlan();
-      const snapshot = buildSnapshot(buildClaimBuildInput(), plan);
+      const snapshot = snapshotFor(plan, CLAIM_SCAN);
       const findings = checkPlan(plan, snapshot, '/test/repo');
       const model = buildViewModel(snapshot, 'summary', plan);
       applyFindings(model, findings);
@@ -491,7 +427,7 @@ describe('overlay', () => {
       expect(conflicts.every(f => f.id.includes('#'))).toBe(true);
 
       for (const conflict of conflicts) {
-        const node = findNodeById(model.root, conflict.id);
+        const node = findNode(model.root, conflict.id);
         expect(node).toBeDefined();
         expect(['function', 'method', 'class']).toContain(node!.kind);
         expect(node!.findings).toEqual(
@@ -514,7 +450,7 @@ describe('overlay', () => {
       const sharedContainer = model.root.children.find(c => c.kind === 'shared');
       expect(sharedContainer).toBeDefined();
 
-      const node = findNodeById(model.root, 'src/payments.ts#refundPayment');
+      const node = findNode(model.root, 'src/payments.ts#refundPayment');
       expect(node).toBeDefined();
       expect(node!.kind).toBe('function');
       // Confirm it's actually the child under the 'shared' container, not some other coincidental match.
@@ -535,7 +471,7 @@ describe('overlay', () => {
       const unassignedContainer = model.root.children.find(c => c.kind === 'unassigned');
       expect(unassignedContainer).toBeDefined();
 
-      const node = findNodeById(model.root, 'src/util.ts#parseConfig');
+      const node = findNode(model.root, 'src/util.ts#parseConfig');
       expect(node).toBeDefined();
       expect(node!.kind).toBe('function');
       expect(unassignedContainer!.children.map(c => c.id)).toContain(node!.id);
@@ -555,7 +491,7 @@ describe('overlay', () => {
       // Confirm there really is no node with this id in claim mode (a plain file node is never
       // attached to the tree when every component is claim-mode) -- this is the documented,
       // intentional "nowhere to land" case, not a bug.
-      expect(findNodeById(model.root, 'src/orders/order.ts')).toBeUndefined();
+      expect(findNode(model.root, 'src/orders/order.ts')).toBeUndefined();
 
       expect(model.planFindings).toEqual(
         expect.arrayContaining([

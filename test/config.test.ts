@@ -105,101 +105,57 @@ describe('config', () => {
       expect(config.ignore).toEqual(['dist']);
     });
 
-    it('loads architectureDir from file', () => {
-      const fileConfig = {
-        architectureDir: 'Documents/C4',
-      };
+    it.each([
+      ['loads architectureDir from file', undefined, undefined, 'Documents/C4'],
+      ['env architectureDir beats file config', 'Docs/C4', undefined, 'Docs/C4'],
+      ['CLI architectureDir beats env and file', 'Docs/C4', 'cli/C4', 'cli/C4'],
+    ])('%s', (_title, env, cli, expected) => {
+      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify({ architectureDir: 'Documents/C4' }));
+      if (env) process.env.C4PM_ARCHITECTURE_DIR = env;
+      expect(loadConfig(tempDir, cli ? { architectureDir: cli } : undefined).architectureDir).toBe(expected);
+    });
+
+    it.each([
+      ['normalizes ignore paths: strips leading ./ and trailing /', { cli: ['./test/fixtures/', 'src/', './app'] }],
+      ['normalizes ignore paths from env', { env: './test/fixtures/, ./src/, app/' }],
+      ['normalizes ignore paths from file', { file: ['./test/fixtures/', './src/', 'app/'] }],
+    ])('%s', (_title, from: { cli?: string[]; env?: string; file?: string[] }) => {
+      if (from.file) fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify({ ignore: from.file }));
+      if (from.env) process.env.C4PM_IGNORE = from.env;
+      expect(loadConfig(tempDir, from.cli ? { ignore: from.cli } : undefined).ignore).toEqual(['test/fixtures', 'src', 'app']);
+    });
+
+    it.each<[string, unknown, RegExp]>([
+      ['throws on a language entry of no valid form in file', { languages: ['typescript', 'Go Lang'] },
+        /.c4mprc.json.*invalid language "Go Lang" \(valid: typescript, .*, files, or a pack: <id>, <id>@<range>, npm:<package>\[@<version>\], path:<folder>\)/],
+      ['throws on non-array languages in file', { languages: 'typescript' }, /.c4mprc.json.*languages must be an array/],
+      ['throws on non-array ignore in file', { ignore: 'test' }, /.c4mprc.json.*ignore must be an array/],
+      ['throws on invalid fileOnlyExtensions in file', { fileOnlyExtensions: ['java'] }, /fileOnlyExtensions/],
+      ['throws on invalid failOn in file', { failOn: 'error' }, /.c4mprc.json.*failOn must be 'critical', 'warning', or 'none'/],
+    ])('%s', (_title, fileConfig, error) => {
       fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify(fileConfig));
-
-      const config = loadConfig(tempDir);
-      expect(config.architectureDir).toBe('Documents/C4');
+      expect(() => loadConfig(tempDir)).toThrow(error);
     });
 
-    it('env architectureDir beats file config', () => {
-      const fileConfig = {
-        architectureDir: 'Documents/C4',
-      };
-      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify(fileConfig));
-
-      process.env.C4PM_ARCHITECTURE_DIR = 'Docs/C4';
-
-      const config = loadConfig(tempDir);
-      expect(config.architectureDir).toBe('Docs/C4');
+    it.each([
+      ['throws on a language entry of no valid form in env', 'C4PM_LANGUAGES', 'typescript,C++', /env.*invalid language "C\+\+"/],
+      ['throws on invalid failOn in env', 'C4PM_FAIL_ON', 'fatal', /env.*failOn must be 'critical', 'warning', or 'none'/],
+    ])('%s', (_title, name, value, error) => {
+      process.env[name] = value;
+      expect(() => loadConfig(tempDir)).toThrow(error);
     });
 
-    it('CLI architectureDir beats env and file', () => {
-      const fileConfig = {
-        architectureDir: 'Documents/C4',
-      };
-      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify(fileConfig));
-
-      process.env.C4PM_ARCHITECTURE_DIR = 'Docs/C4';
-
-      const config = loadConfig(tempDir, { architectureDir: 'cli/C4' });
-      expect(config.architectureDir).toBe('cli/C4');
-    });
-
-    it('normalizes ignore paths: strips leading ./ and trailing /', () => {
-      const config = loadConfig(tempDir, {
-        ignore: ['./test/fixtures/', 'src/', './app'],
-      });
-      expect(config.ignore).toEqual(['test/fixtures', 'src', 'app']);
-    });
-
-    it('normalizes ignore paths from env', () => {
-      process.env.C4PM_IGNORE = './test/fixtures/, ./src/, app/';
-
-      const config = loadConfig(tempDir);
-      expect(config.ignore).toEqual(['test/fixtures', 'src', 'app']);
-    });
-
-    it('normalizes ignore paths from file', () => {
-      const fileConfig = {
-        ignore: ['./test/fixtures/', './src/', 'app/'],
-      };
-      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify(fileConfig));
-
-      const config = loadConfig(tempDir);
-      expect(config.ignore).toEqual(['test/fixtures', 'src', 'app']);
-    });
-
-    it('throws on unknown language in file', () => {
-      const fileConfig = {
-        languages: ['typescript', 'go'],
-      };
-      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify(fileConfig));
-
-      expect(() => loadConfig(tempDir)).toThrow(/.c4mprc.json.*unknown language "go"/);
-    });
-
-    it('throws on unknown language in env', () => {
-      process.env.C4PM_LANGUAGES = 'typescript,fortran';
-
-      expect(() => loadConfig(tempDir)).toThrow(/env.*unknown language "fortran"/);
-    });
-
-    it('throws on unknown language in CLI', () => {
-      expect(() => loadConfig(tempDir, { languages: ['typescript', 'java'] })).toThrow(
-        /cli.*unknown language "java"/,
+    it('throws on a language entry of no valid form in CLI', () => {
+      expect(() => loadConfig(tempDir, { languages: ['typescript', 'npm:'] })).toThrow(
+        /cli.*invalid language "npm:"/,
       );
     });
 
-    it('throws on non-array languages in file', () => {
-      const fileConfig = {
-        languages: 'typescript',
-      };
-      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify(fileConfig));
-
-      expect(() => loadConfig(tempDir)).toThrow(/.c4mprc.json.*languages must be an array/);
-    });
-
-    it('throws on non-array ignore in file', () => {
-      const fileConfig = {
-        ignore: 'test',
-      };
-      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify(fileConfig));
-
-      expect(() => loadConfig(tempDir)).toThrow(/.c4mprc.json.*ignore must be an array/);
+    // b1054 (Phase 39): any pack spec form is valid config; whether the language is built in or its pack installed is
+    // the loader's question (prepareLanguages, LP-4a), not the config's.
+    it('accepts every language entry form: built-in id, files, a pack id, id@range, npm:, path:', () => {
+      const languages = ['typescript', 'files', 'go', 'python@^1.2', 'npm:@c4mp/lang-rust@1.0.0', 'path:./tools/my-pack'];
+      expect(loadConfig(tempDir, { languages }).languages).toEqual(languages);
     });
 
     it('loads fileOnlyExtensions from file; env C4PM_FILE_ONLY beats it; unset leaves the key absent', () => {
@@ -208,28 +164,6 @@ describe('config', () => {
       expect(loadConfig(tempDir).fileOnlyExtensions).toEqual(['.java']);
       process.env.C4PM_FILE_ONLY = '.go,.cs';
       expect(loadConfig(tempDir).fileOnlyExtensions).toEqual(['.go', '.cs']);
-    });
-
-    it('throws on invalid fileOnlyExtensions in file', () => {
-      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify({ fileOnlyExtensions: ['java'] }));
-      expect(() => loadConfig(tempDir)).toThrow(/fileOnlyExtensions/);
-    });
-
-    it('throws on invalid failOn in file', () => {
-      const fileConfig = {
-        failOn: 'error',
-      };
-      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify(fileConfig));
-
-      expect(() => loadConfig(tempDir)).toThrow(
-        /.c4mprc.json.*failOn must be 'critical', 'warning', or 'none'/,
-      );
-    });
-
-    it('throws on invalid failOn in env', () => {
-      process.env.C4PM_FAIL_ON = 'fatal';
-
-      expect(() => loadConfig(tempDir)).toThrow(/env.*failOn must be 'critical', 'warning', or 'none'/);
     });
 
     it('throws on invalid JSON in file with path included', () => {
@@ -247,18 +181,12 @@ describe('config', () => {
       expect(config.ignore).toEqual([]);
     });
 
-    it('handles comma-separated env vars with spaces', () => {
-      process.env.C4PM_LANGUAGES = ' typescript , python ';
-
-      const config = loadConfig(tempDir);
-      expect(config.languages).toEqual(['typescript', 'python']);
-    });
-
-    it('handles comma-separated env vars with empty entries', () => {
-      process.env.C4PM_LANGUAGES = 'typescript,,python,';
-
-      const config = loadConfig(tempDir);
-      expect(config.languages).toEqual(['typescript', 'python']);
+    it.each([
+      ['handles comma-separated env vars with spaces', ' typescript , python '],
+      ['handles comma-separated env vars with empty entries', 'typescript,,python,'],
+    ])('%s', (_title, env) => {
+      process.env.C4PM_LANGUAGES = env;
+      expect(loadConfig(tempDir).languages).toEqual(['typescript', 'python']);
     });
 
     it('returns a fresh object every time', () => {
@@ -430,6 +358,80 @@ describe('config', () => {
     ])('rejects layers %j naming the file', (layers, message) => {
       writeFile(layers);
       expect(() => loadConfig(tempDir)).toThrow(new RegExp(`c4mprc\\.json: ${message.source}`));
+    });
+  });
+
+  describe('bad values are refused naming the key (b540 stress inputs)', () => {
+    const useInput = (text: string) => fs.writeFileSync(path.join(tempDir, CONFIG_FILE), text);
+
+    it.each([
+      ['ignore_numbers', { ignore: [5, null] }, /c4mprc\.json: ignore must be an array of strings \(folder paths\), got \[5,null\]/],
+      ['ignore_object_items', { ignore: [{ a: 1 }] }, /c4mprc\.json: ignore must be an array of strings \(folder paths\), got \[\{"a":1\}\]/],
+      ['store_number', { store: 5 }, /c4mprc\.json: store must be a string or null, got 5/],
+      ['store_object', { store: { a: 1 } }, /c4mprc\.json: store must be a string or null, got \{"a":1\}/],
+      ['archdir_number', { architectureDir: 123 }, /c4mprc\.json: architectureDir must be a string or null, got 123/],
+      ['archdir_true', { architectureDir: true }, /c4mprc\.json: architectureDir must be a string or null, got true/],
+    ])('b739: %s', (_name, input, message) => {
+      useInput(JSON.stringify(input, null, 2));
+      expect(() => loadConfig(tempDir)).toThrow(message);
+    });
+
+    it('b739: sprint {} is refused; string and null values still load', () => {
+      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify({ sprint: {} }));
+      expect(() => loadConfig(tempDir)).toThrow(/c4mprc\.json: sprint must be a string or null, got \{\}/);
+      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify({ sprint: 'S9', store: null, architectureDir: 'arch', ignore: ['web/'] }));
+      expect(loadConfig(tempDir)).toMatchObject({ sprint: 'S9', store: null, architectureDir: 'arch', ignore: ['web'] });
+    });
+
+    it('b748: a UTF-8 BOM before the JSON is dropped (bom_valid_json)', () => {
+      useInput('﻿' + JSON.stringify({ ignore: ['web'] }, null, 2));
+      expect(fs.readFileSync(path.join(tempDir, CONFIG_FILE))[0]).toBe(0xef);
+      expect(loadConfig(tempDir).ignore).toEqual(['web']);
+    });
+
+    it('b744: an empty language list is refused like an unknown language', () => {
+      expect(() => loadConfig(tempDir, { languages: [] })).toThrow(/cli: no language given \(valid: typescript, /);
+      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify({ languages: [] }));
+      expect(() => loadConfig(tempDir)).toThrow(/c4mprc\.json: no language given \(valid: typescript, /);
+    });
+
+    it.each([[','], ['']])('b744: --lang %j exits non-zero naming the problem (lang_comma)', (lang) => {
+      const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-lang-cli-'));
+      try {
+        const r = runCli(['config', 'show', '--repo', repo, '--lang', lang]);
+        expect(r.status).not.toBe(0);
+        expect(r.stderr).toMatch(/cli: no language given \(valid: typescript, /);
+        expect(r.stdout).toBe('');
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    describe('b741: an unknown key warns on stderr and is still ignored', () => {
+      let spy: jest.SpyInstance;
+      beforeEach(() => {
+        delete process.env.C4MP_NO_NOTES;   // the suite turns notes off (globalSetup); these tests check them
+        delete process.env.C4PM_NO_NOTES;
+        spy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      });
+      afterEach(() => spy.mockRestore());
+      const printed = () => spy.mock.calls.map((c) => String(c[0])).join('');
+
+      it('names the key and the nearest known key, once per file and key', () => {
+        fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify({ langauges: ['python'] }));
+        expect(loadConfig(tempDir).languages).toEqual(['typescript']);
+        loadConfig(tempDir);
+        expect(printed()).toBe(
+          'warning: .c4mprc.json: unknown key "langauges" ignored, did you mean "languages"? ' +
+          '(valid: languages, ignore, store, sprint, failOn, architectureDir, viewOnCommit, fileOnlyExtensions, tests, layers, linkDrift)\n',
+        );
+      });
+
+      it('gives no guess when no key is close', () => {
+        fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify({ zzz: 1 }));
+        loadConfig(tempDir);
+        expect(printed()).toMatch(/^warning: \.c4mprc\.json: unknown key "zzz" ignored \(valid: languages, /);
+      });
     });
   });
 

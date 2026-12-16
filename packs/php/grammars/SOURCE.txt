@@ -1,0 +1,10 @@
+# grammars/php.wasm: copied unchanged from Project/grammars/php.wasm (b799, scripts/build-grammars.sh).
+file: php.wasm
+package: tree-sitter-php@0.23.12, folder php (its committed src/parser.c, not regenerated)
+abi: 14
+bytes: 811364
+built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+sha256: bd0880d9f3ef7807fee1d5ea6defd21da8f362a394ae4999b5c1d163ec041a9b  (also in c4mp-pack.json and Project/grammars/SHA256SUMS)
+licence: LICENSE.tree-sitter-php (MIT)
+note: the built-in PHP handler reads every file with this grammar (it also parses the HTML around <?php ?>); php_only.wasm is used by nothing and is not shipped.
+external scanner: common/scanner.h, create() uses ts_calloc(1, ...) (no calloc(0), no patch); tested by test/grammar.test.ts (100 parses per sample in one process, flat heap).

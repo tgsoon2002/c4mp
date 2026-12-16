@@ -5,11 +5,12 @@
 import type { LookupItem, Plan, PlanElement, UnresolvedTarget } from '../types';
 import { closestItems, lookupElement, pickOne } from '../util/lookup';
 import { isElementKind } from './kinds';
+import { PLANNED_CODE_KINDS } from './plannedElements';
 
 /** P14-T21b: lookup items for the parsed plan (every element kind, kinds.ts isElementKind). Shared by `element` and later `remove`. */
-export function planItems(plan: Plan): { item: LookupItem; el: PlanElement }[] {
+export function planItems(plan: Plan, opts: { code?: boolean } = {}): { item: LookupItem; el: PlanElement }[] {
   return plan.elements
-    .filter((el) => isElementKind(el.kind))
+    .filter((el) => isElementKind(el.kind) || (opts.code === true && PLANNED_CODE_KINDS.includes(el.kind)))
     .map((el) => ({ item: { uid: el.metadata.uid, id: el.id, fqn: el.id, title: el.title, level: el.kind }, el }));
 }
 

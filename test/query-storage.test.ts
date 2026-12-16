@@ -1,12 +1,11 @@
-import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { loadQueryContext } from '../src/query/context';
 import { recordShow, storageOf } from '../src/query/storage';
 import * as storageState from '../src/storage/storageState';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { copyFixtureInto } from './helpers/fixtures';
 
 // STOR-4 (b336): the storage of a query context (storageOf, read once) and the code record of a plan record (recordShow).
-const FIXTURE = path.join(__dirname, 'fixtures', 'schema-drizzle');
 const PLAN = [
   'model {',
   "  app = system 'App' {",
@@ -27,20 +26,14 @@ const PLAN = [
 ].join('\n');
 
 const repoWith = (plan: string | null): string => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-qstorage-'));
-  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x"}');
-  if (plan !== null) {
-    fs.mkdirSync(path.join(dir, 'c4'));
-    fs.writeFileSync(path.join(dir, 'c4', 'arch.c4'), plan);
-  }
-  fs.cpSync(FIXTURE, path.join(dir, 'src', 'db'), { recursive: true });
+  const dir = makeTree(tmpDir('c4pm-qstorage-'), { 'package.json': '{"name":"x"}', ...(plan !== null ? { 'c4/arch.c4': plan } : {}) });
+  copyFixtureInto('schema-drizzle', path.join(dir, 'src', 'db'));
   return dir;
 };
 
 describe('storageOf / recordShow', () => {
   let repo: string;
   beforeAll(() => { repo = repoWith(PLAN); });
-  afterAll(() => { fs.rmSync(repo, { recursive: true, force: true }); });
   afterEach(() => jest.restoreAllMocks());
 
   it('reads the storage once per context', () => {
@@ -56,14 +49,9 @@ describe('storageOf / recordShow', () => {
     const spy = jest.spyOn(storageState, 'readStorage');
     const noPlan = repoWith(null);
     const noStore = repoWith("model {\n  app = system 'App' {\n  }\n}\n");
-    try {
-      expect(storageOf(loadQueryContext(noPlan))).toBeNull();
-      expect(storageOf(loadQueryContext(noStore))).toBeNull();
-      expect(spy).not.toHaveBeenCalled();
-    } finally {
-      fs.rmSync(noPlan, { recursive: true, force: true });
-      fs.rmSync(noStore, { recursive: true, force: true });
-    }
+    expect(storageOf(loadQueryContext(noPlan))).toBeNull();
+    expect(storageOf(loadQueryContext(noStore))).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('a matched record: place, how it matched, fields with pk / nullable / fk, the plan field and the diffs', () => {

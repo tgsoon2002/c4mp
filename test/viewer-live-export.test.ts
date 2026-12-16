@@ -1,13 +1,11 @@
 import path from 'path';
 import { buildView } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { FakeEl } from './helpers/viewer-harness';
+import { type FakeEl, runViewerScripts, settleAsync } from './helpers/viewer-harness';
 
 // b914 slice 3: the Export section of the gear popup (viewer/live-export.js) and the shared downloadText of controls.js.
 
 const IDS = ['btn-details', 'details-pop', 'btn-gear', 'settings-pop', 'search-mode', 'search-hint', 'hud-bl'];
 const START = 'Writes C4MP/<id>/c4mpView.html and downloads a copy that works offline.';
-const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 
 interface Call { method: string; path: string; body: unknown }
 
@@ -90,7 +88,7 @@ describe('Export in the gear popup (b914 slice 3)', () => {
     const s = setup();
     s.find('btn-export-page')!.click();
     s.pending[0].resolve({ status: 200, json: { file: '/r/C4PM/x/c4pmView.html', name: 'c4pm-x-2026-11-23.html', noSource: true, html: '<html></html>' } });
-    await settle();
+    await settleAsync();
     expect(s.blobs).toHaveLength(1);
     expect(s.blobs[0].parts).toEqual(['<html></html>']);
     expect(s.blobs[0].opts.type).toBe('text/html');
@@ -105,7 +103,7 @@ describe('Export in the gear popup (b914 slice 3)', () => {
     const s = setup({ dirty: true });
     s.find('btn-export-page')!.click();
     s.pending[0].resolve({ status: 200, json: { file: 'f', name: 'n.html', noSource: false, html: 'h' } });
-    await settle();
+    await settleAsync();
     expect(s.find('export-status')!.textContent).toBe('Exported: wrote f and downloaded n.html. Unsaved edits on this page are not in it.');
   });
 
@@ -117,7 +115,7 @@ describe('Export in the gear popup (b914 slice 3)', () => {
     const s = setup();
     s.find('btn-export-page')!.click();
     s.pending[0].resolve({ status, json });
-    await settle();
+    await settleAsync();
     expect(s.find('export-status')!.textContent).toBe(text);
     expect(s.blobs).toHaveLength(0);
     expect(s.find('btn-export-page')!.disabled).toBe(false);
@@ -127,7 +125,7 @@ describe('Export in the gear popup (b914 slice 3)', () => {
     const s = setup();
     s.find('btn-export-page')!.click();
     s.pending[0].reject(new Error('net'));
-    await settle();
+    await settleAsync();
     expect(s.find('export-status')!.textContent).toBe('Export failed: c4mp serve is not running.');
     expect(s.find('btn-export-page')!.disabled).toBe(false);
   });
@@ -136,7 +134,7 @@ describe('Export in the gear popup (b914 slice 3)', () => {
     const s = setup({ blobThrows: true });
     s.find('btn-export-page')!.click();
     s.pending[0].resolve({ status: 200, json: { file: 'f.html', name: 'n.html', noSource: false, html: 'h' } });
-    await settle();
+    await settleAsync();
     expect(s.find('export-status')!.textContent).toBe('Wrote f.html; the download failed: blocked');
   });
 

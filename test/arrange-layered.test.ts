@@ -41,13 +41,11 @@ function positionsOf(order: number[][]): number[] {
 }
 
 describe('rankNodes', () => {
-  it('ranks a chain a->b->c as 0,1,2', () => {
-    expect(rankNodes(3, [edge(0, 1), edge(1, 2)]).rank).toEqual([0, 1, 2]);
-  });
-
-  it('ranks a diamond with b and c in rank 1 and d in rank 2', () => {
-    const pairs = [edge(0, 1), edge(0, 2), edge(1, 3), edge(2, 3)];
-    expect(rankNodes(4, pairs).rank).toEqual([0, 1, 1, 2]);
+  it.each<[string, number, LayerPair[], number[]]>([
+    ['ranks a chain a->b->c as 0,1,2', 3, [edge(0, 1), edge(1, 2)], [0, 1, 2]],
+    ['ranks a diamond with b and c in rank 1 and d in rank 2', 4, [edge(0, 1), edge(0, 2), edge(1, 3), edge(2, 3)], [0, 1, 1, 2]],
+  ])('%s', (_title, count, pairs, rank) => {
+    expect(rankNodes(count, pairs).rank).toEqual(rank);
   });
 
   it('does not throw on a cycle a->b->a and still defines every rank', () => {
@@ -81,16 +79,13 @@ describe('arrangeLayered', () => {
     expect(result.slots[0].x).toBe(180);
   });
 
-  it('fork a->b, a->c, a->d: region 960x404', () => {
-    const result = arrangeLayered(4, [edge(0, 1), edge(0, 2), edge(0, 3)])!;
+  it.each<[string, number, LayerPair[], { w: number; h: number }]>([
+    ['fork a->b, a->c, a->d: region 960x404', 4, [edge(0, 1), edge(0, 2), edge(0, 3)], { w: 960, h: 404 }],
+    ['chain of 3: region 360x554', 3, [edge(0, 1), edge(1, 2)], { w: 360, h: 554 }],
+  ])('%s', (_title, count, pairs, region) => {
+    const result = arrangeLayered(count, pairs)!;
     expect(result).not.toBeNull();
-    expect(regionFromSlots(result.slots)).toEqual({ w: 960, h: 404 });
-  });
-
-  it('chain of 3: region 360x554', () => {
-    const result = arrangeLayered(3, [edge(0, 1), edge(1, 2)])!;
-    expect(result).not.toBeNull();
-    expect(regionFromSlots(result.slots)).toEqual({ w: 360, h: 554 });
+    expect(regionFromSlots(result.slots)).toEqual(region);
   });
 
   it('is deterministic', () => {

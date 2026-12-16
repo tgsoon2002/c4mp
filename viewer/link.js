@@ -21,7 +21,7 @@
 //   The setting itself (C4PM_SETTINGS 'link', on|off, default on) is defined in settings.js; set 'off' closes the
 //   channel, clears the remote light and the peer count; set 'on' opens it again.
 //
-// P20-T5-H (b262). Channel 'c4pm-link:' + C4PM_DATA.repoPath (pages of different repos never talk).
+// P20-T5-H (b262). Channel 'c4pm-link:' + C4PM_DATA.repoPath (pages of different repos never talk; a web page has its own stateName, b1268).
 // Message { type: 'hello'|'bye'|'sel'|'light'|<a type registered with on()>, ids (light only): node ids, from: this window's random id, view: C4PM_MODE.get(), id: node id|null }.
 //   UI17: the sequence-only window (hash part '&seqonly', UI14) adds map: false to every message; other windows add no map key.
 //   'hello' on open and on every mode change; a hello from a window not yet counted is answered by one hello (so both
@@ -111,7 +111,7 @@
     if (channel) return;
     try {
       if (typeof BroadcastChannel !== 'function') throw new Error('no BroadcastChannel');
-      channel = new BroadcastChannel('c4pm-link:' + (window.C4PM_DATA.repoPath || window.C4PM_DATA.title || ''));   // b914: repoPath '' on a source-less page
+      channel = new BroadcastChannel('c4pm-link:' + (window.C4PM_DATA.stateName || window.C4PM_DATA.repoPath || window.C4PM_DATA.title || ''));   // b914: repoPath '' on a source-less page
       channel.onmessage = onMessage;
       available = true;
     } catch (err) {

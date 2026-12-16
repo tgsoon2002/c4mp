@@ -1,0 +1,21 @@
+{
+  "name": "@c4mp/lang-cpp",
+  "version": "0.1.4",
+  "apiVersion": 1,
+  "engines": {
+    "c4mp": ">=0.11.0"
+  },
+  "main": "dist/index.js",
+  "languages": [
+    "cpp"
+  ],
+  "grammars": [
+    {
+      "name": "cpp",
+      "file": "grammars/cpp.wasm",
+      "sha256": "e88220362f1672c1aae5064caccba8079fd4aaab5c5aa5acf4022cb9b05ed5c8"
+    }
+  ],
+  "description": "C++ for c4mp: outline (with the macro retry of b573/b1172), #include imports, resolver (compile_commands.json, CMake include dirs) and gtest test cases (tree-sitter-cpp 0.23.4).",
+  "license": "Apache-2.0"
+}

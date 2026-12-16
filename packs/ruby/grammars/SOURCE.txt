@@ -1,0 +1,9 @@
+# @c4mp/lang-ruby grammar: WebAssembly tree-sitter grammar. Written by packs/ruby/scripts/build-grammar.sh; do not edit.
+# built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+# built-on: Darwin arm64, 2026-12-03
+# source: the grammar's npm package at the version below, its committed src/parser.c, not regenerated; no source patch (src/scanner.c read: ts_calloc(1, ...), no calloc(0), destroy frees both arrays)
+# columns: file  package@version  folder  abi  bytes  shipped (the wasm the npm package ships, if any:
+#          none | same | differs:<sha256>:<bytes>)
+ruby.wasm  tree-sitter-ruby@0.23.1  .  abi=14  bytes=2126188  shipped=differs:09a96427d7c72f0613ed470cd9812223fc4a91d6a9c025c0235cc6bd59ff96f4:2106352
+# sha256: 781f5bc2e9d8661cace36efe1dc99d4c215a335872d79ec92c20782ffda0ccc3
+# licence: LICENSE.tree-sitter-ruby (MIT)

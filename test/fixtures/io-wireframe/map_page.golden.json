@@ -285,7 +285,7 @@
    "y": 332.25,
    "w": 160,
    "h": 96,
-   "hidden": true,
+   "hidden": false,
    "order": 31
   },
   {
@@ -701,7 +701,7 @@
    "y": 386.25,
    "w": 160,
    "h": 96,
-   "hidden": true,
+   "hidden": false,
    "order": 31
   },
   {

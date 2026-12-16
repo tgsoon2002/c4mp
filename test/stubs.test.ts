@@ -1,4 +1,4 @@
-import Parser from 'tree-sitter';
+import type { SyntaxNode } from '../src/syntax';
 import { parseSource } from '../src/languages/typescript/language';
 import { stubKind } from '../src/languages/typescript/stubs';
 
@@ -8,9 +8,9 @@ describe('stubKind', () => {
    * For function declarations, returns the function_declaration node.
    * For const with arrow/function, returns the arrow_function/function_expression node.
    */
-  function extractFunctionNode(code: string, filePath: string): Parser.SyntaxNode {
+  function extractFunctionNode(code: string, filePath: string): SyntaxNode {
     const { tree } = parseSource(code, filePath);
-    let fnNode: Parser.SyntaxNode | null = null;
+    let fnNode: SyntaxNode | null = null;
 
     // Walk all top-level nodes to find a function
     for (const node of tree.rootNode.children) {
@@ -79,74 +79,27 @@ describe('stubKind', () => {
     expect(stubKind(fnNode)).toBe(expected);
   });
 
-  test('empty function body', () => {
-    const fnNode = extractFunctionNode('function a() {}', 'test.ts');
-    expect(stubKind(fnNode)).toBe('empty');
-  });
-
-  test('function with TODO comment', () => {
-    const fnNode = extractFunctionNode('function a() { // TODO x\n }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('todo');
-  });
-
-  test('function with FIXME comment', () => {
-    const fnNode = extractFunctionNode('function a() { // FIXME something\n }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('todo');
-  });
-
-  test('function with XXX comment', () => {
-    const fnNode = extractFunctionNode('function a() { // XXX hack\n }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('todo');
-  });
-
-  test('function with "not implemented" comment', () => {
-    const fnNode = extractFunctionNode('function a() { // not implemented\n }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('todo');
-  });
-
-  test('empty function with regular comment', () => {
-    const fnNode = extractFunctionNode('function a() { // regular comment\n }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('empty');
-  });
-
-  test('function with throw statement', () => {
-    const fnNode = extractFunctionNode("function a() { throw new Error('nope'); }", 'test.ts');
-    expect(stubKind(fnNode)).toBe('throws');
-  });
-
-  test('function with return void (no value)', () => {
-    const fnNode = extractFunctionNode('function a() { return; }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('returns-nothing');
-  });
-
-  test('function with return null', () => {
-    const fnNode = extractFunctionNode('function a() { return null; }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('returns-nothing');
-  });
-
-  test('function with return undefined', () => {
-    const fnNode = extractFunctionNode('function a() { return undefined; }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('returns-nothing');
-  });
-
-  test('function with return value (not null/undefined)', () => {
-    const fnNode = extractFunctionNode('function a() { return 1; }', 'test.ts');
-    expect(stubKind(fnNode)).toBeNull();
-  });
-
-  test('function with return string', () => {
-    const fnNode = extractFunctionNode('function a() { return "hello"; }', 'test.ts');
-    expect(stubKind(fnNode)).toBeNull();
-  });
-
-  test('arrow function with expression body', () => {
-    const fnNode = extractFunctionNode('const f = () => 1', 'test.ts');
-    expect(stubKind(fnNode)).toBeNull();
-  });
-
-  test('arrow function with empty block body', () => {
-    const fnNode = extractFunctionNode('const f = () => {}', 'test.ts');
-    expect(stubKind(fnNode)).toBe('empty');
+  test.each([
+    ['empty function body', 'function a() {}', 'empty'],
+    ['function with TODO comment', 'function a() { // TODO x\n }', 'todo'],
+    ['function with FIXME comment', 'function a() { // FIXME something\n }', 'todo'],
+    ['function with XXX comment', 'function a() { // XXX hack\n }', 'todo'],
+    ['function with "not implemented" comment', 'function a() { // not implemented\n }', 'todo'],
+    ['empty function with regular comment', 'function a() { // regular comment\n }', 'empty'],
+    ['function with throw statement', "function a() { throw new Error('nope'); }", 'throws'],
+    ['function with return void (no value)', 'function a() { return; }', 'returns-nothing'],
+    ['function with return null', 'function a() { return null; }', 'returns-nothing'],
+    ['function with return undefined', 'function a() { return undefined; }', 'returns-nothing'],
+    ['function with return value (not null/undefined)', 'function a() { return 1; }', null],
+    ['function with return string', 'function a() { return "hello"; }', null],
+    ['arrow function with expression body', 'const f = () => 1', null],
+    ['arrow function with empty block body', 'const f = () => {}', 'empty'],
+    ['function with multiple statements', 'function a() { const x = 1; return x; }', null],
+    ['function with only comments and no statements', 'function a() { // comment 1\n // comment 2\n }', 'empty'],
+    ['arrow function with throw', 'const f = () => { throw new Error("nope"); }', 'throws'],
+    ['function with return object literal', 'function a() { return { key: "value" }; }', null],
+  ])('%s', (_title, code, expected) => {
+    expect(stubKind(extractFunctionNode(code, 'test.ts'))).toBe(expected);
   });
 
   test('function with TODO comment and body with statements (Checkout-like)', () => {
@@ -156,26 +109,6 @@ describe('stubKind', () => {
   return <div>Checkout</div>;
 }`;
     const fnNode = extractFunctionNode(code, 'test.tsx');
-    expect(stubKind(fnNode)).toBeNull();
-  });
-
-  test('function with multiple statements', () => {
-    const fnNode = extractFunctionNode('function a() { const x = 1; return x; }', 'test.ts');
-    expect(stubKind(fnNode)).toBeNull();
-  });
-
-  test('function with only comments and no statements', () => {
-    const fnNode = extractFunctionNode('function a() { // comment 1\n // comment 2\n }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('empty');
-  });
-
-  test('arrow function with throw', () => {
-    const fnNode = extractFunctionNode('const f = () => { throw new Error("nope"); }', 'test.ts');
-    expect(stubKind(fnNode)).toBe('throws');
-  });
-
-  test('function with return object literal', () => {
-    const fnNode = extractFunctionNode('function a() { return { key: "value" }; }', 'test.ts');
     expect(stubKind(fnNode)).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import type { FileOutline } from '../../types';
 import { createOutlineBuilder } from '../treesitter';
 import { phpStubKind } from './stubs';
@@ -14,10 +14,10 @@ const CLASS_KINDS: Record<string, 'class' | 'type'> = {
 // Nodes that can hold declarations: namespace { }, { }, and `if (!function_exists(..)) { function ..}`
 const CONTAINERS = new Set(['namespace_definition', 'compound_statement', 'if_statement']);
 
-export function extractPhpOutline(tree: Parser.Tree, file: string, code: string): FileOutline {
+export function extractPhpOutline(tree: Tree, file: string, code: string): FileOutline {
   const out = createOutlineBuilder('php-outline', tree, file, code);
 
-  function visit(node: Parser.SyntaxNode): void {
+  function visit(node: SyntaxNode): void {
     for (const child of node.namedChildren) {
       if (child.type === 'function_definition') {
         const name = child.childForFieldName('name')?.text;

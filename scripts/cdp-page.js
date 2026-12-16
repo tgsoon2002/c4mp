@@ -46,9 +46,13 @@ function fileUrl(file, hash) {
   return 'file://' + abs.split(path.sep).map(encodeURIComponent).join('/') + (hash || '');
 }
 
-/** Minimal DevTools client over one WebSocket (RFC 6455: masked client frames, whole server messages). */
+/**
+ * Minimal DevTools client over one WebSocket (RFC 6455: masked client frames, whole server messages).
+ * `onEvent(method, params)`, when set, gets the events of the domains the caller enabled.
+ */
 class Cdp {
   constructor(socket) {
+    this.onEvent = null;
     this.id = 0;
     this.waiting = new Map();
     this.buf = Buffer.alloc(0);
@@ -81,6 +85,7 @@ class Cdp {
       if ((b[0] & 0x0f) !== 1) continue;   // only text frames carry protocol messages
       const msg = JSON.parse(text);
       const done = this.waiting.get(msg.id);
+      if (msg.method && this.onEvent) this.onEvent(msg.method, msg.params);
       if (done) { this.waiting.delete(msg.id); done(msg); }
     }
   }
@@ -195,12 +200,12 @@ function newTarget(wsBase) {
   });
 }
 
-/** Start headless Chrome and open one page of width x height. */
-async function launch({ width, height, chrome } = {}) {
+/** Start headless Chrome and open one page of width x height. `args` = more command line flags. */
+async function launch({ width, height, chrome, args = [] } = {}) {
   const bin = chrome || CHROME_DEFAULT;
   if (!bin || !fs.existsSync(bin)) throw new Error(`no Chrome-like browser found${bin ? ': ' + bin : ''} (set CHROME=...)`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-media-ud-'));
-  const proc = spawn(bin, ['--headless', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, `--window-size=${width},${height}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });   // own process group, so killTree reaches the helpers
+  const proc = spawn(bin, ['--headless', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, `--window-size=${width},${height}`, ...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });   // own process group, so killTree reaches the helpers
   const onExit = () => { killTree(proc); removeDirSafe(dir, 3, 150); };   // this run's own profile only
   process.on('exit', onExit);
   let page = null;
@@ -218,4 +223,4 @@ async function launch({ width, height, chrome } = {}) {
   }
 }
 
-module.exports = { launch, fileUrl, sleep, CHROME_DEFAULT };
+module.exports = { launch, fileUrl, sleep, CHROME_DEFAULT, Cdp, Page, killTree };   // Cdp, killTree: editors/vscode/e2e; Cdp, Page: test/web-plan-chrome.test.ts

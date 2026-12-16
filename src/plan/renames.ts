@@ -20,10 +20,12 @@ export const STANDARD_STEPS: StandardStep[] = [
   { version: '1.10' },   // simulation files (chapter 10): no plan word renamed (old sim view words: src/sim/parse.ts OLD_VIEW_WORDS)
   { version: '1.11' },   // person shape (person | robot): no plan word renamed
   { version: '1.12' },   // component role (foundation): no plan word renamed
+  { version: '1.13' },   // reader issues for cut-off blocks and comments, one leading BOM skipped, depth 500: no plan word renamed
+  { version: '1.14' },   // ack file, caches outside the repo, transitive shared-auto, externals, link drift: no plan word renamed
 ];
 
 /** The plan standard the current writers follow (PLAN-STANDARD.md line 3; a test pins the two together). */
-export const PLAN_STANDARD_VERSION = '1.12';
+export const PLAN_STANDARD_VERSION = '1.14';
 
 /** `word` after every step of `steps` that renames it (a -> b -> c across steps). Unknown words come back unchanged. */
 export function canonicalWith(steps: StandardStep[], pick: (s: StandardStep) => Record<string, string> | undefined, word: string): string {

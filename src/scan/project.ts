@@ -8,11 +8,12 @@ import { log } from '../log';
 import { configOptsFor, ensureExportDir, ensureInternalDirFor, requireProject, resolveStoreRoot, tryResolveProject } from '../outputs';
 import { otherProjects } from '../paths';
 import type { C4pmConfig, ProjectPaths } from '../types';
+import { errorText } from '../util/text';
 
-/** The language ids `--lang` and config `languages` accept (owned by src/languages/registry.ts), for the Command Line. */
-export { LANGUAGE_IDS, LANGUAGES } from '../languages/registry';
+/** The built-in language ids and extensions (owned by src/languages/builtin.ts), for the Command Line's help. */
+export { builtinLanguageIds, builtinLanguageExtensions, knownLanguageIds } from '../languages/builtin';
 /** R7: the --repo default of every command; the entry points reach paths.ts through this service (LAY-11). */
-export { defaultRepoRoot } from '../paths';
+export { defaultRepoRoot, isSameOrInside, repoDefault } from '../paths';
 
 /**
  * Which history store a command needs (the store is config.store after cli > env > file, so --store goes in `cli`):
@@ -173,7 +174,7 @@ export function ignoreFolder(repoRoot: string, folder: string): IgnoreFolderEdit
     } catch (err) {
       if (res.before === '') fs.rmSync(configFile, { force: true });
       else fs.writeFileSync(configFile, res.before);
-      return err instanceof Error ? err.message : String(err);
+      return errorText(err);
     }
     log('remove', 'ignore added', { folder, configFile });
     return null;

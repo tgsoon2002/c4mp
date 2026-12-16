@@ -1,9 +1,10 @@
 import { Snapshot, Component, Plan, PlanElement, SourcePos } from '../types';
 import { GENERATED_HEADER } from '../constants';
 import { log } from '../log';
-import { c4Id } from '../names';
+import { lineBreakCount, splitLines } from '../util/text';
+import { c4Id, c4ElementId, localId } from '../names';   // b738: every scanned id goes through c4ElementId (keyword-safe)
 import { UID_KEY, newUid } from '../util/uid';
-import { quoteC4String, testBlockText } from './editMeta';
+import { c4LinkToken, locateExtendBlocks, quoteC4String, testBlockText } from './editMeta';
 import { parseC4 } from '../plan/parser';
 import { formatLink } from '../plan/links';
 import { PLANNED_CODE_KINDS } from '../plan/plannedElements';
@@ -50,7 +51,7 @@ function testsWriter(planText?: (file: string) => string | undefined, covered?: 
   return (el, indent) => (el?.tests ?? []).filter(t => !covered?.(t.source)).map(t => {
     const text = planText?.(t.source.file);
     if (text !== undefined && t.source.endLine !== undefined) {
-      const lines = text.split('\n').slice(t.source.line - 1, t.source.endLine).map(l => l.replace(/\r$/, ''));
+      const lines = splitLines(text, { keepEol: false }).slice(t.source.line - 1, t.source.endLine);   // b1212: lone CR too
       const base = /^[ \t]*/.exec(lines[0])![0];
       const block = lines.map(l => indent + (l.startsWith(base) ? l.slice(base.length) : l.trimStart())).join('\n');
       const back = parseC4(`model {\n x = component 'x' {\n${block}\n }\n}\n`, t.source.file);
@@ -78,11 +79,11 @@ interface BlockCtx {
 function plannedBlock(el: PlanElement, indent: string, ctx: BlockCtx): string {
   const copied = ctx.copier.copy(el, () => ctx.tests(el, `${indent}  `) + ctx.kids(el.id).map(k => plannedBlock(k, `${indent}  `, ctx)).join(''));
   if (copied !== null) return copied;
-  const localId = el.id.slice(el.id.lastIndexOf('.') + 1);
-  let out = `${indent}${localId} = ${el.kind} ${quoteC4String(el.title)} {\n`;
+  const local = localId(el.id);
+  let out = `${indent}${local} = ${el.kind} ${quoteC4String(el.title)} {\n`;
   if (el.technology) out += `${indent}  technology ${quoteC4String(el.technology)}\n`;
   if (el.description) out += `${indent}  description ${quoteC4String(el.description)}\n`;
-  for (const link of el.links) out += `${indent}  link ${link.raw}\n`;
+  for (const link of el.links) out += `${indent}  link ${c4LinkToken(link.raw)}\n`;
   out += metadataBlock(el.metadata, `${indent}  `);
   out += ctx.tests(el, `${indent}  `);
   for (const kid of ctx.kids(el.id)) out += plannedBlock(kid, `${indent}  `, ctx);
@@ -96,18 +97,57 @@ function plannedBlock(el: PlanElement, indent: string, ctx: BlockCtx): string {
  */
 function keptBlock(el: PlanElement, ctx: BlockCtx): string {
   const indent = '    ';
-  const localId = el.id.slice(el.id.lastIndexOf('.') + 1);
+  const local = localId(el.id);
   let out = `${indent}// kept by user: not found in the scan\n`;
   const copied = ctx.copier.copy(el, () => ctx.tests(el, `${indent}  `) + ctx.kids(el.id).map(k => plannedBlock(k, `${indent}  `, ctx)).join(''));
   if (copied !== null) return out + copied;
-  out += `${indent}${localId} = ${el.kind} ${quoteC4String(el.title)} {\n`;
+  out += `${indent}${local} = ${el.kind} ${quoteC4String(el.title)} {\n`;
   if (el.technology) out += `${indent}  technology ${quoteC4String(el.technology)}\n`;
   if (el.description) out += `${indent}  description ${quoteC4String(el.description)}\n`;
-  for (const link of el.links) out += `${indent}  link ${link.raw}\n`;
+  for (const link of el.links) out += `${indent}  link ${c4LinkToken(link.raw)}\n`;
   out += metadataBlock(el.metadata, `${indent}  `);
   out += ctx.tests(el, `${indent}  `);
   for (const kid of ctx.kids(el.id)) out += plannedBlock(kid, `${indent}  `, ctx);
   out += `${indent}}\n`;
+  return out;
+}
+
+/**
+ * b685: the top-level `extend` blocks of `file` (a plan file this run rewrites) that hold elements the new texts do not
+ * (`written` = every element id in them), copied as the user wrote them, in text order, each after a blank line. A block
+ * none of whose elements is written comes back whole; a block that mixes both gives back each lost element (with what is
+ * inside it) in an `extend <its parent>` block. Every copied range is registered in `copier`, so a relation inside it is
+ * not written again as a kept relation. '' when nothing is lost or the file text is unknown.
+ */
+function keptExtendText(existing: Plan, file: string, text: string | undefined, written: Set<string>, copier: BlockCopier): string {
+  if (text === undefined) return '';
+  const lineOf = (offset: number): number => lineBreakCount(text.slice(0, offset)) + 1;   // b1212: the reader's lines
+  const blocks: { line: number; end: number }[] = [];
+  for (const fqn of new Set((existing.extends ?? []).filter(x => x.source.file === file).map(x => x.fqn))) {
+    for (const b of locateExtendBlocks(text, fqn)) if (b.closeLine !== null) blocks.push({ line: lineOf(b.idStart), end: b.closeLine });
+  }
+  const els = existing.elements.filter(e => e.source.file === file);
+  const top = blocks.filter(b => !copier.covers({ file, line: b.line })
+    && !blocks.some(o => o !== b && o.line <= b.line && b.end <= o.end)
+    && !els.some(e => e.source.line < b.line && b.line <= (e.source.endLine ?? e.source.line)))
+    .sort((a, b) => a.line - b.line);
+  let out = '';
+  for (const b of top) {
+    const inBlock = els.filter(e => e.source.line >= b.line && e.source.line <= b.end);
+    const lost = inBlock.filter(e => !written.has(e.id)).sort((x, y) => x.source.line - y.source.line);
+    if (lost.length === 0) continue;
+    if (lost.length === inBlock.length) {
+      const whole = copier.copyLines(file, b.line, b.end);
+      if (whole !== null) out += '\n' + whole;
+      continue;
+    }
+    const lostIds = new Set(lost.map(e => e.id));
+    for (const e of lost) {
+      if (e.parent === null || lostIds.has(e.parent)) continue;   // inside a lost element: copied with it
+      const lines = copier.copyLines(file, e.source.line, e.source.endLine ?? e.source.line);
+      if (lines !== null) out += `\n  extend ${e.parent} {\n${lines}  }\n`;
+    }
+  }
   return out;
 }
 
@@ -166,7 +206,7 @@ export function generateC4(
     }
   }
 
-  const sysId = c4Id(snapshot.system.id);
+  const sysId = c4ElementId(snapshot.system.id);
   const sysName = snapshot.system.name;
 
   // Phase 28 (LK-B, Q-3): layers (plan kind `subregion`, b456) are the user's. A scanned component whose (container, local id) twin sits in a layer is
@@ -185,20 +225,20 @@ export function generateC4(
         if (!layerKidsByParent.has(el.parent)) layerKidsByParent.set(el.parent, []);
         layerKidsByParent.get(el.parent)!.push(el);
         const cont = containerOf(existing, el);
-        if (cont !== null) twinByKey.set(`${cont}\0${el.id.slice(el.id.lastIndexOf('.') + 1)}`, el);
+        if (cont !== null) twinByKey.set(`${cont}\0${localId(el.id)}`, el);
       }
     }
   }
   /** The plan fqn of a scanned component: its layered twin's, else `<system>.<container>.<local id>`. */
   const fqnOfScanned = (sys: string, containerId: string, scannedLocal: string): string => {
-    const cont = `${sys}.${c4Id(containerId)}`;
-    const local = c4Id(scannedLocal);
+    const cont = `${sys}.${c4ElementId(containerId)}`;
+    const local = c4ElementId(scannedLocal);
     return twinByKey.get(`${cont}\0${local}`)?.id ?? `${cont}.${local}`;
   };
   /** A scanned component the plan already holds in a layer (its twin), or whose fqn is a layer's: the layer block keeps it, generate writes no second one. */
   const inLayer = (containerId: string, scannedLocal: string): boolean => {
-    const cont = `${sysId}.${c4Id(containerId)}`;
-    const local = c4Id(scannedLocal);
+    const cont = `${sysId}.${c4ElementId(containerId)}`;
+    const local = c4ElementId(scannedLocal);
     return twinByKey.has(`${cont}\0${local}`) || existingMap.get(`${cont}.${local}`)?.kind === 'subregion';
   };
   /** Layers of a container to write back in architecture.c4 (declared there; only for a container this run writes there). */
@@ -213,9 +253,9 @@ export function generateC4(
 
   // Plan elements the scan no longer finds are kept (T45a), grouped by parent fqn.
   const scannedFqns = new Set<string>([sysId]);
-  for (const c of snapshot.containers) scannedFqns.add(`${sysId}.${c4Id(c.id)}`);
+  for (const c of snapshot.containers) scannedFqns.add(`${sysId}.${c4ElementId(c.id)}`);
   for (const comp of snapshot.components) {
-    scannedFqns.add(`${sysId}.${c4Id(comp.containerId)}.${c4Id(comp.id.split('/')[1])}`);
+    scannedFqns.add(`${sysId}.${c4ElementId(comp.containerId)}.${c4ElementId(comp.id.split('/')[1])}`);
   }
   const keptContainers: PlanElement[] = [];
   const keptByParent = new Map<string, PlanElement[]>();
@@ -277,7 +317,7 @@ export function generateC4(
 
   // One container inside the system block: the user's block when the plan has one, else built (a NEW container also gets a uid).
   const containerText = (container: Snapshot['containers'][number]): string => {
-    const contId = c4Id(container.id);
+    const contId = c4ElementId(container.id);
     const existingCont = existingMap.get(`${sysId}.${contId}`);
     const contTitle = titleOf(container.name, existingCont?.title);
     if (existingCont) {
@@ -297,7 +337,7 @@ export function generateC4(
 
   /** A container block the system block does not hold yet (a block inside the copied system block is already there; its title still counts). */
   const newContainerText = (container: Snapshot['containers'][number]): string => {
-    const existingCont = existingMap.get(`${sysId}.${c4Id(container.id)}`);
+    const existingCont = existingMap.get(`${sysId}.${c4ElementId(container.id)}`);
     if (existingCont && copier.covers(existingCont.source)) { titleOf(container.name, existingCont.title); return ''; }
     return containerText(container);
   };
@@ -333,17 +373,17 @@ export function generateC4(
   // Generate one file per container with ≥1 component
   for (const container of sortedContainers) {
     const components = componentsByContainer.get(container.id) || [];
-    const keptHere = (keptByParent.get(`${sysId}.${c4Id(container.id)}`) ?? []).filter(el => !copier.covers(el.source));
-    const layersHere = fileLayers(`${sysId}.${c4Id(container.id)}`, true);
+    const keptHere = (keptByParent.get(`${sysId}.${c4ElementId(container.id)}`) ?? []).filter(el => !copier.covers(el.source));
+    const layersHere = fileLayers(`${sysId}.${c4ElementId(container.id)}`, true);
     if (components.length === 0 && keptHere.length === 0 && layersHere.length === 0) {
       log('generate', 'skip container with no components', { container: container.id });
       continue;
     }
 
-    // Sort components by c4Id'd local id
+    // Sort components by c4ElementId'd local id
     const localIds = components.filter(c => !inLayer(c.containerId, c.id.split('/')[1])).map(c => {
       const localId = c.id.split('/')[1];
-      const c4LocalId = c4Id(localId);
+      const c4LocalId = c4ElementId(localId);
       return { comp: c, localId, c4LocalId };
     });
     localIds.sort((a, b) => a.c4LocalId.localeCompare(b.c4LocalId));
@@ -351,12 +391,12 @@ export function generateC4(
     let fileContent = GENERATED_HEADER + '\n';
     fileContent += 'model {\n';
 
-    const contId = c4Id(container.id);
+    const contId = c4ElementId(container.id);
     fileContent += `  extend ${sysId}.${contId} {\n`;
 
     // Write each component
     for (const { comp } of localIds) {
-      const localId = c4Id(comp.id.split('/')[1]);
+      const localId = c4ElementId(comp.id.split('/')[1]);
       const compName = comp.name;
 
       // Check if this component exists in the existing plan
@@ -385,13 +425,13 @@ export function generateC4(
         for (const claim of comp.claims) {
           if (claim.kind === 'function') {
             const link = formatLink(claim.path, linkBase, claim.fn, linkRoot);
-            fileContent += `      link ${link}\n`;
+            fileContent += `      link ${c4LinkToken(link)}\n`;
           } else {
             // 'folder' and 'file' claims: claim.path already carries the trailing
             // slash for folders (per the Claim contract), so formatLink's existing
             // folder/file handling applies unchanged.
             const link = formatLink(claim.path, linkBase, null, linkRoot);
-            fileContent += `      link ${link}\n`;
+            fileContent += `      link ${c4LinkToken(link)}\n`;
           }
         }
       } else if (comp.id.split('/')[1] === '_root') {
@@ -399,12 +439,12 @@ export function generateC4(
         const sortedFiles = [...comp.files].sort();
         for (const file of sortedFiles) {
           const link = formatLink(file, linkBase, null, linkRoot);
-          fileContent += `      link ${link}\n`;
+          fileContent += `      link ${c4LinkToken(link)}\n`;
         }
       } else {
         // Normal component: one link to the folder
         const link = formatLink(comp.path + '/', linkBase, null, linkRoot);
-        fileContent += `      link ${link}\n`;
+        fileContent += `      link ${c4LinkToken(link)}\n`;
       }
 
       // Metadata: kept from the existing plan; a NEW component also gets a uid.
@@ -431,10 +471,10 @@ export function generateC4(
       return fromContId === container.id && toContId === container.id;
     });
 
-    // Sort relations by (from, to) using c4Id'd component IDs
+    // Sort relations by (from, to) using c4ElementId'd component IDs
     const edgesWithIds = relationsInContainer.map(edge => {
-      const fromLocalId = c4Id(edge.from.split('/')[1]);
-      const toLocalId = c4Id(edge.to.split('/')[1]);
+      const fromLocalId = c4ElementId(edge.from.split('/')[1]);
+      const toLocalId = c4ElementId(edge.to.split('/')[1]);
       return { edge, fromLocalId, toLocalId };
     });
 
@@ -449,7 +489,7 @@ export function generateC4(
 
     fileContent += '}\n';
 
-    const fileName = c4Id(container.id) + '.c4';
+    const fileName = c4Id(container.id) + '.c4';   // the file name keeps c4Id: a file called model.c4 reads fine
     result[fileName] = fileContent;
     log('generate', 'generated container file', { container: container.id, file: fileName });
   }
@@ -480,6 +520,24 @@ export function generateC4(
     result[parent.split('.')[1] + '.c4'] = text;
   }
 
+  // b685: a top-level extend block of a rewritten file that holds elements this run writes nowhere (a store, a screen,
+  // a region, ...) comes back as the user wrote it, at the end of the file. Before the kept relations: a relation inside
+  // such a block comes back with it.
+  let archKept = '';
+  if (existing && opts?.planText) {
+    const written = new Set<string>();
+    for (const [file, text] of Object.entries({ ...result, 'architecture.c4': archContent + '}\n' })) {
+      for (const el of parseC4(text, file).elements) written.add(el.id);
+    }
+    for (const file of Object.keys(result)) {
+      if (!existing.files.includes(file)) continue;
+      const kept = keptExtendText(existing, file, opts.planText(file), written, copier);
+      if (kept === '') continue;
+      if (file === 'architecture.c4') archKept = kept;
+      else result[file] = result[file].replace(/\}\n$/, () => `${kept}}\n`);
+    }
+  }
+
   // Kept relations last: a relation inside a block copied above came back with it (b397).
   const keptRelLines: string[] = [];
   const seenKeptRel = new Set<string>();
@@ -497,7 +555,7 @@ export function generateC4(
     }
   }
 
-  result['architecture.c4'] = archContent + keptRelLines.join('') + '}\n';
+  result['architecture.c4'] = archContent + keptRelLines.join('') + archKept + '}\n';
 
   if (opts?.onKept) {
     let keptComponents = keptContainers.length;

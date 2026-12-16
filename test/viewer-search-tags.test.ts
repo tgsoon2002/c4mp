@@ -1,7 +1,7 @@
 import path from 'path';
-import { buildView, renderViewHtml } from '../src/page/html';
+import { buildView } from '../src/page/html';
 import type { ViewNode } from '../src/types';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
+import { loadViewer, serializeText } from './helpers/viewer-harness';
 
 // P16-B33: the map search also matches a node's `meta.tags` (a comma separated string).
 
@@ -13,7 +13,7 @@ function page() {
     if (n.id === 'api/routes') n.meta = { status: 'done', tags: 'billing, API' };
     if (n.id === 'api/payments') n.meta = { status: 'planned' };   // meta without tags
   });
-  return runViewerScripts(renderViewHtml(model));
+  return loadViewer(model);
 }
 
 function search(h: ReturnType<typeof page>, q: string): string[] {

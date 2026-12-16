@@ -1,7 +1,6 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { execFileSync, spawn } from 'child_process';
+import { spawn } from 'child_process';
 import { runHook } from '../src/hookRun';
 import { installHooks } from '../src/hooks';
 import { initProject } from '../src/init';
@@ -9,30 +8,24 @@ import { loadManifest, loadFromHistory, resolveRef } from '../src/history/store'
 import { compareSnapshots, formatText } from '../src/compare/index';
 import { toId } from '../src/names';
 import { runCli, CLI_JS, SPAWN_TIMEOUT_MS } from './helpers/runCli';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { git as gitIn, gitInit, gitCommit } from './helpers/gitRepo';
 
 const PROJECT = path.resolve(__dirname, '..');
 let tmp: string;
 let code: string;
 
-const git = (...args: string[]) => execFileSync('git', args, { cwd: tmp, stdio: 'ignore' });
-
-function commitAll(msg: string) {
-  git('add', '-A');
-  git('commit', '-m', msg);
-}
+const git = (...args: string[]) => gitIn(tmp, args);
+const commitAll = (msg: string) => gitCommit(tmp, msg);
 
 beforeEach(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-hookrun-')));
+  tmp = gitInit(makeTree(tmpDir('c4mp-hookrun-'), {
+    'package.json': JSON.stringify({ name: 'demo-app' }),
+    'code/package.json': JSON.stringify({ name: 'demo-app' }),
+    'code/src/index.ts': 'export const a = 1;\n',
+  }));
   code = path.join(tmp, 'code');
-  fs.mkdirSync(path.join(code, 'src'), { recursive: true });
-  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 'demo-app' }));
-  fs.writeFileSync(path.join(code, 'package.json'), JSON.stringify({ name: 'demo-app' }));
-  fs.writeFileSync(path.join(code, 'src', 'index.ts'), 'export const a = 1;\n');
-  git('init');
-  git('config', 'user.email', 't@example.com');
-  git('config', 'user.name', 'T');
 });
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
 
 const manifest = () => path.join(tmp, '.c4mp', 'projects', 'demo-app', 'history', 'manifest.json');
 const page = () => path.join(tmp, 'C4MP', 'demo-app', 'c4mpView.html');
@@ -41,7 +34,7 @@ const driftFile = () => path.join(dataDir(), 'last-drift.txt');
 const hookLines = () => fs.readFileSync(path.join(dataDir(), 'last-hook.txt'), 'utf8').split('\n').filter(Boolean);
 const STORE = () => path.join(tmp, '.c4mp', 'projects');
 
-const sha = (ref: string) => execFileSync('git', ['rev-parse', ref], { cwd: tmp, encoding: 'utf8' }).trim();
+const sha = (ref: string) => git('rev-parse', ref);
 const storedCommits = () => loadManifest(STORE(), toId('demo-app')).entries.map(e => e.commit);
 
 /** Commit n new files on the current branch (each adds a function, so the scans differ). */
@@ -65,7 +58,7 @@ function expectedDrift(before: string, after: string): string {
 function mainAndFeature(n: number): { main: string; before: string } {
   initProject(tmp);
   commitAll('first');
-  const main = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: tmp, encoding: 'utf8' }).trim();
+  const main = git('rev-parse', '--abbrev-ref', 'HEAD');
   const before = sha('HEAD');
   git('checkout', '-q', '-b', 'feature');
   commitFiles('f', n);
@@ -120,7 +113,7 @@ describe('runHook', () => {
     expect(storedCommits().sort()).toEqual([before, merge].sort());
     expect(fs.readFileSync(driftFile(), 'utf8')).toBe(expectedDrift(before, merge));
     expect(fs.existsSync(path.join(tmp, '.c4mp', 'projects', 'demo-app', 'last-drift.txt'))).toBe(false);
-    expect(execFileSync('git', ['status', '--porcelain'], { cwd: tmp, encoding: 'utf8' })).toBe('');
+    expect(git('status', '--porcelain')).toBe('');
     const last = hookLines()[hookLines().length - 1];
     expect(last).toMatch(new RegExp(`\\| post-merge \\| head ${merge.slice(0, 7)} \\| refs ${merge.slice(0, 7)} \\| drift \\d+ changes \\| page written \\| [\\d.]+ s \\| maxRSS \\d+ MB \\| ok$`));
   });
@@ -180,6 +173,65 @@ describe('runHook', () => {
     const secondsOf = (l: string) => Number(l.split(' | ')[6].replace(' s', ''));
     expect(secondsOf(second)).toBeGreaterThan(secondsOf(first));
   }, 120000);
+
+  it('b1116: 6 hooks fired while one runs: one waits, the other 5 exit at once; the waiter records all 6 commits, one line each, the page once', async () => {
+    commitAll('first');
+    commitFiles('r', 5);
+    const commits = git('rev-list', '--reverse', 'HEAD').split('\n');
+    expect(commits).toHaveLength(6);
+    fs.mkdirSync(dataDir(), { recursive: true });
+    const lock = path.join(dataDir(), 'hook.lock');
+    fs.writeFileSync(lock, `${process.pid} ${Date.now()}`); // "a hook is running": held by a live process (this one)
+    const exited = new Set<number>();
+    const done = commits.map((c, i) => new Promise<number | null>((resolve, reject) => {
+      const child = spawn(process.execPath, [CLI_JS, 'hook', 'post-commit', '--repo', code, '--head', c], { cwd: PROJECT, stdio: 'ignore' });
+      child.on('error', reject);
+      child.on('exit', (status) => { exited.add(i); resolve(status); });
+    }));
+    try {
+      const deadline = Date.now() + 90_000;
+      while (Date.now() < deadline && exited.size < 5) await new Promise(r => setTimeout(r, 100));
+      expect(exited.size).toBe(5); // before: all 6 waited on hook.lock (up to 10 min each)
+      await new Promise(r => setTimeout(r, 500));
+      expect(exited.size).toBe(5); // the one waiter is still waiting
+      expect(fs.existsSync(manifest())).toBe(false);
+    } finally {
+      fs.rmSync(lock, { force: true }); // the running hook is done
+    }
+    expect(await Promise.all(done)).toEqual([0, 0, 0, 0, 0, 0]);
+
+    expect(storedCommits().sort()).toEqual([...commits].sort());
+    const lines = hookLines();
+    expect(lines).toHaveLength(6);
+    for (const l of lines) expect(l).toMatch(/\| ok$/);
+    expect(lines.map(l => l.split(' | ')[2]).sort()).toEqual(commits.map(c => `head ${c.slice(0, 7)}`).sort());
+    expect(lines.filter(l => l.includes('| page written |'))).toHaveLength(1);
+    expect(lines[5]).toContain('| page written |');
+    expect(fs.readFileSync(path.join(dataDir(), 'hook.queue'), 'utf8')).toBe('');
+    expect(fs.existsSync(path.join(dataDir(), 'hook.wait'))).toBe(false);
+  }, 180000);
+
+  it('b1116: a run queued by a hook that gave up (skipped: busy) is recorded by the next hook', () => {
+    commitAll('first');
+    const first = sha('HEAD');
+    fs.mkdirSync(dataDir(), { recursive: true });
+    const lock = path.join(dataDir(), 'hook.lock');
+    fs.writeFileSync(lock, `${process.pid} ${Date.now()}`);
+    try {
+      runHook('post-commit', code, { head: first, lockWaitMs: 300 });
+    } finally {
+      fs.rmSync(lock, { force: true });
+    }
+    expect(hookLines()[0]).toMatch(/\| skipped: busy$/);
+    commitFiles('n', 1);
+    const second = sha('HEAD');
+    runHook('post-commit', code, { head: second });
+    expect(storedCommits().sort()).toEqual([first, second].sort());
+    const lines = hookLines();
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain(`| head ${first.slice(0, 7)} | refs ${first.slice(0, 7)} |`);
+    expect(lines[2]).toContain(`| head ${second.slice(0, 7)} | refs ${second.slice(0, 7)} |`);
+  });
 
   it('a passed head (an older commit) is recorded, not HEAD', () => {
     commitAll('first');
@@ -258,14 +310,9 @@ describe('runHook', () => {
   });
 
   it('no anchor: does nothing and does not throw', () => {
-    const bare = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-noanchor-')));
-    try {
-      fs.writeFileSync(path.join(bare, 'package.json'), '{"name":"x"}');
-      expect(() => runHook('post-commit', bare, {})).not.toThrow();
-      expect(fs.readdirSync(bare)).toEqual(['package.json']);
-    } finally {
-      fs.rmSync(bare, { recursive: true, force: true });
-    }
+    const bare = makeTree(tmpDir('c4mp-noanchor-'), { 'package.json': '{"name":"x"}' });
+    expect(() => runHook('post-commit', bare, {})).not.toThrow();
+    expect(fs.readdirSync(bare)).toEqual(['package.json']);
   });
 
   it('never throws on a missing path or unknown kind', () => {
@@ -276,84 +323,70 @@ describe('runHook', () => {
 
 describe('hook subcommand and generated shell block', () => {
   it('exits 0 even when the repo path does not exist', () => {
-    const r = runCli(['hook', 'post-commit', '--repo', path.join(tmp, 'nope')], {
-      cwd: PROJECT, encoding: 'utf8',
-    });
+    const r = runCli(['hook', 'post-commit', '--repo', path.join(tmp, 'nope')]);
     expect(r.status).toBe(0);
   });
 
   it('is hidden from --help', () => {
-    const r = runCli(['--help'], { cwd: PROJECT, encoding: 'utf8' });
+    const r = runCli(['--help']);
     expect(r.stdout).not.toMatch(/^\s+hook\b/m);
   });
 
   it('a real commit runs the installed hook in the background (shim c4mp on PATH)', () => {
-    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-shim-'));
-    try {
-      fs.writeFileSync(path.join(bin, 'c4mp'), `#!/bin/sh\ncd "${PROJECT}" && exec "${process.execPath}" "${CLI_JS}" "$@"\n`);
-      fs.chmodSync(path.join(bin, 'c4mp'), 0o755);
-      installHooks(code);
-      fs.writeFileSync(path.join(tmp, '.gitignore'), '.c4mp/\nC4MP/\n');
-      git('add', '-A');
-      execFileSync('git', ['commit', '-m', 'first'], {
-        cwd: tmp, stdio: 'ignore', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
-      });
-      // wait for the hook's own end signal: it writes last-hook.txt last (atomically), after the manifest and page.
-      // The chain git -> sh hook -> shim -> node CLI -> git xN can stall at each process start (macOS, b628).
-      const lastHook = path.join(dataDir(), 'last-hook.txt');
-      const deadline = Date.now() + 2 * SPAWN_TIMEOUT_MS;
-      const wait = () => new Promise(r => setTimeout(r, 500));
-      return (async () => {
-        while (Date.now() < deadline && !fs.existsSync(lastHook)) await wait();
-        expect(fs.existsSync(lastHook)).toBe(true);
-        const lines = hookLines();
-        expect(lines).toHaveLength(1);
-        expect(lines[0]).toMatch(/\| ok$/);
-        expect(fs.existsSync(manifest())).toBe(true);
-        expect(fs.existsSync(page())).toBe(true);
-      })().finally(() => fs.rmSync(bin, { recursive: true, force: true }));
-    } catch (e) {
-      fs.rmSync(bin, { recursive: true, force: true });
-      throw e;
-    }
+    const bin = makeTree(tmpDir('c4mp-shim-'), { c4mp: `#!/bin/sh\ncd "${PROJECT}" && exec "${process.execPath}" "${CLI_JS}" "$@"\n` });
+    fs.chmodSync(path.join(bin, 'c4mp'), 0o755);
+    installHooks(code);
+    fs.writeFileSync(path.join(tmp, '.gitignore'), '.c4mp/\nC4MP/\n');
+    git('add', '-A');
+    gitIn(tmp, ['commit', '-m', 'first'], { PATH: `${bin}:${process.env.PATH}` });
+    // wait for the hook's own end signal: it writes last-hook.txt last (atomically), after the manifest and page.
+    // The chain git -> sh hook -> shim -> node CLI -> git xN can stall at each process start (macOS, b628).
+    const lastHook = path.join(dataDir(), 'last-hook.txt');
+    const deadline = Date.now() + 2 * SPAWN_TIMEOUT_MS;
+    const wait = () => new Promise(r => setTimeout(r, 500));
+    return (async () => {
+      while (Date.now() < deadline && !fs.existsSync(lastHook)) await wait();
+      expect(fs.existsSync(lastHook)).toBe(true);
+      const lines = hookLines();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/\| ok$/);
+      expect(fs.existsSync(manifest())).toBe(true);
+      expect(fs.existsSync(page())).toBe(true);
+    })();
   }, 3 * SPAWN_TIMEOUT_MS);
 
   it('3 quick commits with a slow-starting c4mp (2 s): each hook records its own commit', async () => {
-    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-shim-'));
-    try {
-      // the sleep stands in for a slow node start (macOS syspolicyd): HEAD has moved on by the time node runs
-      fs.writeFileSync(path.join(bin, 'c4mp'), `#!/bin/sh\nsleep 2\ncd "${PROJECT}" && exec "${process.execPath}" "${CLI_JS}" "$@"\n`);
-      fs.chmodSync(path.join(bin, 'c4mp'), 0o755);
-      fs.mkdirSync(path.join(tmp, '.c4mp'));
-      fs.writeFileSync(path.join(tmp, '.c4mp', 'config.json'), JSON.stringify({ viewOnCommit: false })); // lighter runs
-      fs.writeFileSync(path.join(tmp, '.gitignore'), '.c4mp/\nC4MP/\n');
-      installHooks(code);
-      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
-      const commits: string[] = [];
-      for (let i = 1; i <= 3; i++) {
-        fs.writeFileSync(path.join(code, 'src', `q${i}.ts`), `export function q${i}() { return ${i}; }\n`);
-        git('add', '-A');
-        execFileSync('git', ['commit', '-q', '-m', `quick ${i}`], { cwd: tmp, stdio: 'ignore', env });
-        commits.push(sha('HEAD'));
-      }
-      const linesNow = () => (fs.existsSync(path.join(dataDir(), 'last-hook.txt')) ? hookLines().length : 0);
-      const deadline = Date.now() + 120000;
-      while (Date.now() < deadline && linesNow() < 3) await new Promise(r => setTimeout(r, 500));
-      expect(linesNow()).toBe(3);
-      for (const l of hookLines()) expect(l).toMatch(/\| ok$/);
-      expect(storedCommits().sort()).toEqual([...commits].sort());
-      const heads = hookLines().map(l => l.split(' | ')[2]).sort();
-      expect(heads).toEqual(commits.map(c => `head ${c.slice(0, 7)}`).sort());
-    } finally {
-      fs.rmSync(bin, { recursive: true, force: true });
+    const bin = tmpDir('c4mp-shim-');
+    // the sleep stands in for a slow node start (macOS syspolicyd): HEAD has moved on by the time node runs
+    fs.writeFileSync(path.join(bin, 'c4mp'), `#!/bin/sh\nsleep 2\ncd "${PROJECT}" && exec "${process.execPath}" "${CLI_JS}" "$@"\n`);
+    fs.chmodSync(path.join(bin, 'c4mp'), 0o755);
+    fs.mkdirSync(path.join(tmp, '.c4mp'));
+    fs.writeFileSync(path.join(tmp, '.c4mp', 'config.json'), JSON.stringify({ viewOnCommit: false })); // lighter runs
+    fs.writeFileSync(path.join(tmp, '.gitignore'), '.c4mp/\nC4MP/\n');
+    installHooks(code);
+    const PATH = `${bin}:${process.env.PATH}`;
+    const commits: string[] = [];
+    for (let i = 1; i <= 3; i++) {
+      fs.writeFileSync(path.join(code, 'src', `q${i}.ts`), `export function q${i}() { return ${i}; }\n`);
+      git('add', '-A');
+      gitIn(tmp, ['commit', '-q', '-m', `quick ${i}`], { PATH });
+      commits.push(sha('HEAD'));
     }
+    const linesNow = () => (fs.existsSync(path.join(dataDir(), 'last-hook.txt')) ? hookLines().length : 0);
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline && linesNow() < 3) await new Promise(r => setTimeout(r, 500));
+    expect(linesNow()).toBe(3);
+    for (const l of hookLines()) expect(l).toMatch(/\| ok$/);
+    expect(storedCommits().sort()).toEqual([...commits].sort());
+    const heads = hookLines().map(l => l.split(' | ')[2]).sort();
+    expect(heads).toEqual(commits.map(c => `head ${c.slice(0, 7)}`).sort());
   }, 180000);
 
   it('with no c4mp on PATH the hook block exits 0 and commit succeeds', () => {
     installHooks(code);
     git('add', '-A');
     expect(() =>
-      execFileSync('git', ['commit', '-m', 'x'], { cwd: tmp, stdio: 'ignore', env: { ...process.env, PATH: '/usr/bin:/bin' } }),
+      gitIn(tmp, ['commit', '-m', 'x'], { PATH: '/usr/bin:/bin' }),
     ).not.toThrow();
   });
 });

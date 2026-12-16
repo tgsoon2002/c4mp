@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
+import { releaseTree } from '../treesitter';
 import type { ResolveResult } from '../../types';
 import { createResolverKit, external, internal, unresolved } from '../resolveKit';
 
@@ -53,9 +54,9 @@ const ASSOCIATED_BODIES = new Set(['impl_item', 'trait_item']);
  * Names of the type-namespace items one file declares anywhere (top level, inline modules, fn bodies;
  * not impl or trait members). A `mod x;` without a body is a file module, found through the module tree.
  */
-export function declaredTypeNames(tree: Parser.Tree): Set<string> {
+export function declaredTypeNames(tree: Tree): Set<string> {
   const names = new Set<string>();
-  const visit = (node: Parser.SyntaxNode): void => {
+  const visit = (node: SyntaxNode): void => {
     for (const child of node.namedChildren) {
       if (TYPE_ITEMS.has(child.type) && (child.type !== 'mod_item' || child.childForFieldName('body'))) {
         const name = child.childForFieldName('name')?.text;
@@ -71,7 +72,7 @@ export function declaredTypeNames(tree: Parser.Tree): Set<string> {
 export function createRustResolver(
   repoRoot: string,
   sourceFiles: string[],
-  parse: (code: string, file: string) => Parser.Tree
+  parse: (code: string, file: string) => Tree
 ): (fromFile: string, spec: string) => ResolveResult {
   const kit = createResolverKit('rust', repoRoot, sourceFiles);
   const files = kit.files;
@@ -82,7 +83,9 @@ export function createRustResolver(
     let names = typeNames.get(file);
     if (!names) {
       try {
-        names = declaredTypeNames(parse(fs.readFileSync(path.join(repoRoot, file), 'utf8'), file));
+        const tree = parse(fs.readFileSync(path.join(repoRoot, file), 'utf8'), file);
+        names = declaredTypeNames(tree);
+        releaseTree(tree);
       } catch {
         names = new Set();
       }

@@ -1,4 +1,5 @@
 import { defineLanguage } from '../define';
+import { builtinGrammar } from '../webTreeSitter';
 import { extractPythonOutline } from './outline';
 import { extractPythonImports } from './imports';
 import { createPythonResolver } from './resolve';
@@ -7,8 +8,10 @@ import { extractPythonCalls } from './calls';
 export const pythonHandler = defineLanguage({
   id: 'python',
   extensions: ['.py'],
-  grammar: () => require('tree-sitter-python'),
-  smoke: [{ pkg: 'tree-sitter-python', want: ['function_definition', 'class_definition'],
+  lineComment: ['//', '#'],
+  testFiles: ['**/test_*.py'],
+  grammar: builtinGrammar('python'),
+  smoke: [{ grammar: 'python', want: ['function_definition', 'class_definition'],
     snippet: 'import os\n\ndef add(x, y):\n    return x + y\n\nclass Box:\n    def size(self):\n        return 1\n' }],
   // pytest and unittest: a `test*` function, or a `test*` method of a test class (`TestOrders.test_total`).
   testCases: { names: /^(?:[^.]+\.)?test[^.]*$/ },
@@ -21,6 +24,14 @@ export const pythonHandler = defineLanguage({
     ] }],
     name: (n) => n.replace(/\./g, '::'),
   },
+  // LP-3b: rename rules. Test cases are `Class.test_x` definitions; dunder methods are called implicitly.
+  identifier: {
+    rule: /^[A-Za-z_]\w*$/,
+    label: 'Python',
+    keywords: 'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' '),
+    implicit: /^__\w+__$/,
+  },
+  testCaseNames: 'dotted',
   outline: extractPythonOutline,
   outlineTypes: false,
   imports: extractPythonImports,

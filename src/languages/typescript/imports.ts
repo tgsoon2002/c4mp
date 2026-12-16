@@ -1,10 +1,10 @@
-import Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import { RawImport, ImportKind } from '../../types';
 import { log } from '../../log';
 import { collectImports } from '../treesitter';
 import type { ImportHit, ImportRule } from '../treesitter';
 
-function extractStringSpec(strNode: Parser.SyntaxNode): string {
+function extractStringSpec(strNode: SyntaxNode): string {
   // Remove quotes from string literal
   return strNode.text.slice(1, -1);
 }
@@ -49,6 +49,6 @@ const RULES: Record<string, ImportRule> = {
   },
 };
 
-export function extractImports(tree: Parser.Tree): RawImport[] {
+export function extractImports(tree: Tree): RawImport[] {
   return collectImports(tree, RULES, 'specifiers');
 }

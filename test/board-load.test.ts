@@ -1,38 +1,23 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { boardFileFor, loadBoard } from '../src/board/load';
 import { resolvePaths } from '../src/paths';
 import { initProject } from '../src/init';
 import type { ProjectPaths } from '../src/types';
+import { listing, makeTree, tmpDir } from './helpers/tmp';
+import { oneBoardFile, rawBoardItem } from './helpers/boardItems';
 
-function tmp(prefix: string): string {
-  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-}
-
-/** Every path under dir, relative, sorted. */
-function listing(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (d: string) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const p = path.join(d, e.name);
-      out.push(path.relative(dir, p));
-      if (e.isDirectory()) walk(p);
-    }
-  };
-  walk(dir);
-  return out.sort();
-}
-
-function projectRepo(): { repo: string; project: ProjectPaths; file: string } {
-  const repo = tmp('c4pm-board-load-');
-  fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
+/** An initialised repo; `board` (text) is written as its board file. */
+function projectRepo(board?: string): { repo: string; project: ProjectPaths; file: string } {
+  const repo = makeTree(tmpDir('c4pm-board-load-'), { 'a.ts': 'export const a = 1;\n' });
   initProject(repo);
   const project = resolvePaths(repo, { anchor: repo });
-  return { repo, project, file: boardFileFor(project) };
+  const file = boardFileFor(project);
+  if (board !== undefined) makeTree(path.dirname(file), { [path.basename(file)]: board });
+  return { repo, project, file };
 }
 
-const GOOD = JSON.stringify({ schemaVersion: 1, boards: [{ id: 'main', name: 'Main', items: [{ id: 'b1', title: 'One', kind: 'task', status: 'planned' }] }] });
+const GOOD = JSON.stringify(oneBoardFile([rawBoardItem('b1', { title: 'One' })]));
 
 describe('boardFileFor', () => {
   it('is <projectDir>/board/board.json', () => {
@@ -54,9 +39,7 @@ describe('loadBoard', () => {
   });
 
   it('a board file: parsed, path set', () => {
-    const { project, file } = projectRepo();
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, GOOD);
+    const { project, file } = projectRepo(GOOD);
     const r = loadBoard(project);
     expect(r.issues).toEqual([]);
     expect(r.path).toBe(file);
@@ -64,9 +47,7 @@ describe('loadBoard', () => {
   });
 
   it('a broken board file: data null, issues, path set', () => {
-    const { project, file } = projectRepo();
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, '{ nope');
+    const { project, file } = projectRepo('{ nope');
     const r = loadBoard(project);
     expect(r.data).toBeNull();
     expect(r.issues).toHaveLength(1);
@@ -75,9 +56,7 @@ describe('loadBoard', () => {
 
   const unreadable = process.platform === 'win32' || (process.getuid && process.getuid() === 0) ? it.skip : it;
   unreadable('an unreadable file: data null and one issue with the error message', () => {
-    const { project, file } = projectRepo();
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, GOOD);
+    const { project, file } = projectRepo(GOOD);
     fs.chmodSync(file, 0o000);
     try {
       const r = loadBoard(project);

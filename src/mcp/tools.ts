@@ -2,7 +2,8 @@
  * P15-T7a: the MCP tools backed by the query layer (find, show, outline, deps, calls, callers). One registry entry per tool.
  * Result text = the same JSON the CLI prints with `--json` (formatJson of the same query function's result);
  * a QueryError becomes an isError result whose text is errorJson. Read-only (Decision 1), except T6b's two sim writes.
- * P15-T7d: `check` and `status` (their own scan, like the CLI commands).
+ * P15-T7d: `check` and `status` (the CLI commands' functions). SCAN-4 (b322): they take the snapshot from the context's
+ * scan session instead of scanning again (rule 2), with the calls each asks for, so the output is the same.
  * P15-T7b3: `view_path` (where the exported view page is and when it was written; no scan, no writes).
  * T26-11: `plan_show` (one plan element with its tests, as `c4pm plan show <target> --json`).
  * T6 (b702): `sim_list` / `sim_show` (the s-items, as `c4pm sim list|show --json`; a refusal is the CLI's
@@ -12,7 +13,10 @@
  * T6b (b768): `sim_apply` / `sim_remove`, the only MCP tools that write (K 2026-11-15 Q5): through Simulation editing
  * (applySimFile, removeSim; only `.c4pm/projects/<id>/sim/`), dry run unless `yes: true`; the reply = simWriteJson,
  * the object of `c4pm sim apply|remove --json`.
- * The QueryContext lives in a closure and is rebuilt when the tree changed (Decision 3).
+ * b1170: `plan_suggest_links` (as `c4mp plan suggest [element] --json`, or `--ops` with ops: true): planSuggestService
+ * over the context's scan session (loadPlanState takes it), so it does not scan again. Read-only.
+ * The QueryContext lives in a closure and is rebuilt when the tree changed (Decision 3); SCAN-4: when only .c4 plan files
+ * changed, the rebuilt context keeps the scan session (no code scan, the new plan gets its own snapshot).
  */
 import type { C4pmConfig, Severity } from '../types';
 import { viewPageInfo } from '../scan/project';
@@ -20,23 +24,28 @@ import { planNoScan } from '../scan/planScan';
 import { CMD_NAME, DATA_DIR, LEGACY_DATA_DIR, MIN_SEVERITIES } from '../constants';
 import { loadQueryContext } from '../query/context';
 import type { QueryContext } from '../query/context';
-import { isStale, withFingerprint } from '../scan/fingerprint';
+import { staleness, withFingerprint } from '../scan/fingerprint';
+import type { ScanSession } from '../scan/session';
 import { QueryError } from '../query/errors';
 import { findElements, outlineFile, ROW_KINDS } from '../query/find';
 import type { RowKind } from '../query/find';
 import { showTarget } from '../query/show';
-import { planShowJson, showPlanElement } from '../query/planShow';
+import { NO_PLAN_MESSAGE, planShowJson, showPlanElement } from '../query/planShow';
 import { searchContent } from '../query/search';
 import { depsOf } from '../query/deps';
 import { callersOf, callsOf } from '../query/calls';
 import { formatJson, errorJson } from '../query/format';
-import { runCheck } from '../query/check';
+import { checkView, runCheck } from '../query/check';
 import { runStatus } from '../query/status';
 import { listSims, showSim, simReadError, simWriteJson } from '../query/sim';
 import { thrownOutcome } from '../query/guardedWrite';
 import { applySimFile, removeSim } from '../services/simEdit';
+import { DEFAULT_SUGGEST_TOP, planSuggestService } from '../services/planSuggest';
 import type { SimOpOutcome } from '../services/simEdit';
-import type { ToolDef } from './server';
+import type { ToolCall, ToolDef } from './server';
+import { writeLockProjectDir } from '../services/repoWriteLock';
+import { withProjectWriteLock } from '../util/writeLock';
+import { errorText } from '../util/text';
 
 type Args = Record<string, unknown>;
 
@@ -45,13 +54,23 @@ interface QueryTool {
   name: string;
   description: string;
   inputSchema: object;
-  run(ctx: QueryContext, args: Args): object;
+  /** A Promise only for search with regex (b734: matched in a worker). b1179: `signal` aborts when the client cancels. */
+  run(ctx: QueryContext, args: Args, signal?: AbortSignal): object | Promise<object>;
 }
+
+type ToolReply = { content: { type: string; text: string }[]; isError?: true };
 
 function stringArg(args: Args, key: string): string {
   const v = args[key];
   if (typeof v !== 'string') throw new QueryError('invalid', `${key} must be a string`);
   return v;
+}
+
+/** FIND-4: optional boolean argument; undefined when absent, anything but true/false is `invalid`. */
+function boolArg(args: Args, key: string): boolean | undefined {
+  const v = args[key];
+  if (v === undefined || typeof v === 'boolean') return v;
+  throw new QueryError('invalid', `${key} must be true or false`);
 }
 
 /** Number argument; undefined when absent. A non-number becomes NaN, which the query layer rejects as `invalid` (as the CLI does). */
@@ -88,7 +107,7 @@ const QUERY_TOOLS: QueryTool[] = [
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Text to look for (a pattern when regex is true)' },
-        regex: { type: 'boolean', default: false, description: 'Treat query as a regular expression' },
+        regex: { type: 'boolean', default: false, description: 'Treat query as a regular expression (time budget 5 s; over it the call fails, simplify the pattern)' },
         case: { type: 'boolean', default: false, description: 'Case-sensitive' },
         ext: { type: 'array', items: { type: 'string' }, description: 'Only these extensions, e.g. [".html", ".css"]' },
         max: { type: 'integer', minimum: 1, maximum: 1000, default: 50, description: 'Most hits to return' },
@@ -96,15 +115,19 @@ const QUERY_TOOLS: QueryTool[] = [
       },
       required: ['query'],
     },
-    run: (ctx, a) =>
-      searchContent(ctx, {
+    run: (ctx, a, signal) => {
+      // b737: a string `ext` was dropped (all extensions searched); refuse it, as any bad argument
+      if (a.ext !== undefined && !Array.isArray(a.ext)) throw new QueryError('invalid', 'ext must be an array of extensions, e.g. [".ts"]');
+      return searchContent(ctx, {
         query: stringArg(a, 'query'),
         regex: a.regex === true,
         caseSensitive: a.case === true,
         ext: Array.isArray(a.ext) ? a.ext.map(String) : undefined,
         max: numberArg(a, 'max'),
         context: numberArg(a, 'context'),
-      }),
+        signal,
+      });
+    },
   },
   {
     name: 'show',
@@ -125,7 +148,7 @@ const QUERY_TOOLS: QueryTool[] = [
   {
     name: 'plan_show',
     description:
-      'One plan element (container, subregion, component, function, store, record, ...) by uid, fqn, local id or name: its plan fields; ' +
+      'One plan element (container, subregion, component, function, store, record, ...) by uid, fqn, local id or name, or the owner of a file (path, path#name, path:LINE; adds forFile): its plan fields; ' +
       'for a store what its reader finds (code); for a record the code record it matches (record: file, lines, its fields with ' +
       'type, pk, nullable, FK table.column, on delete, the plan field each matches, and the field differences); ' +
       'and, for a c-item of the map, its tests: run (attached to it or below it, each with level, target, file, line and ' +
@@ -143,6 +166,7 @@ const QUERY_TOOLS: QueryTool[] = [
     description:
       'List every function, class and method of one scanned file. Methods are nested under their class; ' +
       'functions declared inside a function are nested under it as outer.inner; ' +
+      'top-level const/let/var values (TS/JS) and module-level assignments (Python) are listed as kind value; ' +
       'each shows lines and owning component. A file only a storage reader reads (a .sql migration of a plan store) ' +
       'lists its records (tables) with their fields (columns). A .json file lists its keys (array elements that are ' +
       'objects as [i]), a .md file its headings, a .c4 file its plan elements and test blocks (kinds key, heading, the ' +
@@ -158,7 +182,7 @@ const QUERY_TOOLS: QueryTool[] = [
     name: 'deps',
     description:
       'Show what a container, subregion or component uses and what uses it, plus declared plan relations. ' +
-      'Id is a uid, id, fqn, local id or title. files: true adds usesFiles / usedByFiles, each arrow with the import ' +
+      'Id is a uid, id, fqn, local id or title, or a repo folder path (the element that claims it; the result has viaFolder). files: true adds usesFiles / usedByFiles, each arrow with the import ' +
       'lines behind it ({file, line, spec, kind, target, names}). compare: a stored snapshot ref adds compare, per ' +
       'target box the weight then -> now (new, gone, changed, same); old files are mapped onto today\'s plan boxes.',
     inputSchema: {
@@ -222,13 +246,19 @@ class ToolError extends Error {
  * Result of one tool call: the object as JSON text; a QueryError becomes an isError result whose text is errorJson,
  * a ToolError one whose text is its body.
  */
-function reply(run: () => object): { content: { type: string; text: string }[]; isError?: true } {
-  try {
-    return { content: [{ type: 'text', text: formatJson(run()) }] };
-  } catch (err) {
+function reply(run: () => object | Promise<object>): ToolReply | Promise<ToolReply> {
+  const fail = (err: unknown): ToolReply => {
     if (err instanceof ToolError) return { content: [{ type: 'text', text: formatJson(err.body) }], isError: true };
     if (!(err instanceof QueryError)) throw err;
     return { content: [{ type: 'text', text: JSON.stringify(errorJson(err)) }], isError: true };
+  };
+  const ok = (value: object): ToolReply => ({ content: [{ type: 'text', text: formatJson(value) }] });
+  try {
+    const value = run();
+    // b734: search with regex answers through a worker (a Promise); the other tools stay synchronous
+    return value instanceof Promise ? value.then(ok, fail) : ok(value);
+  } catch (err) {
+    return fail(err);
   }
 }
 
@@ -238,7 +268,7 @@ function simRead(command: string, body: () => object): object {
     return body();
   } catch (err) {
     if (err instanceof ToolError || err instanceof QueryError) throw err;
-    throw new ToolError(simReadError(command, { error: err instanceof Error ? err.message : String(err) }, 'invalid'));
+    throw new ToolError(simReadError(command, { error: errorText(err) }, 'invalid'));
   }
 }
 
@@ -248,12 +278,13 @@ function simRead(command: string, body: () => object): object {
  * exclusive create). The reply = simWriteJson, the CLI's `--json` object; a refusal, or a throw (thrownOutcome, as the
  * CLI's emitThrown), is that object with isError. A `yes` that is not a boolean is a QueryError (invalid), nothing runs.
  */
-function simWriteReply(command: string, args: Args, op: (yes: boolean) => SimOpOutcome): object {
+function simWriteReply(repoRoot: string, command: string, args: Args, op: (yes: boolean) => SimOpOutcome): object {
   if (args.yes !== undefined && typeof args.yes !== 'boolean') throw new QueryError('invalid', 'yes must be true or false');
   const yes = args.yes === true;
   let outcome: SimOpOutcome;
   try {
-    outcome = op(yes);
+    // b715: a write reads, checks and writes under the project write lock, as a CLI write command does.
+    outcome = yes ? withProjectWriteLock(writeLockProjectDir(repoRoot), () => op(yes)) : op(yes);
   } catch (err) {
     outcome = thrownOutcome(err);
   }
@@ -262,12 +293,16 @@ function simWriteReply(command: string, args: Args, op: (yes: boolean) => SimOpO
   return json;
 }
 
-/** A tool that reads the repo itself (check, status: their own scan; sim_list, sim_show: no scan; sim_apply, sim_remove: write through Simulation editing) instead of using the cached QueryContext. */
+/**
+ * A tool that reads the repo itself (check, status: their own plan and findings over the context's scan session; sim_list,
+ * sim_show: no scan; sim_apply, sim_remove: write through Simulation editing) instead of using the cached QueryContext.
+ * `session()` = the current context's scan session (fresh, see buildTools), undefined when no context could be built.
+ */
 interface RepoTool {
   name: string;
   description: string;
   inputSchema: object;
-  run(repoRoot: string, cli: Partial<C4pmConfig>, args: Args): object;
+  run(repoRoot: string, cli: Partial<C4pmConfig>, args: Args, session: () => ScanSession | undefined): object;
 }
 
 const SEVERITIES = MIN_SEVERITIES;
@@ -277,23 +312,48 @@ const REPO_TOOLS: RepoTool[] = [
     name: 'check',
     description:
       'Check the .c4 plan against the code: the findings (severity, rule, id, message) of `' + CMD_NAME + ' check`, ' +
-      'same array as `' + CMD_NAME + ' check --format json`. {"plan": false, "findings": []} when the repo has no .c4 files.',
+      'same array as `' + CMD_NAME + ' check --format json` (acknowledged findings marked "acknowledged": true). ' +
+      'group, include_acknowledged: false and all: false shape it like the text check; link_drift: true adds the git rule link-drift. {"plan": false, "findings": []} when the repo has no .c4 files.',
     inputSchema: {
       type: 'object',
       properties: {
         min_severity: { type: 'string', enum: SEVERITIES, default: 'info', description: 'Hide findings below this level' },
         sprint: { type: 'string', description: 'Only plan items of this sprint' },
+        group: {
+          type: 'boolean', default: false,
+          description: 'true: {rows, hidden, acknowledged, staleAcks} instead of the array; rows group the file#name findings of one ' +
+            'severity + rule + file as the text check does ({severity, rule, key, ids, count, message, findings})',
+        },
+        include_acknowledged: {
+          type: 'boolean', default: true,
+          description: 'false: leave out the findings acknowledged.json covers; true (default) lists them with "acknowledged": true',
+        },
+        all: {
+          type: 'boolean', default: true,
+          description: 'false: leave out the info findings (as the text check does without --all); true (default) lists them, as --format json',
+        },
+        link_drift: {
+          type: 'boolean', default: false,
+          description: 'true: also run the git rule link-drift (info), as check --link-drift: a link whose file or function changed by ' +
+            'at least linkDrift.lines lines since it was linked; its acks are then checked (without it they are not checked, never stale). ' +
+            'Reads git; with group: true the object adds linkDrift {checked, note, ms, findings}',
+        },
       },
     },
-    run: (repoRoot, cli, a) => {
+    run: (repoRoot, cli, a, session) => {
       const minSeverity = a.min_severity === undefined ? undefined : stringArg(a, 'min_severity');
       if (minSeverity !== undefined && !SEVERITIES.includes(minSeverity as Severity)) {
         throw new QueryError('invalid', `min_severity must be one of ${SEVERITIES.join(', ')}`);
       }
       const sprint = a.sprint === undefined ? undefined : stringArg(a, 'sprint');
-      const result = runCheck(repoRoot, cli, { sprint, minSeverity: minSeverity as Severity | undefined });
-      // result.findings already holds plan + board findings (collectFindings), like `c4pm check`.
-      return result ? result.findings : { plan: false, findings: [] };
+      const view = { group: boolArg(a, 'group'), includeAcknowledged: boolArg(a, 'include_acknowledged'), all: boolArg(a, 'all') };
+      // b1170: link_drift = check --link-drift; runCheck tells collectFindings, so its acks count as checked (b1171)
+      const linkDrift = boolArg(a, 'link_drift') === true;
+      const result = runCheck(repoRoot, cli, {
+        sprint, minSeverity: minSeverity as Severity | undefined, session: session(), ...(linkDrift ? { linkDrift: true } : {}),
+      });
+      // result.findings already holds plan + board findings (collectFindings), like `c4pm check`; FIND-4: the defaults keep that array.
+      return result ? checkView(result, view) : { plan: false, findings: [] };
     },
   },
   {
@@ -302,7 +362,42 @@ const REPO_TOOLS: RepoTool[] = [
       'Summary of the repo as `' + CMD_NAME + ' status` sees it: snapshot size, stored history, plan findings by severity ' +
       'and the effective config (languages, ignore).',
     inputSchema: { type: 'object', properties: {} },
-    run: (repoRoot, cli) => runStatus(repoRoot, cli),
+    run: (repoRoot, cli, _a, session) => runStatus(repoRoot, cli, { session: session() }),
+  },
+  {
+    name: 'plan_suggest_links',
+    description:
+      'Code links to suggest for the plan elements that have none (containers, components, planned functions, classes, methods ' +
+      'and types), or for one element (any kind, linked or not), as `' + CMD_NAME + ' plan suggest [element] --json`: ' +
+      '{minScore, suggestions: [{id, kind, title, candidates: [{path, score, reasons}]}]}, up to top candidates each (a folder dir/, ' +
+      'a file or file#symbol), score 0 to 1. ops: true answers instead the plan apply ops file of the best candidate per element ' +
+      '(as --ops): {schemaVersion: 1, ops: [{op: "link", target, path}]}; accept it with `' + CMD_NAME + ' plan apply`. ' +
+      'Review before accepting: a weak best candidate is a guess. Read-only. No .c4 files: {suggestions: [], note} ({schemaVersion: 1, ops: []} with ops).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        element: { type: 'string', description: 'Only this plan element (uid, fqn, local id or name; any kind, linked or not); default: every unlinked one' },
+        top: { type: 'integer', minimum: 1, default: DEFAULT_SUGGEST_TOP, description: 'Most candidates per element' },
+        min_score: { type: 'number', minimum: 0, maximum: 1, default: 0, description: 'Leave out candidates scoring below this' },
+        ops: { type: 'boolean', default: false, description: 'true: the plan apply ops file of the best candidates instead of the list' },
+      },
+    },
+    run: (repoRoot, cli, a, session) => {
+      // b1170: plan suggest's service with the context's scan session (no second scan); its PlanState is read-only here
+      const element = a.element === undefined ? undefined : stringArg(a, 'element');
+      const top = a.top === undefined ? DEFAULT_SUGGEST_TOP : Number(a.top);
+      if (!Number.isInteger(top) || top < 1) throw new QueryError('invalid', 'top must be a whole number >= 1');
+      const minScore = a.min_score === undefined ? 0 : Number(a.min_score);
+      if (typeof a.min_score === 'boolean' || !Number.isFinite(minScore) || minScore < 0 || minScore > 1) {
+        throw new QueryError('invalid', 'min_score must be a number from 0 to 1');
+      }
+      const ops = boolArg(a, 'ops') === true;
+      const s = session();
+      const result = planSuggestService(repoRoot, cli, { ...(element !== undefined ? { element } : {}), top, minScore, ...(s ? { session: s } : {}) });
+      if (result === null) return ops ? { schemaVersion: 1, ops: [] } : { suggestions: [], note: NO_PLAN_MESSAGE };
+      if ('code' in result) throw new ToolError({ ok: false, command: 'suggest', error: result });
+      return ops ? result.ops : { minScore: result.minScore, suggestions: result.suggestions };
+    },
   },
   {
     name: 'sim_list',
@@ -359,7 +454,7 @@ const REPO_TOOLS: RepoTool[] = [
       },
       required: ['spec'],
     },
-    run: (repoRoot, _cli, a) => simWriteReply('sim apply', a, (yes) => applySimFile(repoRoot, a.spec, yes, typeof a.owner === 'string' ? a.owner : undefined)),
+    run: (repoRoot, _cli, a) => simWriteReply(repoRoot, 'sim apply', a, (yes) => applySimFile(repoRoot, a.spec, yes, typeof a.owner === 'string' ? a.owner : undefined)),
   },
   {
     name: 'sim_remove',
@@ -377,7 +472,7 @@ const REPO_TOOLS: RepoTool[] = [
     },
     run: (repoRoot, _cli, a) => {
       const id = stringArg(a, 'id');
-      return simWriteReply('sim remove', a, (yes) => removeSim(repoRoot, id, yes));
+      return simWriteReply(repoRoot, 'sim remove', a, (yes) => removeSim(repoRoot, id, yes));
     },
   },
 ];
@@ -403,21 +498,34 @@ export function buildTools(repoRoot: string, cli: Partial<C4pmConfig>, initial?:
   let ctx: QueryContext | null = initial ?? null;
 
   const current = (): QueryContext => {
-    if (!ctx || isStale(ctx)) ctx = withFingerprint(loadQueryContext(repoRoot, { cli }));
+    if (!ctx) return (ctx = withFingerprint(loadQueryContext(repoRoot, { cli })));
+    const { state, now } = staleness(ctx);
+    // SCAN-4: a plan-only edit keeps the scan session; the fingerprints read before the rebuild (a change during it is
+    // seen next call)
+    if (state === 'plan') ctx = withFingerprint(loadQueryContext(repoRoot, { cli, session: ctx.session }), now);
+    else if (state === 'code') ctx = withFingerprint(loadQueryContext(repoRoot, { cli }), now);
     return ctx;
+  };
+  /** The current context's scan session; undefined when the context cannot be built (check / status then scan, as before). */
+  const session = (): ScanSession | undefined => {
+    try {
+      return current().session;
+    } catch {
+      return undefined;
+    }
   };
 
   const queryTools: ToolDef[] = QUERY_TOOLS.map((t) => ({
     name: t.name,
     description: t.description,
     inputSchema: t.inputSchema,
-    handler: (args: Args) => reply(() => t.run(current(), args)),
+    handler: (args: Args, call?: ToolCall) => reply(() => t.run(current(), args, call?.signal)),
   }));
   const repoTools: ToolDef[] = REPO_TOOLS.map((t) => ({
     name: t.name,
     description: t.description,
     inputSchema: t.inputSchema,
-    handler: (args: Args) => reply(() => t.run(repoRoot, cli, args)),
+    handler: (args: Args) => reply(() => t.run(repoRoot, cli, args, session)),
   }));
 
   return [...queryTools, viewPathTool(repoRoot), ...repoTools];

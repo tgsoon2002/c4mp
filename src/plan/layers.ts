@@ -75,8 +75,24 @@ export function isSharedSubregion(el: PlanElement): boolean {
 }
 
 /** The subregions directly in one container, in declaration order (first = top). Throws for a subregion whose file is not in plan.files. */
-export function subregionsOf(plan: Plan, containerFqn: string): PlanElement[] {
-  return plan.elements.filter((e) => e.kind === 'subregion' && e.parent === containerFqn).sort(declaredOrder(plan));
+export function subregionsOf(plan: Plan, containerFqn: string, groups?: Map<string, PlanElement[]>): PlanElement[] {
+  const group = (groups ?? subregionsByParent(plan)).get(containerFqn);
+  return group ? group.slice().sort(declaredOrder(plan)) : [];
+}
+
+/**
+ * b1187: every subregion of the plan grouped by its parent fqn, each group in plan.elements order (not sorted: subregionsOf
+ * sorts one group when asked, so a bad file throws for the same containers as before). One pass; callers that ask for
+ * many containers build it once and pass it to subregionsOf (was one scan of plan.elements per container).
+ */
+export function subregionsByParent(plan: Plan): Map<string, PlanElement[]> {
+  const groups = new Map<string, PlanElement[]>();
+  for (const e of plan.elements) {
+    if (e.kind !== 'subregion' || e.parent === null) continue;
+    const g = groups.get(e.parent);
+    if (g) g.push(e); else groups.set(e.parent, [e]);
+  }
+  return groups;
 }
 
 /**
@@ -98,10 +114,16 @@ export interface LayerIndex {
  */
 export function layerIndex(plan: Plan): LayerIndex {
   const stacks = new Map<string, PlanElement[]>();
+  const groups = subregionsByParent(plan);   // b1187: one pass, not one scan per container
+  const ranks = new Map<string, Map<string, number>>();   // container -> subregion id -> first index in its stack
   for (const c of plan.elements) {
     if (c.kind !== 'container') continue;
-    const s = subregionsOf(plan, c.id);
-    if (s.length > 0) stacks.set(c.id, s);
+    const s = subregionsOf(plan, c.id, groups);
+    if (s.length === 0) continue;
+    stacks.set(c.id, s);
+    const r = new Map<string, number>();
+    s.forEach((l, i) => { if (!r.has(l.id)) r.set(l.id, i); });
+    ranks.set(c.id, r);
   }
   const places = new Map<string, LayerPlace>();
   for (const el of plan.elements) {
@@ -109,7 +131,7 @@ export function layerIndex(plan: Plan): LayerIndex {
     const sub = subregionOf(plan, el);
     const cont = containerOf(plan, el);
     if (!sub || !cont) continue;
-    const rank = stacks.get(cont)?.findIndex((s) => s.id === sub.id) ?? -1;
+    const rank = ranks.get(cont)?.get(sub.id) ?? -1;
     if (rank >= 0) places.set(el.id, { container: cont, layer: sub, rank, shared: isSharedSubregion(sub) });
   }
   return { stacks, place: (fqn) => places.get(fqn) ?? null };

@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { cppHandler } from '../src/languages/cpp';
 import { extractCppImports } from '../src/languages/cpp/imports';
-import { cmakeIncludeDirs, createCppResolver } from '../src/languages/cpp/resolve';
+import { cmakeIncludeDirs, createCppResolver, readCompileCommandsIncludeDirs } from '../src/languages/cpp/resolve';
 
 const parseCpp = (code: string) => cppHandler.parse(code, '');
 
@@ -71,6 +71,26 @@ describe('C++ imports', () => {
       expect(resolve('a.cpp', '<t.h>')).toEqual({ status: 'internal', target: 'third/x/t.h' });
       // default dirs (include/) and CMake dirs are not used once compile_commands lists -I dirs
       expect(resolve('a.cpp', 'd.h')).toEqual({ status: 'unresolved', reason: 'header not found' });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('b1192: a relative directory resolves against the folder of compile_commands.json, not the process cwd', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cpp-cc-'));
+    try {
+      fs.mkdirSync(path.join(root, 'build'));
+      fs.writeFileSync(
+        path.join(root, 'build', 'compile_commands.json'),
+        JSON.stringify([
+          { directory: '.', file: '../a.cpp', command: 'c++ -I ../libs/core -c ../a.cpp' },
+          { directory: '../src', file: 'b.cpp', arguments: ['c++', '-Iinc', '-c', 'b.cpp'] },
+        ])
+      );
+      expect(readCompileCommandsIncludeDirs(root)).toEqual(['libs/core', 'src/inc']);
+      const resolve = createCppResolver(root, ['a.cpp', 'libs/core/core.h', 'src/b.cpp', 'src/inc/i.h']);
+      expect(resolve('a.cpp', 'core.h')).toEqual({ status: 'internal', target: 'libs/core/core.h' });
+      expect(resolve('a.cpp', 'i.h')).toEqual({ status: 'internal', target: 'src/inc/i.h' });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

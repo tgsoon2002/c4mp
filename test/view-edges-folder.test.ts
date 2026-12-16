@@ -1,6 +1,7 @@
 import { buildViewModel } from '../src/view/model';
 import { buildSnapshot } from '../src/snapshot/build';
-import { Plan, PlanElement, PlanRelation, BuildInput, Container, SnapshotMeta } from '../src/types';
+import { Plan, PlanElement, PlanRelation } from '../src/types';
+import { snapshotInput } from './helpers/viewModelBuild';
 
 // P14-T35 (Q3): plan relations become drawn edges in folder mode too (no function-level claims).
 const container = (id: string): PlanElement => ({
@@ -13,12 +14,9 @@ function plan(relations: PlanRelation[]): Plan {
   return { files: ['a.c4'], elements: [container('shop.web'), container('shop.api')], relations, issues: [] };
 }
 
-function snapshot(ids: string[] = ['web', 'api']) {
-  const meta: SnapshotMeta = { tool: 'c4pm@0.1.0', repoPath: '/test/repo', repoName: 'r', createdAt: '2026-01-01T00:00:00.000Z', git: null };
-  const containers: Container[] = ids.map((id) => ({ id, name: id, path: id, tech: 'Node.js', manifest: `${id}/package.json` }));
-  const input: BuildInput = { meta, containers, components: [], outlines: [], imports: [], componentEdges: [], fileEdges: [] };
-  return buildSnapshot(input);
-}
+const snapshot = (ids: string[] = ['web', 'api']) => buildSnapshot(snapshotInput({
+  meta: { repoName: 'r' }, containers: ids.map((id) => ({ id, name: id, path: id, tech: 'Node.js', manifest: `${id}/package.json` })),
+}));
 
 describe('folder-mode plan relations as edges (P14-T35)', () => {
   it('a plan relation between two containers draws a weight-1 edge', () => {

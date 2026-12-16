@@ -32,50 +32,66 @@ export interface LoadedSims {
 const simNumber = (id: string): number => Number(SIM_ID_RE.exec(id)?.[1] ?? 0);
 const byNumber = (a: string, b: string): number => simNumber(a) - simNumber(b);
 
-/**
- * Read-only: every `sim/s-<N>.json` of `project` (the caller found the project). Never creates a folder or a file.
- * No project or no folder -> nothing. Files that are not `.json` are ignored; a `.json` whose name is not `s-<N>.json`
- * is an issue. A broken or unreadable file is an issue of that file only: the others still load.
- */
-export function loadSims(project: ProjectPaths | null): LoadedSims {
-  const out: LoadedSims = { items: [], texts: new Map(), issues: [], notes: [], fileIds: [], dir: null };
-  if (!project) return out;
-  const dir = simDirFor(project);
-  if (!fs.existsSync(dir)) return out;
-  out.dir = dir;
+const idOfFile = (name: string): string => name.slice(0, -'.json'.length);
 
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.json')).map((e) => e.name);
-  } catch (err) {
-    out.issues.push({ file: '', message: `cannot read ${dir}: ${(err as Error).message}` });
-    return out;
-  }
-  const ids: string[] = [];
-  for (const name of names) {
-    const id = name.slice(0, -'.json'.length);
-    if (SIM_ID_RE.test(id)) ids.push(id);
+/**
+ * Web tier 1 (A1, b1262): the s-items of file texts, no disk. Key = the file name (`s-3.json`). A name that is not
+ * `s-<N>.json` is an issue and its text is not read; a broken file is an issue of that file only: the others still load.
+ */
+export function parseSimFiles(texts: ReadonlyMap<string, string>): Omit<LoadedSims, 'dir'> {
+  const out: Omit<LoadedSims, 'dir'> = { items: [], texts: new Map(), issues: [], notes: [], fileIds: [] };
+  for (const name of texts.keys()) {
+    const id = idOfFile(name);
+    if (SIM_ID_RE.test(id)) out.fileIds.push(id);
     else out.issues.push({ file: name, message: 'file name must be s-<N>.json (file skipped)' });
   }
-  ids.sort(byNumber);
-  out.fileIds = ids;
-
-  for (const id of ids) {
+  out.fileIds.sort(byNumber);
+  for (const id of out.fileIds) {
     const name = `${id}.json`;
-    let text: string;
-    try {
-      text = fs.readFileSync(path.join(dir, name), 'utf8');
-    } catch (err) {
-      log('sim', 'loadSims read failed', { file: name, error: (err as Error).message });
-      out.issues.push({ file: name, message: `cannot read ${path.join(dir, name)}: ${(err as Error).message}` });
-      continue;
-    }
+    const text = texts.get(name) as string;
     out.texts.set(id, text);
     const parsed = parseSim(text, name);
     out.issues.push(...parsed.issues);
     out.notes.push(...parsed.notes);
     if (parsed.data) out.items.push(parsed.data);
   }
-  log('sim', 'loadSims', { files: ids.length, items: out.items.length, issues: out.issues.length });
+  log('sim', 'parseSimFiles', { files: out.fileIds.length, items: out.items.length, issues: out.issues.length });
+  return out;
+}
+
+/**
+ * Read-only: every `sim/s-<N>.json` of `project` (the caller found the project). Never creates a folder or a file.
+ * No project or no folder -> nothing. Files that are not `.json` are ignored; a `.json` whose name is not `s-<N>.json`
+ * is an issue. A broken or unreadable file is an issue of that file only: the others still load (parseSimFiles).
+ */
+export function loadSims(project: ProjectPaths | null): LoadedSims {
+  const none: LoadedSims = { items: [], texts: new Map(), issues: [], notes: [], fileIds: [], dir: null };
+  if (!project) return none;
+  const dir = simDirFor(project);
+  if (!fs.existsSync(dir)) return none;
+
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.json')).map((e) => e.name);
+  } catch (err) {
+    return { ...none, dir, issues: [{ file: '', message: `cannot read ${dir}: ${(err as Error).message}` }] };
+  }
+  const texts = new Map<string, string>();
+  const unreadable: SimFileIssue[] = [];
+  for (const name of names) {
+    if (!SIM_ID_RE.test(idOfFile(name))) { texts.set(name, ''); continue; }   // only the name is judged: never read
+    try {
+      texts.set(name, fs.readFileSync(path.join(dir, name), 'utf8'));
+    } catch (err) {
+      log('sim', 'loadSims read failed', { file: name, error: (err as Error).message });
+      unreadable.push({ file: name, message: `cannot read ${path.join(dir, name)}: ${(err as Error).message}` });
+    }
+  }
+  const out: LoadedSims = { ...parseSimFiles(texts), dir };
+  if (unreadable.length > 0) {
+    // Their ids still count for minting; issues keep their order: bad names first (number 0), then by number.
+    out.fileIds = [...out.fileIds, ...unreadable.map((i) => idOfFile(i.file))].sort(byNumber);
+    out.issues = [...out.issues, ...unreadable].sort((a, b) => byNumber(idOfFile(a.file), idOfFile(b.file)));
+  }
   return out;
 }

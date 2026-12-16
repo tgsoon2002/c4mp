@@ -8,7 +8,7 @@
   const PANEL_TAG = '[c4pm panel]';
   const data = window.C4PM_DATA;
   const { plural, root, parents, treeEdges, findViewFile, findNodeById } = P.vm;
-  const { section, goTo, renderMetaPills, renderVscodeLink, ioLink, pillsOf, chipsSection, idRowOf, lineOf } = P.kit;
+  const { section, goTo, renderMetaPills, renderSourceLink, ioLink, pillsOf, chipsSection, idRowOf, lineOf } = P.kit;
   const { openArch } = P.io;
 
   // ===== STOR-6b (b340): storage view panel (c-item renderStorageNode). Data: the storage-view nodes of STOR-5
@@ -18,7 +18,7 @@
   // that own its file (C4PM_DATA.files[].owners, arch node ids). The b-items of a node with a uid: board-panel.js (by uid). =====
   // What a field drift kind says (FieldDiffKind, src/storage/fieldDiff.ts)
   const DRIFT_WORDS = { missing: 'not in the plan', extra: 'not in the code', type: 'type differs from the plan', nullable: 'nullability differs from the plan', fk: 'FK differs from the plan' };
-  const ORIGIN_WORDS = { both: 'in the plan and the code', code: 'code-only: in the code, not in the plan', plan: 'plan-only: in the plan, not in the code' };
+  const ORIGIN_WORDS = { both: 'in the plan and the code', code: 'code-only: in the code, not in the plan', plan: data.noCode ? 'in the plan' : 'plan-only: in the plan, not in the code' };   // b1265: no code read, so nothing is known of the code
 
   // the nearest record at or above a storage node (a field's record; nested fields climb), null above records
   function recordOf(n) {
@@ -143,7 +143,7 @@
       panel.appendChild(lineOf('pn-detail', ORIGIN_WORDS[s.origin] || s.origin));
       if (node.file) {
         panel.appendChild(lineOf('pn-detail', node.file + (node.line ? ':' + node.line : '')));
-        const vlink = renderVscodeLink(node);   // b914: null on a source-less page (no absolute path)
+        const vlink = renderSourceLink(node.file, node.line || 1);   // b914: null on a source-less page (no absolute path)
         if (vlink) panel.appendChild(vlink);
       }
       panel.appendChild(renderFieldRows(node));
@@ -161,7 +161,7 @@
         cks.forEach(c => sec.appendChild(lineOf('pn-detail', c.name + (c.expr ? ': ' + c.expr : ''))));
         panel.appendChild(sec);
       }
-      panel.appendChild(renderStorageOwner(node));
+      if (!data.noCode) panel.appendChild(renderStorageOwner(node));   // b1265: the owner comes from the record's code file
       return;
     }
     // a field

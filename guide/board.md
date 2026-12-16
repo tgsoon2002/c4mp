@@ -21,7 +21,8 @@ items. Do not edit that file by hand; the commands below validate every change.
 Rules: item ids are unique across the whole file (new ids are `b<highest number + 1>`); `parent` names an item of the
 SAME board; `dependsOn` may name an item of another board; a board with `archived: true` is hidden from `board list`
 and from the page and cannot receive items (`board add` and `board move` refuse it); set it with `board archive <id>`,
-clear it with `board unarchive <id>`; `board list --all` shows it; a board with no `groups` shows the three default columns (planned, in-progress, done); a
+clear it with `board unarchive <id>`; `board list --all` shows it; `board create <id> --name "..."` starts an empty board
+(in a repo with no `.c4mp/` yet, `--yes` makes the folder too); a board with no `groups` shows the three default columns (planned, in-progress, done); a
 group with a `status` follows that status (built in), a group without one is custom and items join it with `group`.
 
 **Smaller git diffs of `board.json`.** The file is written in one stable order (items sorted by id), so a change only
@@ -53,7 +54,10 @@ without them is unchanged: nothing is added or rewritten when a field is absent.
 
 `docs` is how an issue or decision links to a document instead of carrying long text: keep the write-up in
 `docs/...md` and add it with `--doc path:docs/...md`. A `path` that does not exist yet is only an info finding
-(`board-doc-missing`), because the document may be written later. The `kind`s `decision` and `question` are for open
+(`board-doc-missing`), because the document may be written later. When a document or a folder of documents is renamed,
+`c4mp board docs rename <old> <new>` rewrites every item's `docs` entry with that path (for a folder, every path under
+it; path-segment aware, so renaming `docs/a` leaves `docs/ab.md` alone), lists each item as `old -> new`, and writes
+with `--yes`. The `kind`s `decision` and `question` are for open
 choices and open questions; they use the same statuses as every item (`planned`, `in-progress`, `done`,
 `abandoned`). There is no `blocked` status: an item is blocked while something in its `dependsOn` is not done.
 
@@ -92,7 +96,7 @@ and no command refuses to edit the file because of it.
 
 ## Commands
 
-Every write command: dry run unless `--yes`; `--repo` is required; `--json` prints exactly one object on stdout;
+Every write command: dry run unless `--yes`; `--repo` defaults to `C4MP_REPO` when set, else the folder that holds `.c4mp` above the working folder (AI guide, section 3); `--json` prints exactly one object on stdout;
 errors are `error: <code>: <message>` on stderr (at most 10 reason lines in text, all of them in `--json`); exit 0 or 1.
 `--board` may be left out when only one board is open.
 
@@ -103,15 +107,20 @@ errors are `error: <code>: <message>` on stderr (at most 10 reason lines in text
 | `board tree [<id>] [--board B] [-r] [--format mermaid\|text\|json] [--direction TD\|LR] [--max-nodes n] [--fence]` | read |
 | `board for <target>` | read: items linking a plan element (uid, fqn, id or name) |
 | `board add --title T --kind K [--status --owner --parent --depends --tags --link --start --due --group --board --board-name --description --description-file --doc --outcome --size --sprint --priority --json]` | write one item; `--json` prints one object, the new id is `minted[0].id` |
-| `board add --from-file items.json [--board B [--board-name N]]` | write many items at once; `--board-name` names a NEW board (refused for an existing one) |
+| `board add --from-file items.json [--board B [--board-name N]]` | write many items at once; `--board-name` names a NEW board (refused for an existing one); items name each other as `@ref` / `@prev` (below) |
 | `board set <id> [--status --title --owner --kind --parent --depends --tags --start --due --group --description --description-file --append-description --append-description-file --prepend-description --prepend-description-file --doc --add-doc --remove-doc --add-tag --remove-tag --add-depends --remove-depends --outcome --size --sprint --priority]` | write; `none` clears; only one description option per call |
 | `board link <id> <target>` / `board unlink <id> <target>` | write |
 | `board remove <id>` | write; refused while another item depends on it or nests under it |
 | `board move <id> --board B` | write; ids stay; a top-level item takes everything nested under it; a nested item moves alone and each nest link that would cross boards becomes a dependency (the parent waits for the child) |
-| `board rename <board> [--id NEW] [--name TEXT]` | write; the board id and/or display name change, item ids stay |
+| `board create <board> [--name TEXT]` (alias `board init`) | write; a new EMPTY board with the default groups, named TEXT or its id; refused for an id that exists (archived too: unarchive it); in a repo with no `.c4mp/` yet `--yes` makes the folder too (start a board here in one step) and prints the next commands |
+| `board rename <board> [TEXT] [--id NEW] [--name TEXT]` | write; `board rename <board> "New name"` changes only the display name (id and items stay); `--id` changes the id, item ids stay |
 | `board archive <board>` / `board unarchive <board>` | write; only the board's `archived` flag changes (items stay); already in that state = nothing to change |
 | `board delete <board>` | write; an EMPTY board only (archived or not); refused while it holds items, which are listed |
 | `board group add <name>` / `remove <name>` / `order "A,B,C"` | write |
+| `board docs rename <old> <new>` | write; every item's docs entry with path `<old>` becomes `<new>`; a folder renames every path under it (path-segment aware: `docs/a` never touches `docs/ab.md`); all boards, archived too; each item listed `old -> new`; a note when `<new>` is not on disk yet (not a refusal: rename the file before or after) |
+| `board apply <file\|-> [--yes] [--json]` (alias `board batch`) | write many changes at once: one ops file (below), one dry run of the whole batch, ONE write, all or nothing |
+| `board quick-add <file\|-> [--board B] [--kind K] [--yes] [--json] [--commit [MESSAGE]]` | write many new items from plain lines (`title \| owner \| priority \| depends`, below): no JSON; written by the `board apply` engine (one dry run, ONE write, all or nothing, a re-run adds nothing) |
+| `board <write command> ... --yes --commit [MESSAGE]` | after the write, `git commit` ONLY the board file (every write command above: add, set, link, unlink, remove, move, create, rename, archive, unarchive, delete, group, docs rename, apply, quick-add). Other changes in the work tree, staged or not, stay uncommitted; git hooks run; never pushes. The message is MESSAGE, else made from the command, what it named and the new ids (`c4mp board set b3`, `c4mp board add "Fix header" (new b12)`). Refused without `--yes`. The write always stays: no git, not a work tree or a refused commit (a hook too) is a `warning:` on stderr and exit 1; nothing to commit is a note, exit 0; `--json` adds a `commit` object. Give MESSAGE right after `--commit` or put `--commit` last, so it does not take a positional argument |
 | `plan tree <c1\|c2\|c3> <target> --boards` | read: the plan tree plus the b-items that link to shown elements |
 
 ### The bulk file
@@ -127,8 +136,109 @@ Keys: `ref`, `title` and `kind` (required), `status` (default `planned`), `owner
 `dependsOnRefs`, `links`, `tags`, `start`, `due`, `group`, `description`, `docs` (a list of spec strings such as
 `"path:docs/x.md"` or of `{label?, path?, url?}` objects), `outcome`, `size`, `sprint`, `priority`. `ref` is a key local to the file; `parentRef` and
 `dependsOnRefs` name it (a reference may come before the item it names). `parent` and `dependsOn` name items that
-ALREADY exist. Ids are minted in file order. Any bad item (unknown kind, bad date, unknown ref or link uid, a cycle)
+ALREADY exist, or take `"@<ref>"` (the same as `parentRef`/`dependsOnRefs`), `"@prev"` (the item just before in the
+file) or `"title:<text>"` (the ONE existing item with that title, trimmed, any case; none or several are refused with
+the candidates listed). Ids are minted in file order. Any bad item (unknown kind, bad date, unknown ref or link uid, a cycle)
 refuses the whole file and nothing is written.
+
+### Naming an item you have not got the id of (b1162)
+
+Ids are minted when the item is written, so dependents of a NEW item belong in the same call: `board add --from-file`
+(`"ref"` + `"@ref"` / `"@prev"`, above) or `board apply` (below). A single `board add` makes one item, so it has no
+earlier item of the same call: `--depends @prev` (or any `@name`) is refused with a pointer to these two, rather than
+guessing "the newest item on the board" (another agent or person may have added one meanwhile, and a wrong dependency
+is silent). For an EXISTING item whose id you do not know, `--parent` and `--depends` take `title:<text>`:
+
+```
+$ c4mp board add --title "Page tests" --kind task --board main --depends "title:Login page" --repo .
+add to board 'main':
+  id: b5
+  title: Page tests
+  kind: task
+  status: planned
+  dependsOn: b3
+  created: 2026-12-08
+dry run: nothing written. Add --yes to apply.
+$ c4mp board add --title "Y" --kind task --board main --depends "title:Write tests" --repo .
+error: --depends 'title:Write tests' matches 2 items; use the id
+  b2  main  Write tests
+  b4  other  write tests
+$ c4mp board add --title "Y" --kind task --board main --depends @prev --repo .
+error: --depends '@prev': a single board add makes one item, so there is no item made before it in the same call. Put the items in one file: c4mp board add --from-file items.json ("ref" + "@prev") or c4mp board apply ops.json; or use the id (or title:<text>)
+```
+
+### The ops file (`board apply`)
+
+`board apply` runs many board changes from one file, as `plan apply` does for the plan: every op is checked on the
+board as the ops before it left it, then the result is written ONCE (the same guarded, atomic writer). One bad op
+refuses the whole batch as `ops[i]: <reason>` (i from 0) and nothing is written.
+
+```
+{ "schemaVersion": 1, "ops": [
+  { "op": "add", "ref": "api", "title": "Login API", "kind": "task", "board": "sprint-s12", "tags": "auth" },
+  { "op": "add", "title": "Login page", "kind": "feature", "board": "sprint-s12", "depends": "@api" },
+  { "op": "set", "id": "@api", "status": "in-progress", "addTag": ["backend"] },
+  { "op": "link", "id": "@api", "target": "app.api" },
+  { "op": "move", "id": "b5", "board": "backlog" },
+  { "op": "remove", "id": "b9" } ] }
+```
+Ops: `add`, `set`, `link`, `unlink`, `remove`, `move`, `create`, `rename`, `archive`, `unarchive`, `delete`,
+`group-add`, `group-remove`, `group-order`, `docs-rename` (`old`, `new`). The keys are the argument and option names of that command, camelCase
+(`addTag`, `appendDescription`) or as on the command line (`add-tag`): `id` for the item of set, link, unlink, remove
+and move; `target` for link and unlink; `board` for move, create, rename, archive, unarchive, delete; `name` (and
+`id` = the new id) for rename; `name` for the group ops, `names` (a list) for `group-order`. Repeatable options
+(`addTag`, `doc`, ...) take a list or one string; `depends`, `tags`, `link` a comma string or a list. A key the
+command does not have is refused with the closest name.
+
+Ids are minted, so an `add` may carry `"ref": "<name>"` and a later op names that new item as `@<name>` (in `id`,
+`parent`, `depends`, `addDepends`, `removeDepends`); `@prev` is the item of the add just before. An op already done
+is skipped with a note, so running the same file again changes nothing: `add` when the board already has an item
+with the same title and kind (its `@ref` then names that item), `set` with the same values, a link that is there,
+an unlink, remove or delete of something already gone, a board or group that already exists. Not every op can tell
+(an `appendDescription` appends again). `-` reads the file from stdin; `--json` lists the new ids under `minted`
+with their `ref`. On a copy of this repo's own board (1169 items) 17 ops took 145 ms as one `board apply` and 650 ms
+as 17 single commands.
+
+### Quick add from plain lines (`board quick-add`)
+
+For a checklist, writing JSON is slow. `board quick-add` takes one item per line and hands the items to the
+`board apply` engine (an `add` op per line), so the rules are the same: one dry run, ONE write with `--yes`, all or
+nothing, and running the same lines again adds nothing (an item with the same title and kind on that board is
+already there).
+
+```
+title | owner | priority | depends
+```
+- Every field after the title is optional; an empty field is not set. A title cannot hold `|`.
+- Blank lines and lines starting with `#` are skipped. Line numbers count every line of the file.
+- `priority`: `high`, `medium` or `low`. `owner`: free text.
+- `depends`: a comma list of ids, `@prev` (the item line just before), `@<n>` (the item on line `n` of this file, an
+  earlier line) and `title:<text>` (the one item with that title).
+- A line indented 2 spaces more than the item line above it is a CHILD of it (its `parent`); deeper levels work the
+  same way. Tabs and odd indents are refused.
+- `[kind]` before the title sets the kind of that line (else `--kind`, default `task`). A markdown list marker `- ` or
+  `* ` and a task box `[ ]` are dropped; `[x]` makes the item `done`.
+- `--board` names the board of every item (default: the only open board; a new id creates it).
+
+A bad line refuses all as `line N: <reason>` and nothing is written. `-` reads the lines from stdin; `--json` lists
+the new ids under `minted` with their `line`.
+
+Example 1, a checklist file (`c4mp board quick-add items.txt --board sprint-s12 --yes`):
+```
+# sprint s12
+Login API | K | high
+  Token refresh | | low
+[bug] Login page 500 | | | @2, title:Session store
+- [x] Write the plan | K
+- [ ] Review | | medium | @prev, b12
+```
+Line 2 is a task owned by K with priority high; line 3 is its child; line 4 is a bug that depends on line 2 and on
+the existing item titled "Session store"; line 5 is added as done; line 6 depends on line 5 and on b12.
+
+Example 2, from stdin:
+```
+printf 'Fix header | K\nFix footer | | | @prev\n' | c4mp board quick-add - --board main --yes
+```
 
 ### What makes a change refuse
 

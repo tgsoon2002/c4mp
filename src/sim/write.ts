@@ -9,6 +9,7 @@ import { commitFileSet } from '../util/fsCommit';
 import type { FileChange } from '../util/fsCommit';
 import { log, timed } from '../log';
 import { CMD_NAME } from '../constants';
+import { withProjectWriteLock } from '../util/writeLock';
 
 const TAG = 'sim-write';
 
@@ -95,7 +96,8 @@ export function applySimWrites(project: ProjectPaths, plan: SimWritePlan, extra?
   };
   const extraPaths = new Set(extraChanges.map((f) => f.path));
   const verify = (file: string, text: string): string | null => (extraPaths.has(file) ? extra!.verify(file, text) : simVerify(file, text));
-  const result = timed('write sims', () => commitFileSet(changes, verify));
+  // b715: the sim files (and the plan files of a sim apply) are checked and written under the project write lock.
+  const result = timed('write sims', () => withProjectWriteLock(project.projectDir, () => commitFileSet(changes, verify)));
   if (result.ok) {
     log(TAG, 'written', { files: changes.length });
     return;

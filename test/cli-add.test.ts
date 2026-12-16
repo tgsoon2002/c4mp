@@ -3,6 +3,8 @@ import * as path from 'path';
 import { runCli } from './helpers/runCli';
 import { runPlanCli, makeRepo, listing, writeSource } from './helpers/planEditHarness';
 import { runCheck } from '../src/query/check';
+import { requireProject } from '../src/outputs';
+import { simFileFor } from '../src/sim/load';
 import { parsePlan } from '../src/plan/parser';
 import { findPlanFiles } from '../src/plan/files';
 import { loadConfig } from '../src/config';
@@ -31,7 +33,6 @@ beforeEach(() => {
   repo = makeRepo('c4mp-add-', { 'a.c4': PLAN });
   linkBilling = writeSource(repo.root, repo.planDir, 'src/billing.ts', 'export function chargeCard(): void {}\n');
 });
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const add = (...args: string[]) => runPlanCli(['plan', 'add', ...args, '--repo', repo.root]);
 const planBytes = () => fs.readFileSync(repo.files['a.c4']);
@@ -256,21 +257,17 @@ describe('c4mp plan add', () => {
 
   it('a plan file outside .c4mp/ is refused (dry run too) without --force', async () => {
     const outside = makeRepo('c4mp-add-out-', {});
-    try {
-      fs.mkdirSync(path.join(outside.root, 'docs'));
-      const file = path.join(outside.root, 'docs', 'x.c4');
-      fs.writeFileSync(file, PLAN);
-      const args = ['plan', 'add', 'component', 'Billing', '--parent', 'api', '--repo', outside.root];
-      const dry = await runPlanCli(args);
-      expect(dry.code).toBe(1);
-      expect(dry.stderr).toContain('error: outside-c4pm: outside .c4mp/ (use --force): docs/x.c4');
-      expect((await runPlanCli([...args, '--yes'])).code).toBe(1);
-      expect(fs.readFileSync(file, 'utf-8')).toBe(PLAN);
-      expect((await runPlanCli([...args, '--yes', '--force'])).code).toBe(0);
-      expect(fs.readFileSync(file, 'utf-8')).toContain('Billing = component');
-    } finally {
-      fs.rmSync(outside.root, { recursive: true, force: true });
-    }
+    fs.mkdirSync(path.join(outside.root, 'docs'));
+    const file = path.join(outside.root, 'docs', 'x.c4');
+    fs.writeFileSync(file, PLAN);
+    const args = ['plan', 'add', 'component', 'Billing', '--parent', 'api', '--repo', outside.root];
+    const dry = await runPlanCli(args);
+    expect(dry.code).toBe(1);
+    expect(dry.stderr).toContain('error: outside-c4pm: outside .c4mp/ (use --force): docs/x.c4');
+    expect((await runPlanCli([...args, '--yes'])).code).toBe(1);
+    expect(fs.readFileSync(file, 'utf-8')).toBe(PLAN);
+    expect((await runPlanCli([...args, '--yes', '--force'])).code).toBe(0);
+    expect(fs.readFileSync(file, 'utf-8')).toContain('Billing = component');
   });
 
   it('b210: store > record > field > nested field, --meta repeatable; storage parents enforced; plan show names the word', async () => {
@@ -341,14 +338,67 @@ describe('c4mp plan add', () => {
 
   it('no plan: exit 1 with the generate-c4 hint, nothing created', async () => {
     const none = makeRepo('c4mp-add-none-', {});
-    try {
-      const listed = listing(none.root);
-      const r = await runPlanCli(['plan', 'add', 'component', 'X', '--parent', 'api', '--repo', none.root]);
-      expect(r.code).toBe(1);
-      expect(r.stderr).toContain('no .c4 files found; run c4mp plan generate to start a plan');
-      expect(listing(none.root)).toEqual(listed);
-    } finally {
-      fs.rmSync(none.root, { recursive: true, force: true });
-    }
+    const listed = listing(none.root);
+    const r = await runPlanCli(['plan', 'add', 'component', 'X', '--parent', 'api', '--repo', none.root]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('no .c4 files found; run c4mp plan generate to start a plan');
+    expect(listing(none.root)).toEqual(listed);
+  });
+});
+
+describe('b1098: a dry run prints the uid --yes writes', () => {
+  const json = async (...args: string[]) => {
+    const r = await add(...args, '--json');
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('');
+    return JSON.parse(r.stdout) as { dryRun: boolean; written: boolean; files: unknown; target: { uid: string; fqn: string } };
+  };
+
+  it.each([
+    ['component', 'NewOne', 'app.api.NewOne'],
+    ['screen', 'Home', 'app.api.Home'],
+  ] as const)('plan add %s: two dry runs and --yes agree', async (kind, name, fqn) => {
+    const a = await json(kind, name, '--parent', 'api');
+    const b = await json(kind, name, '--parent', 'api');
+    expect(b.files).toEqual(a.files);
+    expect(b.target).toEqual(a.target);
+    expect(a.target.uid).toMatch(/^[0-9a-f-]{36}$/);
+    expect(a.dryRun).toBe(true);
+    const yes = await json(kind, name, '--parent', 'api', '--yes');
+    expect(yes.files).toEqual(a.files);
+    expect(yes.target).toEqual(a.target);
+    expect(yes.dryRun).toBe(false);
+    expect(yes.written).toBe(true);
+    expect(reparse().elements.find(e => e.id === fqn)!.metadata.uid).toBe(a.target.uid);
+  });
+
+  it('two different elements get different uids', async () => {
+    const one = await json('component', 'NewOne', '--parent', 'api');
+    const two = await json('component', 'NewTwo', '--parent', 'api');
+    expect(one.target.uid).not.toBe(two.target.uid);
+    expect((await add('component', 'NewOne', '--parent', 'api', '--yes')).code).toBe(0);
+    const after = await json('component', 'NewTwo', '--parent', 'api');
+    expect(after.target.uid).not.toBe(one.target.uid);
+  });
+
+  it('an add after a remove reuses the uid only when nothing still names it', async () => {
+    const first = await json('component', 'NewOne', '--parent', 'api');
+    const uid = first.target.uid;
+    expect((await add('component', 'NewOne', '--parent', 'api', '--yes')).code).toBe(0);
+    expect(reparse().elements.find(e => e.id === 'app.api.NewOne')!.metadata.uid).toBe(uid);
+    const removed = runCli(['plan', 'remove', 'app.api.NewOne', '--repo', repo.root, '--yes']);
+    expect(removed.status).toBe(0);
+    expect((await json('component', 'NewOne', '--parent', 'api')).target.uid).toBe(uid);
+
+    const sim = simFileFor(requireProject(repo.root), 's-1');
+    fs.mkdirSync(path.dirname(sim), { recursive: true });
+    fs.writeFileSync(sim, JSON.stringify({ schemaVersion: 1, id: 's-1', kind: 'flow', title: 'Keep', steps: [{ target: uid, view: 'arch' }] }) + '\n');
+    const blocked = await json('component', 'NewOne', '--parent', 'api');
+    expect(blocked.target.uid).not.toBe(uid);
+    expect(blocked.target.uid).toMatch(/^[0-9a-f-]{36}$/);
+    const yes = await json('component', 'NewOne', '--parent', 'api', '--yes');
+    expect(yes.target).toEqual(blocked.target);
+    expect(yes.files).toEqual(blocked.files);
+    expect(reparse().elements.find(e => e.id === 'app.api.NewOne')!.metadata.uid).toBe(blocked.target.uid);
   });
 });

@@ -8,9 +8,10 @@ import { elementsOf, fileOf, queryBaseOf } from './context';
 import type { QueryBase, QueryContext } from './context';
 import { scanExtensions } from '../pipeline';
 import { QueryError } from './errors';
-import { explainOwner, ownerByPathClaims, ownerOf } from './owner';
+import { explainOwner, ownerByPathClaims, ownerOf, ownerOfElement } from './owner';
+import { valuesNamed } from '../languages/treesitter';
 import type { OwnerExplanation, OwnerRef } from './owner';
-import { splitLines } from '../util/text';
+import { errorText, splitLines } from '../util/text';
 import { codeElementTests } from './itemTests';
 import type { ShownTestsReport } from './itemTests';
 
@@ -27,6 +28,11 @@ export interface ShowResult {
   startLine: number;
   /** Last line returned (after clamping to the end of file and to maxLines). `startLine - 1` when `code` is empty. */
   endLine: number;
+  /**
+   * b1175: last line of the target itself (an element's end, a range's end or the file's last line, clamped to the
+   * file). Equal to `endLine` unless `truncated`: then the target goes on past what was returned.
+   */
+  targetEndLine: number;
   /** Lines in the whole file (a trailing newline does not add an empty last line). */
   totalLines: number;
   owner: OwnerRef;
@@ -58,7 +64,7 @@ export function resolveInsideRepo(ctx: Pick<QueryContext, 'repoRoot'>, rel: stri
   try {
     real = fs.realpathSync(abs);
   } catch (err) {
-    throw new QueryError('scan-failed', `Cannot read '${rel}': ${err instanceof Error ? err.message : String(err)}`);
+    throw new QueryError('scan-failed', `Cannot read '${rel}': ${errorText(err)}`);
   }
   if (!real.startsWith(root + path.sep)) refuse();
   return real;
@@ -91,7 +97,7 @@ export function readStructureFile(base: QueryBase, rel: string, target: string):
   try {
     text = fs.readFileSync(real, 'utf8');
   } catch (err) {
-    throw new QueryError('scan-failed', `Cannot read '${rel}': ${err instanceof Error ? err.message : String(err)}`);
+    throw new QueryError('scan-failed', `Cannot read '${rel}': ${errorText(err)}`);
   }
   const read = reader(text, rel);
   return { file: rel, lines: splitLines(text, { keepEol: false }), nodes: nameStructure(read.nodes), parseError: read.parseError, owner: ownerByPathClaims(view, rel) };
@@ -105,11 +111,12 @@ function checkedRange(lines: { start: number; end: number }): { start: number; e
 }
 
 /** Lines start..end of a file (end clamped to the file and to `limit` lines); a range that starts past the end is invalid. */
-function cutLines(lines: string[], file: string, isRange: boolean, start: number, end: number, limit: number): { code: string[]; truncated: boolean } {
+function cutLines(lines: string[], file: string, isRange: boolean, start: number, end: number, limit: number): { code: string[]; truncated: boolean; targetEndLine: number } {
   if (isRange && start > lines.length) throw new QueryError('invalid', `Range starts at line ${start} but '${file}' has ${lines.length} lines`);
   const lastWanted = Math.min(end, lines.length);
   const lastReturned = Math.min(lastWanted, start + limit - 1);
-  return { code: lines.length === 0 ? [] : lines.slice(start - 1, lastReturned), truncated: lastReturned < lastWanted };
+  const code = lines.length === 0 ? [] : lines.slice(start - 1, lastReturned);
+  return { code, truncated: lastReturned < lastWanted, targetEndLine: Math.max(lastWanted, start + code.length - 1) };
 }
 
 /** b683: showTarget for a structure file: the whole file, a #L range or the node named `link.name`. */
@@ -130,10 +137,10 @@ function showStructure(sf: StructureFile, link: PlanLink, limit: number): ShowRe
     start = node.startLine;
     end = node.endLine;
   }
-  const { code, truncated } = cutLines(sf.lines, sf.file, targetKind === 'range', start, end, limit);
+  const { code, truncated, targetEndLine } = cutLines(sf.lines, sf.file, targetKind === 'range', start, end, limit);
   return {
     path: sf.file, targetKind, ...(node ? { name: node.name, elementKind: node.kind } : {}),
-    startLine: start, endLine: start + code.length - 1, totalLines: sf.lines.length, owner: sf.owner, code, truncated,
+    startLine: start, endLine: start + code.length - 1, targetEndLine, totalLines: sf.lines.length, owner: sf.owner, code, truncated,
   };
 }
 
@@ -186,7 +193,8 @@ export function showTarget(on: QueryBase | QueryContext, target: string, opts: {
     targetKind = 'range';
     ({ start, end } = checkedRange(link.lines));
   } else if (link.name !== null) {
-    const matches = elementsOf(ctx, file, link.name);
+    const named = elementsOf(ctx, file, link.name);
+    const matches = named.length > 0 ? named : valuesNamed(file, link.name);
     if (matches.length === 0) throw new QueryError('not-found', `No function, class or method '${link.name}' in '${file.file}'`);
     if (matches.length > 1) {
       throw new QueryError(
@@ -206,26 +214,28 @@ export function showTarget(on: QueryBase | QueryContext, target: string, opts: {
   try {
     text = fs.readFileSync(real, 'utf8');
   } catch (err) {
-    throw new QueryError('scan-failed', `Cannot read '${file.file}': ${err instanceof Error ? err.message : String(err)}`);
+    throw new QueryError('scan-failed', `Cannot read '${file.file}': ${errorText(err)}`);
   }
   const lines = splitLines(text, { keepEol: false });
   const totalLines = lines.length;
   if (element && element.endLine > totalLines) {
     throw new QueryError('scan-failed', `'${file.file}' has ${totalLines} lines but '${element.name}' ends at line ${element.endLine} (file changed since the scan)`);
   }
-  const { code, truncated } = cutLines(lines, file.file, targetKind === 'range', start, end, limit);
+  const { code, truncated, targetEndLine } = cutLines(lines, file.file, targetKind === 'range', start, end, limit);
 
-  const owner = ownerOf(ctx, file.file, element?.name);
-  const tests = element ? codeElementTests(ctx, file.file, element.name) : null;
+  const isValue = element?.kind === 'value';
+  const owner = element ? ownerOfElement(ctx, file.file, element) : ownerOf(ctx, file.file);
+  const tests = element && !isValue ? codeElementTests(ctx, file.file, element.name) : null;
   return {
     path: file.file,
     targetKind,
     ...(element ? { name: element.name, elementKind: element.kind } : {}),
     startLine: start,
     endLine: start + code.length - 1,
+    targetEndLine,
     totalLines,
     owner,
-    ...(element ? { how: explainOwner(ctx, file.file, element.name) } : {}),
+    ...(element && !isValue ? { how: explainOwner(ctx, file.file, element.name) } : {}),
     ...(element?.stub ? { stub: element.stub } : {}),
     code,
     truncated,

@@ -43,8 +43,10 @@ function itemOut(i: BoardItem): Record<string, unknown> {
   }
   if (i.outcome) o.outcome = i.outcome;
   if (i.size !== undefined) o.size = i.size;
-  // unknown keys from a newer file: kept, written last in their original order (never overwrite a known key)
-  for (const [k, v] of Object.entries(i.extra ?? {})) if (!(k in o)) Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+  // unknown keys from a newer file: kept, written last in their original order (never overwrite a known key).
+  // Own-key test, not `in` (b778): a key named like an Object.prototype member (constructor, toString, __proto__)
+  // must survive; defineProperty keeps __proto__ an own key instead of setting the prototype.
+  for (const [k, v] of Object.entries(i.extra ?? {})) if (!Object.prototype.hasOwnProperty.call(o, k)) Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
   return o;
 }
 

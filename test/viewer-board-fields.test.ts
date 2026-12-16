@@ -1,19 +1,12 @@
 import { boardPage, sampleBoard, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
-import { serializeText } from './helpers/viewer-harness';
-import type { FakeEl } from './helpers/viewer-harness';
+import { byClass as all, type FakeEl, serializeText } from './helpers/viewer-harness';
 
 // P16-B43: description, docs, outcome, size, and the kinds decision / question in the viewer (fake DOM).
 
 let p: BoardPage;
 let B: any;
 
-const all = (root: FakeEl, cls: string): FakeEl[] => {
-  const out: FakeEl[] = [];
-  const walk = (n: FakeEl) => (n.children || []).forEach(c => { if (c.classList && c.classList.contains(cls)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
 const tag = (root: FakeEl, name: string): FakeEl[] => {
   const out: FakeEl[] = [];
   const walk = (n: FakeEl) => (n.children || []).forEach(c => { if (c.tagName === name) out.push(c); walk(c); });

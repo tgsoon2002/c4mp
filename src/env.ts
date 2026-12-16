@@ -17,3 +17,8 @@ export function noteOnce(key: string, text: string): void {
   if (process.argv.includes('--json') || readEnv('NO_NOTES') === '1') return;
   process.stderr.write(text + '\n');
 }
+
+/** b1031: mark `key` as already shown, so noteOnce prints nothing for it in this process (other keys are not touched). */
+export function muteNote(key: string): void {
+  noted.add(key);
+}

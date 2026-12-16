@@ -109,6 +109,49 @@ describe('edit engine (Phase 32 ED-1)', () => {
     expect(edit(code, file, role, target, op, text)).toBe(expected);
   });
 
+  describe('values (b681)', () => {
+    const VAL = [
+      '/** The handler. */',
+      'export const h = defineLanguage({',
+      '  a: 1,',
+      '});',
+      '',
+      'export const TABLE = [1, 2];',
+      '',
+      'function dup() { return 1; }',
+      'export const dup = 2;',
+      '',
+    ].join('\n');
+    it.each<[string, string, Op, string, string]>([
+      ['replace a value by name swaps its whole statement lines', 'h', 'replace', 'export const h = 1;\n', spliced(VAL, 2, 4, ['export const h = 1;'])],
+      ['remove a value drops its lines and its doc comment', 'h', 'remove', '', spliced(VAL, 1, 4, [])],
+      ['insert after a value (blank-line padding is the service\'s paddedInsert)', 'TABLE', 'after', 'const x = 1;', spliced(VAL, 7, 6, ['const x = 1;'])],
+      ['insert before a value', 'TABLE', 'before', '// top', spliced(VAL, 6, 5, ['// top'])],
+    ])('%s', (_label, target, op, text, expected) => {
+      expect(edit(VAL, 'a.ts', undefined, target, op, text)).toBe(expected);
+    });
+
+    it('a name that is a function and a value: the function wins, name#2 reaches the value', () => {
+      const { outline } = extractParsed(ts, 'a.ts', VAL, false);
+      const lines = splitLines(VAL, { keepEol: false });
+      expect(elementSpan(outline, lines, 'dup').element.kind).toBe('function');
+      const second = elementSpan(outline, lines, 'dup#2');
+      expect(second).toMatchObject({ start: 9, end: 9 });
+    });
+
+    it('elementSpan finds a Python module-level X = [...] statement span', () => {
+      const py = getHandlers(['python'])[0];
+      const code = 'X = [\n    1,\n    2,\n]\n';
+      const { outline } = extractParsed(py, 'm.py', code, false);
+      expect(elementSpan(outline, splitLines(code, { keepEol: false }), 'X')).toMatchObject({ start: 1, end: 4 });
+    });
+
+    it('elementSpan not-found for an unknown name is still not-found', () => {
+      const { outline } = extractParsed(ts, 'a.ts', VAL, false);
+      expect(() => elementSpan(outline, splitLines(VAL, { keepEol: false }), 'nope')).toThrow(expect.objectContaining({ code: 'not-found' }) as unknown as Error);
+    });
+  });
+
   it('widens a describe block (a TestBlock) to its statement', () => {
     const { outline } = extractParsed(ts, 'a.test.ts', TEST, false, 'test');
     const block = outline.testBlocks?.find((b) => b.kind === 'describe' && b.name === 'box');

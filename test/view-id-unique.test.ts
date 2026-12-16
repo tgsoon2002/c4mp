@@ -1,9 +1,9 @@
-import { parseC4 } from '../src/plan/parser';
 import { buildViewModel } from '../src/view/model';
 import { SYSTEM_ID_QUALIFIER } from '../src/names';
 import { buildSnapshot } from '../src/snapshot/build';
-import { Plan, BuildInput, Container, FileOutline, SnapshotMeta, ViewNode, ViewModel, Component } from '../src/types';
+import { ViewNode, ViewModel } from '../src/types';
 import { log } from '../src/log';
+import { allNodes, container, fn, outline, planFrom as planAt, snapshotFor, snapshotInput } from './helpers/viewModelBuild';
 
 // P13-BUG-id-collision: node ids are unique across the whole tree even when the system id
 // (toId(repoName)) equals a container id. Real parser + real snapshot builder.
@@ -23,37 +23,20 @@ const C4_TEXT = [
   '}',
 ].join('\n');
 
-const fn = (name: string, s: number, e: number) => ({ name, kind: 'function' as const, startLine: s, endLine: e, lineCount: e - s + 1 });
-const OUTLINES: FileOutline[] = [
-  { file: 'src/util.ts', lineCount: 20, parseError: false, elements: [fn('formatDate', 1, 5), fn('other', 7, 12)] },
-  { file: 'src/order.ts', lineCount: 5, parseError: false, elements: [fn('createOrder', 1, 5)] },
-];
-const meta = (repoName: string) =>
-  ({ tool: 'c4pm@0.1.0', repoPath: '/test/repo', repoName, createdAt: '2026-01-01T00:00:00.000Z', git: null }) as SnapshotMeta;
-const container = (id: string): Container[] => [{ id, name: id, path: '.', tech: 'Node.js', manifest: 'package.json' }];
-
-function planFrom(text: string): Plan {
-  const r = parseC4(text, 'arch.c4');
-  return { files: ['arch.c4'], elements: r.elements.sort((a, b) => a.id.localeCompare(b.id)), relations: r.relations, issues: r.issues };
-}
-
-function allIds(n: ViewNode, out: string[] = []): string[] {
-  out.push(n.id);
-  n.children.forEach((c) => allIds(c, out));
-  return out;
-}
+const OUTLINES = [outline('src/util.ts', [fn('formatDate', 1, 5), fn('other', 7, 12)], 20), outline('src/order.ts', [fn('createOrder', 1, 5)])];
+const scan = (repoName: string, containerId: string) => ({ meta: { repoName }, containers: [container(containerId, containerId)], outlines: OUTLINES });
+const planFrom = (text: string) => planAt(text, 'arch.c4');
+const allIds = (n: ViewNode): string[] => allNodes(n).map((x) => x.id);
 
 function claimModel(repoName: string, containerId: string): ViewModel {
   // Phase 34 F1: the scanned container must hold code to be drawn, so the plan container carries its id (they are one box).
   const plan = planFrom(C4_TEXT.replace("api = container 'API'", `${containerId} = container 'API'`));
-  const input: BuildInput = { meta: meta(repoName), containers: container(containerId), components: [], outlines: OUTLINES, imports: [], componentEdges: [], fileEdges: [] };
-  return buildViewModel(buildSnapshot(input, plan), 's', plan);
+  return buildViewModel(snapshotFor(plan, scan(repoName, containerId)), 's', plan);
 }
 
 function folderModel(repoName: string, containerId: string): ViewModel {
-  const comp: Component = { id: `${containerId}/_root`, name: 'Root files', containerId, path: '.', files: ['src/util.ts', 'src/order.ts'] };
-  const input: BuildInput = { meta: meta(repoName), containers: container(containerId), components: [comp], outlines: OUTLINES, imports: [], componentEdges: [], fileEdges: [] };
-  return buildViewModel(buildSnapshot(input), 's');
+  const components = [{ id: `${containerId}/_root`, name: 'Root files', containerId, path: '.', files: ['src/util.ts', 'src/order.ts'] }];
+  return buildViewModel(buildSnapshot(snapshotInput({ ...scan(repoName, containerId), components })), 's');
 }
 
 describe('whole-tree id uniqueness (P13-BUG-id-collision)', () => {
@@ -103,8 +86,7 @@ describe('whole-tree id uniqueness (P13-BUG-id-collision)', () => {
   it('claim mode: a qualified system still maps to its plan element by the bare id (meta)', () => {
     const text = C4_TEXT.replace("api = container 'API'", "files-demo = container 'API'").replace("app = system 'App' {", "app = system 'Files Demo' {\n    metadata {\n      status 'live'\n    }");
     const plan = planFrom(text);
-    const input: BuildInput = { meta: meta('files-demo'), containers: container('files-demo'), components: [], outlines: OUTLINES, imports: [], componentEdges: [], fileEdges: [] };
-    const model = buildViewModel(buildSnapshot(input, plan), 's', plan);
+    const model = buildViewModel(snapshotFor(plan, scan('files-demo', 'files-demo')), 's', plan);
     expect(model.root.id).toBe('files-demo' + SYSTEM_ID_QUALIFIER);
     expect(model.root.meta).toEqual({ status: 'live' });
   });

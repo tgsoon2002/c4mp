@@ -13,8 +13,11 @@ import { listC4Files as listPlanFiles } from '../plan/files';
 import { parsePlan as parsePlanFiles } from '../plan/parser';
 import { c4ElementId } from '../names';
 import { writeAtomic } from '../util/fsAtomic';
+import { withProjectWriteLock } from '../util/writeLock';
 import { addTargetOf } from '../c4/editAdd';
 import { addStoreText, freeId, ownerContainer } from '../c4/storeGenerate';
+import { derivedUid } from '../util/uid';
+import { firstFreeDerivedUid, planShape, referencedUids } from './planOps';
 import type { NewStore } from '../c4/storeGenerate';
 import { scanStoreHits, listStoreFiles, readPlanStores, storeCovers } from '../schema/storeScan';
 import type { StoreHit } from '../schema/storeScan';
@@ -23,6 +26,7 @@ import { openProject } from '../scan/project';
 import type { C4pmConfig, Plan } from '../types';
 import { cmdError, failedReport, loadPlanState, resolveTarget, runWrite } from './planState';
 import type { PlanState, WriteReport } from './planState';
+import { errorText } from '../util/text';
 
 // --- plan generate (arch) ------------------------------------------------------------------------------------
 
@@ -46,6 +50,13 @@ export interface GeneratePlanResult {
  * (throws AnchorNotFoundError, init hint, before anything is written). Writes the files at once. Errors are thrown.
  */
 export function generatePlan(repo: string, cli: Partial<C4pmConfig>, opts: GeneratePlanOptions = {}): GeneratePlanResult {
+  // b714/b1111: read the plan, scan and write every file under the project write lock, so a plan edit can neither be
+  // lost (written between our read and our write) nor read a half-written set of files.
+  const { project } = openProject(path.resolve(repo), cli);
+  return withProjectWriteLock(project?.projectDir, () => generatePlanLocked(repo, cli, opts));
+}
+
+function generatePlanLocked(repo: string, cli: Partial<C4pmConfig>, opts: GeneratePlanOptions): GeneratePlanResult {
   const repoRoot = path.resolve(repo);
   const { config, project: planProject } = openProject(repoRoot, cli);
 
@@ -152,6 +163,14 @@ export function generateStorageView(repo: string, cli: Partial<C4pmConfig>, opts
 
   let texts = state.texts;
   const added: { fqn: string; records: number }[] = [];
+  // b1098: one derived uid per element from the plan as read, so the dry run and --yes agree. Uids minted earlier in this run count as taken.
+  const takenUids = referencedUids(state);
+  const storeSeed = derivedUid(planShape(state.plan));
+  const mintStoreUid = (fqn: string): string => {
+    const uid = firstFreeDerivedUid(takenUids, `plan store ${storeSeed} ${fqn}`);
+    takenUids.add(uid);
+    return uid;
+  };
   const usedByContainer = new Map<string, Set<string>>();
   for (const hit of hits) {
     const where = hit.source ?? '.';
@@ -178,9 +197,9 @@ export function generateStorageView(repo: string, cli: Partial<C4pmConfig>, opts
     if (fileText === undefined) return fail(cmdError('invalid', `the file of ${owner.id} is not a plan file read by this command: ${file}`));
     let made: ReturnType<typeof addStoreText>;
     try {
-      made = addStoreText(fileText, owner.id, newStoreFor(hit, used), target.extendIndex !== null ? { extendIndex: target.extendIndex } : undefined);
+      made = addStoreText(fileText, owner.id, newStoreFor(hit, used), target.extendIndex !== null ? { extendIndex: target.extendIndex } : undefined, mintStoreUid);
     } catch (err) {
-      return fail(cmdError('invalid', `${hit.reader} (${where}): ${err instanceof Error ? err.message : String(err)}`));
+      return fail(cmdError('invalid', `${hit.reader} (${where}): ${errorText(err)}`));
     }
     texts = new Map(texts).set(file, made.text);
     added.push({ fqn: made.fqn, records: made.records });

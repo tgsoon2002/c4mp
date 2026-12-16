@@ -1,46 +1,12 @@
 import fs from 'fs';
 import path from 'path';
-import vm from 'vm';
 import { buildKindWords } from '../src/view/kindWords';
-import { loadPanelScripts } from './helpers/panelScripts';
+import { runPanel } from './helpers/panelScripts';
+import { byClass, mk, text } from './helpers/viewer-harness';
 
 // P13-T12b: panel polish (summary counts, breadcrumb chips, meta pills, claim counts, Owns list).
-// Real viewer/panel.js in a vm with a minimal fake DOM.
+// Real viewer/panel.js in a vm on the shared fake DOM (runPanel).
 
-interface El {
-  tag: string; children: El[]; _classes: Set<string>; _text: string; _html: string; style: Record<string, string>;
-  onclick?: (ev?: unknown) => void; nodeType?: number; textContent: string; title: string;
-  appendChild(c: El): El; addEventListener(t?: string, fn?: unknown): void; focus(): void; classList: { add(c: string): void }; className: string; innerHTML: string;
-}
-
-function el(tag: string): El {
-  const e: El = {
-    tag, children: [], _classes: new Set(), _text: '', _html: '', style: {}, title: '',
-    appendChild(c) { e.children.push(c); return c; },
-    addEventListener() {},
-    focus() {},
-    classList: { add: (c: string) => { e._classes.add(c); } },
-    get className() { return [...e._classes].join(' '); },
-    set className(v: string) { e._classes = new Set(v.split(/\s+/).filter(Boolean)); },
-    get textContent() { return e._text; },
-    set textContent(v: string) { e._text = String(v); e.children = []; },
-    get innerHTML() { return e._html; },
-    set innerHTML(v: string) { e._html = String(v); e.children = []; },
-  };
-  return e;
-}
-
-function all(root: El, pred: (e: El) => boolean, out: El[] = []): El[] {
-  for (const c of root.children) { if (pred(c)) out.push(c); all(c, pred, out); }
-  return out;
-}
-function text(e: El): string {
-  return [e._text, ...e.children.map(c => (c.nodeType === 3 ? c._text : text(c)))].join(' ').replace(/\s+/g, ' ').trim();
-}
-const byClass = (p: El, cls: string) => all(p, e => e._classes.has(cls));
-
-const mk = (id: string, kind: string, name: string, children: any[], extra: object = {}): any =>
-  ({ id, kind, name, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false, ...extra });
 const fn = (id: string, name: string, file: string) => mk(id, 'function', name, [], { file, line: 2, endLine: 4 });
 
 function fixture() {
@@ -73,34 +39,10 @@ function fixture() {
 }
 
 function run() {
-  const panel = el('div');
-  const els: Record<string, El> = { panel, search: el('input'), 'search-results': el('div'), legend: el('div') };
-  let onSelect: (n: unknown) => void = () => {};
-  const sandbox: Record<string, any> = {
-    console: { ...console, debug: () => {}, warn: () => {}, log: () => {} },
-    Set, Map, Array, Object, String, Number, JSON, Math, RegExp,
-    document: {
-      getElementById: (id: string) => els[id] ?? null,
-      createElement: (t: string) => el(t),
-      createTextNode: (t: string) => { const n = el('#text'); n.nodeType = 3; n._text = t; return n; },
-      head: el('head'),
-      addEventListener: () => {},
-    },
-    getComputedStyle: () => ({ getPropertyValue: () => '#888' }),
-  };
-  sandbox.window = sandbox;
-  sandbox.C4PM_DATA = { ...fixture(), kindWords: buildKindWords() };   // b142: the chips come from the injected kind table (mode.js)
-  sandbox.C4PM_MAP = {
-    onSelect: (cb: (n: unknown) => void) => { onSelect = cb; },
-    flyTo: () => {}, select: () => {}, overlays: {}, setOverlay: () => {},
-  };
-  vm.createContext(sandbox);
-  // P20-T11 (b232): panel.js reads window.C4PM_SETTINGS, so the settings module runs first (as in the page)
-  loadPanelScripts(sandbox, { mode: true });
-  const api = sandbox.C4PM_DATA.root.children[0];
-  const orders = api.children[0];
-  const open = (n: any) => { panel.children.length = 0; onSelect(n); };
-  return { panel, open, api, orders };
+  const h = runPanel({ ...fixture(), kindWords: buildKindWords() }, { mode: true });   // b142: the chips come from the injected kind table (mode.js)
+  const api = h.sandbox.C4PM_DATA.root.children[0];
+  const open = (n: any) => { h.panel.children.length = 0; h.select(n); };
+  return { panel: h.panel, open, api, orders: api.children[0] };
 }
 
 describe('P13-T12b: panel polish', () => {

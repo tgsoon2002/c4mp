@@ -5,7 +5,6 @@ jest.mock('fs', () => {
   const actual = jest.requireActual('fs');
   return { ...actual, renameSync: jest.fn(actual.renameSync) };
 });
-import * as os from 'os';
 import * as path from 'path';
 import type { BoardFile } from '../src/types';
 import { boardFileFor } from '../src/board/load';
@@ -15,31 +14,15 @@ import { initProject } from '../src/init';
 import { requireProject } from '../src/outputs';
 import { addBoardItem, applyBoardChange, openBoard } from '../src/services/boardEdit';
 import type { ProjectPaths } from '../src/types';
+import { listing, makeTree, tmpDir } from './helpers/tmp';
+import { boardItem, oneBoardFile } from './helpers/boardItems';
 
-function tmp(prefix: string): string {
-  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-}
-
-/** Every path under dir, relative, sorted. */
-function listing(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (d: string) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const p = path.join(d, e.name);
-      out.push(path.relative(dir, p));
-      if (e.isDirectory()) walk(p);
-    }
-  };
-  walk(dir);
-  return out.sort();
-}
-
-const item = (id: string) => ({ id, title: 'T', kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [] });
-const file = (...ids: string[]): BoardFile => ({ schemaVersion: 1, boards: [{ id: 'main', name: 'Main', items: ids.map(item) }] });
+/** Every path under dir, relative, sorted (listing without the sizes). */
+const paths = (dir: string): string[] => listing(dir).map((l) => l.slice(0, l.lastIndexOf(':'))).sort();
+const file = (...ids: string[]): BoardFile => oneBoardFile(ids.map((id) => boardItem(id, { title: 'T' })));
 
 function repoWithProject(): { repo: string; project: ProjectPaths } {
-  const repo = tmp('c4pm-board-write-');
-  fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
+  const repo = makeTree(tmpDir('c4pm-board-write-'), { 'a.ts': 'export const a = 1;\n' });
   initProject(repo);
   return { repo, project: requireProject(repo) };
 }
@@ -47,10 +30,10 @@ function repoWithProject(): { repo: string; project: ProjectPaths } {
 describe('loadBoardForEdit', () => {
   it('a project without a board file gives an empty file and creates nothing', () => {
     const { repo, project } = repoWithProject();
-    const before = listing(repo);
+    const before = paths(repo);
     const { data } = loadBoardForEdit(project);
     expect(data).toEqual({ schemaVersion: 1, boards: [] });
-    expect(listing(repo)).toEqual(before);
+    expect(paths(repo)).toEqual(before);
   });
 
   it('a file with ANY parse issue throws and lists the issues (nothing is repaired)', () => {
@@ -71,21 +54,21 @@ describe('loadBoardForEdit', () => {
 describe('planBoardWrite + applyBoardWrite', () => {
   it('a plan changes nothing on disk', () => {
     const { repo, project } = repoWithProject();
-    const before = listing(repo);
+    const before = paths(repo);
     const plan = planBoardWrite(project, file('b1'));
     expect(plan.changed).toBe(true);
     expect(plan.before).toBeNull();
     expect(plan.path).toBe(boardFileFor(project));
-    expect(listing(repo)).toEqual(before);
+    expect(paths(repo)).toEqual(before);
   });
 
   it('apply writes exactly the board file', () => {
     const { repo, project } = repoWithProject();
-    const before = listing(repo);
+    const before = paths(repo);
     const plan = planBoardWrite(project, file('b1', 'b2'));
     applyBoardWrite(project, plan);
     expect(fs.readFileSync(plan.path, 'utf8')).toBe(serializeBoard(file('b1', 'b2')));
-    const added = listing(repo).filter((p) => !before.includes(p));
+    const added = paths(repo).filter((p) => !before.includes(p));
     expect(added).toEqual([path.relative(repo, path.dirname(plan.path)), path.relative(repo, plan.path)]);
     // second plan with the same data: unchanged, no write
     expect(planBoardWrite(project, file('b1', 'b2')).changed).toBe(false);
@@ -93,7 +76,7 @@ describe('planBoardWrite + applyBoardWrite', () => {
 
   it('a hand-built plan whose path is outside .c4pm is refused and nothing is written', () => {
     const { project } = repoWithProject();
-    const outside = path.join(tmp('c4pm-board-write-out-'), 'board.json');
+    const outside = path.join(tmpDir('c4pm-board-write-out-'), 'board.json');
     const plan = { path: outside, before: null, after: serializeBoard(file('b1')), changed: true };
     expect(() => applyBoardWrite(project, plan)).toThrow(/refusing to write/);
     expect(fs.existsSync(outside)).toBe(false);
@@ -131,7 +114,7 @@ describe('planBoardWrite + applyBoardWrite', () => {
     fs.writeFileSync(boardFileFor(project), other);       // a concurrent edit
     expect(() => applyBoardWrite(project, plan)).toThrow(/changed since it was read/);
     expect(fs.readFileSync(boardFileFor(project), 'utf8')).toBe(other);
-    expect(listing(path.dirname(boardFileFor(project))).filter((p) => p.endsWith('.tmp'))).toEqual([]);
+    expect(paths(path.dirname(boardFileFor(project))).filter((p) => p.endsWith('.tmp'))).toEqual([]);
   });
 
   it('a file created between load (no file) and write is refused', () => {
@@ -151,7 +134,7 @@ describe('planBoardWrite + applyBoardWrite', () => {
     const plan = planBoardWrite(project, file('b1', 'b2'));
     (fs.renameSync as jest.Mock).mockImplementationOnce(() => { throw new Error('rename boom'); });
     expect(() => applyBoardWrite(project, plan)).toThrow(/rename boom/);
-    expect(listing(path.dirname(plan.path)).filter((p) => p.endsWith('.tmp'))).toEqual([]);
+    expect(paths(path.dirname(plan.path)).filter((p) => p.endsWith('.tmp'))).toEqual([]);
     expect(fs.readFileSync(plan.path, 'utf8')).toBe(serializeBoard(file('b1')));
   });
 
@@ -165,15 +148,15 @@ describe('planBoardWrite + applyBoardWrite', () => {
 
 describe('Board editing (src/services/boardEdit.ts) finds the project and prepares .c4pm/', () => {
   it('no project (no .c4pm, no .git above) throws with the init hint', () => {
-    const bare = tmp('c4pm-board-write-bare-');
+    const bare = tmpDir('c4pm-board-write-bare-');
     expect(() => openBoard(bare)).toThrow(/c4mp init/);
   });
 
   it('a write writes .c4pm/.gitignore when it was absent', () => {
-    const repo = tmp('c4pm-board-write-anchor-');
+    const repo = tmpDir('c4pm-board-write-anchor-');
     fs.mkdirSync(path.join(repo, '.c4pm'));            // an anchor without .gitignore
     applyBoardChange(addBoardItem(repo, { title: 'T', kind: 'task' }));
     expect(fs.existsSync(path.join(repo, '.c4pm', '.gitignore'))).toBe(true);
-    expect(listing(repo).filter((p) => !p.startsWith('.c4pm'))).toEqual([]);   // nothing outside .c4pm
+    expect(paths(repo).filter((p) => !p.startsWith('.c4pm'))).toEqual([]);   // nothing outside .c4pm
   });
 });

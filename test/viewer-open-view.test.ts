@@ -1,5 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { byId, loadViewer } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 
 // P20-T5-G (b261): C4PM_OPEN opens a view in its own named window and shows a toast in #view-toast.
@@ -9,12 +8,11 @@ const BLOCKED = 'The browser blocked the new window - allow pop-ups for this pag
 
 function setup(open: (...a: unknown[]) => unknown, extraIds: string[] = ['view-toast']) {
   const calls: unknown[][] = [];
-  const h = runViewerScripts(renderViewHtml(loadSample()), {
+  const h = loadViewer(loadSample(), {
     extraIds,
     globals: { location: { href: HREF, hash: '#io' }, open: (...a: unknown[]) => { calls.push(a); return open(...a); } },
   });
-  const doc = h.sandbox.document as any;
-  return { h, calls, toast: doc.getElementById('view-toast'), run: (m: string) => (h.sandbox.window as any).C4PM_OPEN(m) };
+  return { h, calls, toast: byId(h, 'view-toast'), run: (m: string) => h.w.C4PM_OPEN(m) };
 }
 
 describe('C4PM_OPEN', () => {
@@ -55,6 +53,14 @@ describe('C4PM_OPEN', () => {
     const s = setup(() => ({ focus }), []);
     expect(() => s.run('io')).not.toThrow();
     expect(focus).toHaveBeenCalled();
+  });
+
+  it('b1268: a page of a GitHub repo keeps the repo in the address and in the name of the window', () => {
+    const s = setup(() => ({ focus() {} }));
+    Object.assign(s.h.w.C4PM_DATA, { keepHash: 'gh=octo/sample', stateName: 'github:gh=octo/sample' });
+    s.run('arch');
+    expect(s.calls[0].slice(0, 2)).toEqual(['file:///x.html?a=1#arch&bare&gh=octo/sample', 'c4pm-arch:github:gh=octo/sample']);
+    expect([s.h.w.C4PM_MODE.keepHash(''), s.h.w.C4PM_MODE.keepHash('#io')]).toEqual(['#arch&gh=octo/sample', '#io&gh=octo/sample']);
   });
 
   it('a throwing focus is not swallowed', () => {

@@ -9,6 +9,9 @@ import { isAlive } from './fileLock';
  * Phase 32 (ED-1): an existing file keeps its mode (a 0755 script stays executable), and a symlink stays a link:
  * the file it points to is written.
  * b725: a temp file that a killed writer left next to the target is removed first (removeStaleTemps).
+ * b1115: an existing file this process may not write (chmod 0444: the user's lock) is refused with writeError
+ * (`cannot write <file>: permission denied`) and left unchanged, as the plan write gate does; before, the rename
+ * replaced it silently.
  */
 export function writeAtomic(file: string, text: string, opts: { mode?: number } = {}): void {
   let target = file;
@@ -19,6 +22,15 @@ export function writeAtomic(file: string, text: string, opts: { mode?: number } 
   } catch {
     // A new file (or a dangling link, which realpath refuses): written as a plain new file.
     target = file;
+    mode = undefined;
+  }
+  // b1115: a read-only existing file is the user's lock: refuse it (the rename below would replace it anyway).
+  if (mode !== undefined) {
+    try {
+      fs.accessSync(target, fs.constants.W_OK);
+    } catch (err) {
+      throw writeError(file, err as NodeJS.ErrnoException);
+    }
   }
   removeStaleTemps(target);
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
@@ -78,8 +90,30 @@ const WRITE_REASONS: Record<string, string> = {
  * raw fs message, which names the temp file. The fs `code` is copied (callers can still test it) and `cause` is the raw error.
  */
 export function writeError(target: string, err: NodeJS.ErrnoException): Error {
-  const reason = (err.code !== undefined ? WRITE_REASONS[err.code] : undefined) ?? err.message;
-  const out = new Error(`cannot write ${target}: ${reason}`) as NodeJS.ErrnoException & { cause?: unknown };
+  return fsError('write', WRITE_REASONS, target, err);
+}
+
+/** b736: the reason text of a read failure, by fs error code (anything else keeps the raw message). */
+const READ_REASONS: Record<string, string> = {
+  EISDIR: 'it is a folder',
+  ENOENT: 'no such file',
+  ENOTDIR: 'no such file',
+  EACCES: 'permission denied',
+  EPERM: 'permission denied',
+};
+
+/**
+ * b736: the read twin of writeError: `cannot read <target>: it is a folder` instead of Node's
+ * "EISDIR: illegal operation on a directory, read" (no path) or a raw ENOENT. The fs `code` is copied, `cause` is the raw error.
+ */
+export function readError(target: string, err: NodeJS.ErrnoException): Error {
+  return fsError('read', READ_REASONS, target, err);
+}
+
+/** `cannot <verb> <target>: <reason>`, the reason by fs code from `reasons` (else the raw message); code copied, cause = err. */
+function fsError(verb: string, reasons: Record<string, string>, target: string, err: NodeJS.ErrnoException): Error {
+  const reason = (err.code !== undefined ? reasons[err.code] : undefined) ?? err.message;
+  const out = new Error(`cannot ${verb} ${target}: ${reason}`) as NodeJS.ErrnoException & { cause?: unknown };
   if (err.code !== undefined) out.code = err.code;
   out.cause = err;
   return out;

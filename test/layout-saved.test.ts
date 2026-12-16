@@ -2,28 +2,17 @@ import { layoutTree } from '../src/view/layoutTree';
 import { BEAN, HEAD, SLOT } from '../src/view/arrange';
 import { ViewNode } from '../src/types';
 import { buildView } from '../src/page/html';
+import { viewNode, allNodes as all } from './helpers/viewModelBuild';
+import { resetLogCache } from '../src/log';
 
 // P14-I5a: saved overrides (bean slot, region extra room) and the stale guard, applied only with { saved: true }.
 // Saved values are parent-local units. Helpers copied from layout-fit.test.ts.
 
 type Saved = NonNullable<ViewNode['savedLayout']>;
 
-const mk = (id: string, children: ViewNode[] = [], savedLayout?: Saved): ViewNode => ({
-  id,
-  kind: children.length > 0 ? 'container' : 'component',
-  name: id,
-  detail: '',
-  weight: 1,
-  children,
-  x: 0,
-  y: 0,
-  w: 0,
-  h: 0,
-  callsAvailable: false,
-  ...(savedLayout ? { savedLayout } : {}),
-});
+const mk = (id: string, children: ViewNode[] = [], savedLayout?: Saved): ViewNode =>
+  viewNode(id, children.length > 0 ? 'container' : 'component', children, savedLayout ? { savedLayout } : {});
 const leaves = (p: string, n: number): ViewNode[] => Array.from({ length: n }, (_, i) => mk(`${p}/l${i}`));
-const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
 const get = (root: ViewNode, id: string): ViewNode => all(root).find((n) => n.id === id)!;
 
 /** sys > c0, c1 (carries c1 saved), a (4 leaves, carries a saved), c2. */
@@ -101,7 +90,8 @@ describe('layoutTree saved overrides (P14-I5a)', () => {
     };
     const prev = process.env.C4PM_DEBUG;
     process.env.C4PM_DEBUG = 'layout';
-    const spy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    resetLogCache();
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);   // debug lines go to stderr (b745)
     let floorW: number;
     let floorH: number;
     try {
@@ -116,6 +106,7 @@ describe('layoutTree saved overrides (P14-I5a)', () => {
       spy.mockRestore();
       if (prev === undefined) delete process.env.C4PM_DEBUG;
       else process.env.C4PM_DEBUG = prev;
+      resetLogCache();
     }
     expect(floorW).toBeLessThan(r0w);
     expect(floorH).toBeLessThan(r0h);
@@ -145,7 +136,8 @@ describe('layoutTree saved overrides (P14-I5a)', () => {
 
     const prev = process.env.C4PM_DEBUG;
     process.env.C4PM_DEBUG = 'layout';
-    const spy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    resetLogCache();
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);   // debug lines go to stderr (b745)
     try {
       const stale = scene(
         { bx: 100000, by: 0, rx: 0, ry: 0, rw: 300, rh: 150 }, // bean far outside the parent body
@@ -168,6 +160,7 @@ describe('layoutTree saved overrides (P14-I5a)', () => {
       spy.mockRestore();
       if (prev === undefined) delete process.env.C4PM_DEBUG;
       else process.env.C4PM_DEBUG = prev;
+      resetLogCache();
     }
   });
 
@@ -201,7 +194,8 @@ ltsDescribe('LTS replay (P14-I5c)', () => {
   it('LTS replay', () => {
     const prev = process.env.C4PM_DEBUG;
     process.env.C4PM_DEBUG = 'layout';
-    const spy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    resetLogCache();
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);   // debug lines go to stderr (b745)
     let run: { model: ReturnType<typeof buildView>['model']; lines: string[] };
     try {
       const { model } = buildView({ repo: LTS_COPY! });
@@ -210,6 +204,7 @@ ltsDescribe('LTS replay (P14-I5c)', () => {
       spy.mockRestore();
       if (prev === undefined) delete process.env.C4PM_DEBUG;
       else process.env.C4PM_DEBUG = prev;
+      resetLogCache();
     }
     const { model, lines } = run;
 

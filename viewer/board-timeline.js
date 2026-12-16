@@ -38,7 +38,7 @@
   const px = n => Math.round(n * 100) / 100 + 'px';
   function setVar(e, name, value) {
     if (typeof e.style.setProperty === 'function') e.style.setProperty(name, value);
-    else e.style[name] = value;
+    else e.style[name] = value;   // a custom property on a DOM without setProperty (test fakes); css-guard: dynamic
   }
   const kindLetter = k => (k || '?').charAt(0).toUpperCase();
   const kindClass = k => 'bd-kind' + (/^[a-z-]+$/.test(k || '') ? ' bk-' + k : '');   // the class comes from the kind word only when it is a plain word
@@ -115,23 +115,23 @@
     const xOf = d => (d - lo) * dayW;
 
     const wrap = el('div', 'tl');
+    setVar(wrap, '--tl-row', px(ROW));    // b354: row and header heights for board-timeline.css (label rows, row backgrounds, header band)
+    setVar(wrap, '--tl-head', px(HEAD));
     const labels = el('div', 'tl-labels');
     const scroll = el('div', 'tl-scroll');
     const canvas = el('div', 'tl-canvas');
-    canvas.style.width = px(W);
-    canvas.style.height = px(H);
-    const lab = (cls, h) => { const d = el('div', 'tl-lab ' + cls); d.style.height = px(h); return d; };
+    canvas.style.width = px(W);   // grid size from the dates; css-guard: dynamic
+    canvas.style.height = px(H);   // css-guard: dynamic
+    const lab = cls => el('div', 'tl-lab ' + cls);   // height: --tl-row (the header: --tl-head)
 
-    const head = lab('tl-head', HEAD);
+    const head = lab('tl-head');
     head.appendChild(el('span', 'nd', entry.name + ' · ' + rows.length + ' dated'));
     labels.appendChild(head);
-    const band = el('div', 'tl-head');
-    band.style.cssText = 'position:absolute;left:0;top:0;width:' + px(W) + ';height:' + px(HEAD);
-    canvas.appendChild(band);
+    canvas.appendChild(el('div', 'tl-head tl-band'));
     weeks.forEach(d => {   // week lines and labels
       const w = el('div', 'tl-wk', MONTHS[new Date(d * 864e5).getUTCMonth()] + ' ' + new Date(d * 864e5).getUTCDate());
-      w.style.left = px(xOf(d));
-      w.style.width = px(7 * dayW);
+      w.style.left = px(xOf(d));   // week position from its date; css-guard: dynamic
+      w.style.width = px(7 * dayW);   // css-guard: dynamic
       canvas.appendChild(w);
     });
 
@@ -145,8 +145,8 @@
       const collapseKey = r.lane ? r.laneId : phaseKey(i.id);
 
       // label cell
-      const l = lab((r.phase ? 'grp' : 'kid') + (isSel ? ' sel' : ''), ROW);
-      if (!r.phase) l.style.paddingLeft = px(10 + r.depth * 16);
+      const l = lab((r.phase ? 'grp' : 'kid') + (isSel ? ' sel ui-sel' : ''));
+      if (!r.phase) l.style.paddingLeft = px(10 + r.depth * 16);   // indent by depth; css-guard: dynamic
       if (r.phase) {
         const closed = B.isCollapsed(entry.id, collapseKey);
         const tw = el('span', 'tw', r.hasKids ? (closed ? '▸' : '▾') : '');
@@ -156,12 +156,12 @@
         }
         l.appendChild(tw);
         const dot = el('span', 'dot');
-        dot.style.background = color;
+        setVar(dot, '--gc', color);
         l.appendChild(dot);
       } else {
         l.appendChild(el('span', kindClass(i.kind), kindLetter(i.kind)));
       }
-      l.appendChild(el('span', 't', i.title));
+      l.appendChild(el('span', 't ui-ellipsis', i.title));
       if (r.phase && r.hasKids) l.appendChild(el('span', 'nd', String(r.childCount)));
       if (byLane && !r.phase && i.parent) l.appendChild(el('span', 'nd', '↑ ' + i.parent));   // nesting is not drawn in this mode
       if (late) l.appendChild(el('span', 'tl-late', 'late'));
@@ -184,17 +184,16 @@
 
       // row background
       const bg = el('div', 'tl-rowbg' + (r.phase ? ' grp' : ''));
-      bg.style.top = px(y);
-      bg.style.height = px(ROW);
+      bg.style.top = px(y);   // row position; css-guard: dynamic
       canvas.appendChild(bg);
 
       // a phase with nested items: a thin summary line over its dates; everything else: a bar or a diamond
       if (r.phase && r.hasKids) {
         const s = el('div', 'tl-sum');
         setVar(s, '--gc', color);
-        s.style.left = px(xOf(r.span.s));
-        s.style.width = px((r.span.e - r.span.s + 1) * dayW);
-        s.style.top = px(y + ROW / 2 - 1.5);
+        s.style.left = px(xOf(r.span.s));   // summary line from the dates; css-guard: dynamic
+        s.style.width = px((r.span.e - r.span.s + 1) * dayW);   // css-guard: dynamic
+        s.style.top = px(y + ROW / 2 - 1.5);   // css-guard: dynamic
         canvas.appendChild(s);
         rects.set(i.id, { x: xOf(r.span.s), w: (r.span.e - r.span.s + 1) * dayW, y: y + ROW / 2 });
         return;
@@ -205,9 +204,9 @@
       const b = el('div', (one ? 'tl-ms' : 'tl-bar') + ' ' + (/^[a-z-]+$/.test(i.status || '') ? i.status : 'planned') + (late ? ' over' : '') + (isSel ? ' sel' : ''));
       b.title = tip(i);
       setVar(b, '--gc', color);
-      b.style.left = px(rect.x);
-      b.style.top = px(one ? y + ROW / 2 - TL.DIAMOND / 2 : y + 6);
-      if (!one) b.style.width = px(rect.w);
+      b.style.left = px(rect.x);   // bar or diamond from the dates; css-guard: dynamic
+      b.style.top = px(one ? y + ROW / 2 - TL.DIAMOND / 2 : y + 6);   // css-guard: dynamic
+      if (!one) b.style.width = px(rect.w);   // css-guard: dynamic
       b.addEventListener('click', ev => select(i.id, false, ev));
       b.addEventListener('dblclick', () => select(i.id, true));
       canvas.appendChild(b);
@@ -216,7 +215,7 @@
 
     // Today line, with its dot at the top
     const td = el('div', 'tl-today');
-    td.style.left = px(xOf(todayDay) + dayW / 2);
+    td.style.left = px(xOf(todayDay) + dayW / 2);   // today's position; css-guard: dynamic
     td.appendChild(el('span', null, 'Today'));
     canvas.appendChild(td);
 
@@ -242,14 +241,13 @@
 
     // items with no date
     if (res.unscheduled.length) {
-      const h = lab('grp', ROW);
-      h.appendChild(el('span', 't', 'Unscheduled (' + res.unscheduled.length + ')'));
-      h.style.cursor = 'default';
+      const h = lab('grp tl-unsched-head');
+      h.appendChild(el('span', 't ui-ellipsis', 'Unscheduled (' + res.unscheduled.length + ')'));
       labels.appendChild(h);
       res.unscheduled.forEach(i => {
-        const l = lab('kid unsched' + (sel === i.id ? ' sel' : ''), ROW);
+        const l = lab('kid unsched' + (sel === i.id ? ' sel ui-sel' : ''));
         l.appendChild(el('span', kindClass(i.kind), kindLetter(i.kind)));
-        l.appendChild(el('span', 't', i.title));
+        l.appendChild(el('span', 't ui-ellipsis', i.title));
         l.appendChild(el('span', 'nd', 'no dates'));
         l.addEventListener('click', ev => select(i.id, false, ev));
         l.addEventListener('dblclick', () => select(i.id, true));
@@ -280,7 +278,7 @@
     if (!slot) return;
     slot.textContent = '';
     const mk = (text, title, k) => {
-      const b = el('button', null, text);
+      const b = el('button', 'ui-ctl', text);
       b.type = 'button';
       b.title = title;
       b.addEventListener('click', () => zoom(k, host, entry));
@@ -290,7 +288,7 @@
     mk('+', 'Zoom the timeline in', ZOOM_STEP);
     if (typeof B.groupOf === 'function') {   // the By phase | By group switch needs the Kanban's grouping rule
       [['By phase', false], ['By group', true]].forEach(([text, lanes]) => {
-        const b = el('button', null, text);
+        const b = el('button', 'ui-ctl', text);
         b.type = 'button';
         b.setAttribute('aria-pressed', laneMode() === lanes ? 'true' : 'false');
         b.addEventListener('click', () => { setLaneMode(lanes); draw(host, entry); });

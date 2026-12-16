@@ -78,6 +78,7 @@
     label.appendChild(span);
     if (codeText) {
       const code = document.createElement('code');
+      code.className = 'ui-ellipsis';
       code.textContent = codeText;
       code.title = codeText;
       label.appendChild(code);
@@ -158,6 +159,8 @@
     row.className = 'pn-uid';
     if (node.uid) {
       row.textContent = 'uid ' + node.uid;
+    } else if (data.noCode) {
+      row.textContent = 'uid: none';   // b1265: a read-only page names no command
     } else if (node.origin && node.origin.kind === 'scanned') {
       row.textContent = 'uid: not on the map in folder mode — run c4mp plan show ' + node.name;
     } else {
@@ -170,6 +173,7 @@
       copyUid.onclick = () => copyText(node.uid, copyUid);
       row.appendChild(copyUid);
     }
+    if (data.noCode) return row;
     const removeCmd = 'c4mp plan remove ' + (node.uid || node.id) + ' --repo ' + shellQuote(data.repoPath || '.');   // b914: '.' on a source-less page
     const copyCmd = document.createElement('button');
     copyCmd.className = 'pn-copy';
@@ -179,8 +183,8 @@
     return row;
   }
 
-  // P14-L4-10: a node with no code has no size: plan-only, or a ghost (planned, no linked file)
-  function hasNoCode(n) { return !!n.planOnly || (n.builtState === 'planned' && !n.file); }
+  // P14-L4-10: a node with no code has no size: plan-only, or a ghost (planned, no linked file); b1265: any node when no code was read
+  function hasNoCode(n) { return !!data.noCode || !!n.planOnly || (n.builtState === 'planned' && !n.file); }
 
   function renderMetaPills(node) {
     // T12b: ViewNode.meta {status, owner, sprint, priority} (T2c; only keys present on the plan element, claim mode).
@@ -274,12 +278,30 @@
     return sec;
   }
 
-  function renderVscodeLink(node) {
-    if (!node.file || !data.repoPath) return null;   // b914: no absolute path on a source-less page -> no link
+  // Phase 17 E9 S1: the one source-link builder. Browser: <a href="vscode://file/<repoPath>/<file>:<line>"> (null without repoPath, b914).
+  // VS Code host: the same look (works without repoPath: the editor resolves the repo-relative path), but no address: VS Code follows
+  // every <a href> of a webview, also after preventDefault, and its question about vscode:// blocks the window (b1280). A click,
+  // Enter or Space posts { c4mp: 'open', file, line } through C4PM_HOST; tabIndex + role, because an <a> without href takes no focus.
+  function renderSourceLink(file, line, text) {
+    const host = window.C4PM_HOST;
+    const inEditor = !!host && host.kind !== 'browser';
+    if (!file || (!data.repoPath && !inEditor)) return null;
+    const ln = line || 1;
     const link = document.createElement('a');
     link.className = 'pn-vscode-link';
-    link.href = 'vscode://file/' + encodeURI(data.repoPath + '/' + node.file) + ':' + (node.line || 1);
-    link.textContent = 'Open in VS Code';
+    link.textContent = text || 'Open in VS Code';
+    if (inEditor) {
+      link.tabIndex = 0;
+      link.setAttribute('role', 'link');
+      link.addEventListener('click', () => { host.openSource(file, ln); });
+      link.addEventListener('keydown', ev => {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        ev.preventDefault();   // Space would scroll the panel
+        host.openSource(file, ln);
+      });
+    } else {
+      link.href = 'vscode://file/' + encodeURI(data.repoPath + '/' + file) + ':' + ln;
+    }
     return link;
   }
 
@@ -334,7 +356,7 @@
         return;
       }
       const btn = document.createElement('button');
-      btn.className = 'pn-used-by-link';
+      btn.className = 'pn-used-by-link ui-link';
       btn.title = target.id;
       btn.textContent = target.name;
       btn.onclick = () => { console.debug(PANEL_TAG, 'usedBy click', { id: target.id }); goTo(target.id); };
@@ -391,6 +413,6 @@
   }
 
   P.kit = { highlightC4Line, renderCodeBlock, section, renderBreadcrumb, goTo, shellQuote, copyText, renderUidRow, hasNoCode,
-    renderMetaPills, renderFindingsList, renderChildrenList, renderVscodeLink, KIND_NOTE, sharedListOpts, unassignedListOpts,
+    renderMetaPills, renderFindingsList, renderChildrenList, renderSourceLink, KIND_NOTE, sharedListOpts, unassignedListOpts,
     ioLink, pillsOf, chipsSection, idRowOf, lineOf };
 })();

@@ -1,6 +1,5 @@
-import { renderViewHtml } from '../src/page/html';
 import type { ViewModel, ViewNode } from '../src/types';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
+import { loadViewer, SEARCH_IDS, serializeText, SETTINGS_IDS, settle } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 
 // b908 slice 3: foundation components on the map (page data meta.role 'foundation' and usedByCount, set by the model in
@@ -31,9 +30,9 @@ function model(foundation: string[]): ViewModel {
 
 function load(foundation: string[]) {
   const m = model(foundation);
-  const h = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'], globals: { getComputedStyle, location: { href: 'file:///x.html', hash: '' } } });
+  const h = loadViewer(m, { extraIds: [...SETTINGS_IDS, ...SEARCH_IDS], hash: '', globals: { getComputedStyle } });
   h.frames.flush();
-  const w = h.sandbox.window as any;
+  const w = h.w;
   const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
   const node = (id: string): any => w.C4PM_STATE.nodeById[id];
   /** visibleEdges with the nodes of `kinds` drawn (alpha 1), `sel` selected and `hover` hovered. */
@@ -162,8 +161,7 @@ describe('b908 foundation boxes on the map', () => {
     const u = load([UTILS]);   // fresh page: the tests above changed alpha and selection
     const { map } = u.w.C4PM_STATE;
     u.w.C4PM_MAP.flyTo('api');
-    u.h.frames.runToCompletion();
-    for (let i = 0; i < 60; i++) u.h.frames.flush();
+    settle(u.h);
     const R = u.w.C4PM_CAM.scr(u.node(UTILS));   // where the box is drawn (a closed box has no _R)
     expect(R.w).toBeGreaterThan(0);
     u.h.canvas.dispatch('pointermove', { pointerId: 1, clientX: R.x + R.w / 2, clientY: R.y + R.h / 2 });

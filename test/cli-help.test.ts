@@ -1,17 +1,20 @@
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { runCli } from './helpers/runCli';
-import { LANGUAGES } from '../src/languages/registry';
+import { activeRegistry } from '../src/languages/registry';
+
+const LANGUAGES = activeRegistry();
 
 const PROJECT = path.resolve(__dirname, '..');
 
-// One ts-node process loads bin/cli.ts with Command.parse stubbed out, then renders the help of
+// One node process loads dist/bin/cli.js with Command.parse and parseAsync (b800) stubbed out, then renders the help of
 // every non-hidden command in-process. Keeps this file to two spawns in total.
 const COLLECT_SCRIPT = `
 const { Command } = require('commander');
 let program;
 Command.prototype.parse = function () { program = this; return this; };
-require(${JSON.stringify(path.join(PROJECT, 'bin', 'cli.ts'))});
+Command.prototype.parseAsync = function () { program = this; return Promise.resolve(this); };
+require(${JSON.stringify(path.join(PROJECT, 'dist', 'bin', 'cli.js'))});
 const out = [];
 function walk(cmd, prefix) {
   let text = '';
@@ -53,6 +56,12 @@ const WITH_EXAMPLES = [
   'plan show',
   'plan remove',
   'plan wireframe',
+  'lsp',
+  'languages',
+  'languages list',
+  'languages add',
+  'languages remove',
+  'languages check',
 ];
 
 describe('c4mp --help is the documentation', () => {
@@ -60,11 +69,11 @@ describe('c4mp --help is the documentation', () => {
   let all: Collected[];
 
   beforeAll(() => {
-    const topRun = runCli(['--help'], { cwd: PROJECT, encoding: 'utf8' });
+    const topRun = runCli(['--help']);
     expect(topRun.status).toBe(0);
     top = topRun.stdout;
 
-    const run = spawnSync('npx', ['ts-node', '-T', '-e', COLLECT_SCRIPT], { cwd: PROJECT, encoding: 'utf8' });
+    const run = spawnSync(process.execPath, ['-e', COLLECT_SCRIPT], { cwd: PROJECT, encoding: 'utf8' });
     expect(run.status).toBe(0);
     all = JSON.parse(run.stdout.split('@@JSON@@')[1]);
   }, 200000);
@@ -97,7 +106,7 @@ describe('c4mp --help is the documentation', () => {
       const repo = c.options.find(o => o.flags.startsWith('--repo'))!;
       expect(repo.mandatory).toBe(false);
       expect(repo.description).not.toContain('(required)');
-      expect(c.text.replace(/\s+/g, ' ')).toContain('(default: the folder that holds .c4mp, found from the working folder)');
+      expect(c.text.replace(/\s+/g, ' ')).toContain('(default: C4MP_REPO when set, else the folder that holds .c4mp, found from the working folder)');
     }
     // diff takes --repo only for history-based comparison
     const diff = all.find(c => c.name === 'diff')!;
@@ -130,5 +139,11 @@ describe('c4mp --help is the documentation', () => {
     }
     const snapshot = all.find(c => c.name === 'snapshot')!;
     expect(snapshot.text).toContain('typescript, python');
+  });
+
+  it('--lang help names the path:<folder> pack source and the transition replace rule (b1202)', () => {
+    const lang = all.find(c => c.name === 'snapshot')!.options.find(o => o.flags === '--lang <ids>')!;
+    expect(lang.description).toContain("'path:<folder>'");
+    expect(lang.description).toContain('replaces the built-in copy');
   });
 });

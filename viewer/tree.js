@@ -28,8 +28,8 @@
     const rootFor = () => window.C4PM_STATE.data.root;
     let root = rootFor();
     // default: the root is open, so containers show; a renderer view (IO) also opens its apps one level (their entries show, as in the demo).
-    // C1-CTX + C1 A1 (b828): a holder root (the C1 context) has no row: its children (persons, the system, externals) are the top
-    // rows, and they start open, so the system's containers show (an external holding containers shows them too).
+    // C1-CTX + C1 A1 (b828): a holder root (the C1 context) has no row: its children (persons, the own systems, externals) are the
+    // top rows, and they start open, so each system's containers show (an external holding containers shows them too).
     const isHolder = n => !!(window.C4PM_MODE && window.C4PM_MODE.isHolder(n.kind));
     const openAtStart = r => [r.id].concat((window.C4PM_MODE && window.C4PM_MODE.renderer()) || isHolder(r) ? (r.children || []).map(c => c.id) : []);
     const expanded = new Set(openAtStart(root));
@@ -69,7 +69,7 @@
       const b = el('button', 'lt-tab', label);
       b.type = 'button';
       b.setAttribute('role', 'tab');
-      b.onclick = () => showTab(key);
+      b.onclick = () => { showTab(key); if (window.C4PM_VIEWSTATE) window.C4PM_VIEWSTATE.save(); };   // b1224: kept at once
       buttons[key] = b;
       tabs.appendChild(b);
       const body = el('div', 'lt-body');
@@ -86,11 +86,14 @@
 
     // P14-L4-5b: 'planned only' filter. A node is kept when its builtState is 'planned' or 'stub', or when a
     // kept node is below it (so its ancestors stay visible). Filter off = every child, as before.
+    // b1265: no code read (C4PM_DATA.noCode): the plan status decides, so a box with status planned is kept too.
+    const noCode = !!window.C4PM_DATA.noCode;
     let plannedOnly = false;
     const keepMemo = new Map();
     function keeps(n) {
       if (!keepMemo.has(n)) {
-        keepMemo.set(n, n.builtState === 'planned' || n.builtState === 'stub' || kidsOf(n).some(keeps));
+        const planned = n.builtState === 'planned' || n.builtState === 'stub' || (noCode && !!n.meta && n.meta.status === 'planned');
+        keepMemo.set(n, planned || kidsOf(n).some(keeps));
       }
       return keepMemo.get(n);
     }
@@ -126,19 +129,22 @@
       const row = el('div', 'lt-row');
       row.dataset.id = node.id;
       row.dataset.kind = node.kind;
-      row.style.paddingLeft = (8 + depth * 14) + 'px';
+      row.style.paddingLeft = (8 + depth * 14) + 'px';   // tree depth; css-guard: dynamic
       row.setAttribute('role', 'treeitem');
 
       const twist = el('span', 'lt-twist', kids.length ? (isOpen ? '▾' : '▸') : '');
       row.appendChild(twist);
-      row.appendChild(el('span', 'lt-tag lt-tag-' + node.kind, (window.C4PM_MODE && window.C4PM_MODE.tag((node.io && node.io.kind) || node.kind)) || node.kind));   // b142: chip word from the kind table (mode.js); b284: an IO entry shows its real kind (node.io.kind)
+      // EXT-3 (b330): a box an external holds gets the external chip colour (lt-tag-held) and no 'planned' flag (K6)
+      let held = false;
+      for (let p = node.parent; p; p = p.parent) if (p.kind === 'external') held = true;
+      row.appendChild(el('span', 'lt-tag lt-tag-' + node.kind + (held ? ' lt-tag-held' : ''), (window.C4PM_MODE && window.C4PM_MODE.tag((node.io && node.io.kind) || node.kind)) || node.kind));   // b142: chip word from the kind table (mode.js); b284: an IO entry shows its real kind (node.io.kind)
       row.appendChild(el('span', 'lt-name', node.name));
       // STOR-6b (b340): a node with storage data (store, record, field) also shows the word of its technology (database, table, column)
       if (node.storage && node.word) row.appendChild(el('span', 'lt-flag', node.word));
       if (FLAG[node.kind]) row.appendChild(el('span', 'lt-flag lt-flag-' + FLAG[node.kind], FLAG[node.kind]));
       // P14-T44b: plan-only node (T44a) has no code yet -- dim note, same style as the row flags.
       // C1 A2 (b829): only for a kind that needs code (C4PM_MODE.needsCode, from KIND_TABLE): never on a person or an external.
-      if (node.planOnly && (!window.C4PM_MODE || window.C4PM_MODE.needsCode(node.kind))) row.appendChild(el('span', 'lt-flag', 'planned (no code yet)'));
+      if (node.planOnly && !noCode && !held && (!window.C4PM_MODE || window.C4PM_MODE.needsCode(node.kind))) row.appendChild(el('span', 'lt-flag', 'planned (no code yet)'));
       if (kids.length) row.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
       if (map.selectedId && map.selectedId() === node.id) row.classList.add('selected');
       // Row click: fly there, then select (same order as panel.js goTo). The highlight comes back
@@ -217,7 +223,8 @@
     // segments; plan paths starting '../' sit under a synthetic "plan" group (full path as the name).
     // Directories are not clickable (twist toggles only). Source file click: C4PM_PANEL.showFile(path)
     // when it exists, then Decision 7: fly/select `${owners[0]}::slice::${path}`. Plan file: showFile only.
-    const files = Array.isArray(window.C4PM_DATA.files) ? window.C4PM_DATA.files : [];
+    // b1265: no code read: only plan files are listed, so no Files tab (a kept 'files' tab is not restored: see treePart.set).
+    const files = !noCode && Array.isArray(window.C4PM_DATA.files) ? window.C4PM_DATA.files : [];
     const filesBody = bodies.files;
     const fileRows = {}; // path -> row
     let fromFiles = false; // true while a Files-tab click drives map.select, so reveal() keeps this tab
@@ -287,7 +294,7 @@
         const isOpen = depth === 0 || filesOpen.has(key); // top level starts open
         const row = el('div', 'lt-row');
         row.dataset.dir = key;
-        row.style.paddingLeft = (8 + depth * 14) + 'px';
+        row.style.paddingLeft = (8 + depth * 14) + 'px';   // tree depth; css-guard: dynamic
         row.setAttribute('role', 'treeitem');
         row.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
         const twist = el('span', 'lt-twist', isOpen ? '▾' : '▸');
@@ -318,7 +325,7 @@
         const row = el('div', 'lt-row');
         row.dataset.path = file.path;
         row.dataset.kind = file.kind;
-        row.style.paddingLeft = (8 + depth * 14) + 'px';
+        row.style.paddingLeft = (8 + depth * 14) + 'px';   // tree depth; css-guard: dynamic
         row.setAttribute('role', 'treeitem');
         row.title = file.path;
         row.appendChild(el('span', 'lt-twist', ''));
@@ -329,11 +336,7 @@
         if (file.fileOnly) row.appendChild(el('span', 'lt-flag lt-flag-fileonly', 'file-only (no parser)'));
         const reason = fileReason(file);
         if (reason) {
-          const rs = el('span', 'lt-reason', reason);
-          rs.style.marginLeft = '6px';
-          rs.style.fontSize = '11px';
-          rs.style.opacity = '0.7';
-          row.appendChild(rs);
+          row.appendChild(el('span', 'lt-reason', reason));   // style.css .lt-reason
           row.title = file.path + ' - ' + reason;
         }
         row.onclick = () => onFileClick(file);
@@ -405,6 +408,7 @@
       return ids;
     }
     const treePart = {
+      browser: v => ({ tab: v.tab }),   // b1224: a new browser view starts on the same tab; the rows and the scroll are the tab's own
       get: () => ({ view: window.C4PM_MODE ? window.C4PM_MODE.get() : null, open: Array.from(expanded), tab, top: bodies[tab].scrollTop || 0 }),
       set: v => {
         if (!v || typeof v !== 'object') return;

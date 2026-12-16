@@ -44,6 +44,11 @@ function portFree(port: number): Promise<boolean> {
   });
 }
 
+/** A program that holds a port, accepts connections and never answers (b1032: the check before the build waits for it, then drops its connection). */
+function silentServer(): net.Server {
+  return net.createServer(s => { s.resume(); });
+}
+
 function get(port: number, urlPath: string, token?: string): Promise<{ status: number; json: any }> {
   return new Promise((resolve, reject) => {
     const req = http.get({ agent: false, host: '127.0.0.1', port, path: urlPath, headers: token ? { 'X-C4PM-Token': token } : {} }, res => {
@@ -85,8 +90,8 @@ const refuses = (port: number): Promise<boolean> => get(port, '/api/boot').then(
 
 interface Child { proc: ChildProcess; lines: string[]; err: string[]; exit: Promise<number | null>; waitLine(re: RegExp, ms: number): Promise<RegExpMatchArray> }
 
-function spawnServe(repo: string, extra: string[] = ['--port', '0']): Child {
-  const proc = spawn(process.execPath, [CLI_JS, 'serve', '--repo', repo, '--no-open', ...extra]);
+function spawnServe(repo: string, extra: string[] = ['--port', '0'], env?: NodeJS.ProcessEnv): Child {
+  const proc = spawn(process.execPath, [CLI_JS, 'serve', '--repo', repo, '--no-open', ...extra], env ? { env } : undefined);
   children.push(proc);
   const lines: string[] = [];
   const err: string[] = [];
@@ -214,24 +219,56 @@ describe('startServe (in process)', () => {
   it('b920: a busy kept port is a clear error, never another port', async () => {
     const repo = makeRepo();
     const kept = servePortFor(repo);
-    const blocker = net.createServer();
+    const blocker = silentServer();
     const listening = await new Promise<boolean>(r => { blocker.once('error', () => r(false)); blocker.listen(kept, '127.0.0.1', () => r(true)); });
+    const out: string[] = [];
     try {
-      await expect(startServe(repo, {}, { debounceMs: 50, open: false, keyFile: null, out: () => {}, err: () => {} }))
-        .rejects.toThrow(`port ${kept} is in use. It is the port c4mp serve keeps for this repo`);
+      const failure = await startServe(repo, {}, { debounceMs: 50, open: false, keyFile: null, out: l => out.push(l), err: () => {} }).catch(e => e as Error) as Error;
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure.message).toContain(`port ${kept} is in use. It is the port c4mp serve keeps for this repo`);
+      for (const way of ['\n  c4mp serve --link ', '\n  c4mp serve --port <n> ', '\n  c4mp serve --port 0 ', `\n  or stop the program that uses port ${kept}`]) expect(failure.message).toContain(way);
+      expect(out).toEqual([]);   // b1032: refused before the build
     } finally {
       if (listening) await new Promise<void>(r => blocker.close(() => r()));
     }
   }, SPAWN_TIMEOUT_MS);
 
+  it('b1032: this repo\'s serve already runs on the kept port: its link, no build, nothing opened twice, the running serve untouched', async () => {
+    const repo = makeRepo();
+    const kept = servePortFor(repo);
+    if (!(await portFree(kept))) { console.warn(`skipped: port ${kept} is busy on this machine`); return; }
+    const keyFile = path.join(path.dirname(repo), `${path.basename(repo)}-keys`, 'serve-keys.json');
+    tmps.push(path.dirname(keyFile));
+    const first = await startServe(repo, {}, { debounceMs: 50, open: false, keyFile, out: () => {}, err: () => {} });
+    try {
+      const out: string[] = [];
+      const opened: string[] = [];
+      const second = await startServe(repo, {}, {
+        debounceMs: 50, open: true, keyFile, out: l => out.push(l), err: l => out.push('ERR ' + l),
+        opener: url => { opened.push(url); return { launcher: null, cleanup: () => {} }; },
+      });
+      expect(second.alreadyRunning).toBe(true);
+      expect(second.url).toBe(first.url);
+      expect(second.port).toBe(kept);
+      expect(out).toEqual(['c4mp serve is already running for this repo: ' + first.url]);
+      expect(opened).toEqual([first.url]);
+      await second.stop();
+      expect((await get(first.port, '/api/boot', URL_LINE.exec('c4mp serve: ' + first.url)![3])).status).toBe(200);
+    } finally {
+      await first.stop();
+    }
+  }, SPAWN_TIMEOUT_MS);
+
   it('rejects a busy port', async () => {
     const repo = makeRepo();
-    const blocker = net.createServer();
+    const blocker = silentServer();
     await new Promise<void>(r => blocker.listen(0, '127.0.0.1', r));
     const busy = (blocker.address() as net.AddressInfo).port;
     try {
-      await expect(startServe(repo, {}, { port: busy, debounceMs: 50, open: false, out: () => {}, err: () => {} }))
+      const out: string[] = [];
+      await expect(startServe(repo, {}, { port: busy, debounceMs: 50, open: false, out: l => out.push(l), err: () => {} }))
         .rejects.toThrow(`port ${busy} is in use`);
+      expect(out).toEqual([]);   // b1032: refused before the build
     } finally {
       await new Promise<void>(r => blocker.close(() => r()));
     }
@@ -326,17 +363,77 @@ describe('c4mp serve (child process)', () => {
     expect(wait.json.generation).toBe(2);
   }, SPAWN_TIMEOUT_MS);
 
+  it('b1032: a second serve for the repo prints the running link and exits 0 without building', async () => {
+    const repo = makeRepo();
+    const kept = servePortFor(repo);
+    if (!(await portFree(kept))) { console.warn(`skipped: port ${kept} is busy on this machine`); return; }
+    const userDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-second-')));
+    tmps.push(userDir);
+    const first = await startServe(repo, {}, { debounceMs: 50, open: false, keyFile: path.join(userDir, 'serve-keys.json'), out: () => {}, err: () => {} });
+    try {
+      const c = spawnServe(repo, [], { ...process.env, C4PM_USER_DIR: userDir, C4MP_USER_DIR: userDir });
+      expect(await c.exit).toBe(0);
+      expect(c.lines).toEqual(['c4mp serve is already running for this repo: ' + first.url]);
+    } finally {
+      await first.stop();
+    }
+  }, SPAWN_TIMEOUT_MS);
+
   it('a busy --port exits 1 with the reason', async () => {
     const repo = makeRepo();
-    const blocker = net.createServer();
+    const blocker = silentServer();
     await new Promise<void>(r => blocker.listen(0, '127.0.0.1', r));
     const busy = (blocker.address() as net.AddressInfo).port;
     try {
-      const c = spawnServe(repo, ['--port', String(busy)]);
+      const c =spawnServe(repo, ['--port', String(busy)]);
       expect(await c.exit).toBe(1);
       expect(c.err.join('')).toContain(`port ${busy} is in use`);
     } finally {
       await new Promise<void>(r => blocker.close(() => r()));
+    }
+  }, SPAWN_TIMEOUT_MS);
+
+  it('E8: --embed vscode prints the link line, api/status says embed vscode; without the flag null; SIGTERM stops it with exit 0 in 3 s', async () => {
+    const e = spawnServe(makeRepo(), ['--port', '0', '--embed', 'vscode']);
+    const m = await e.waitLine(/^c4mp serve: http:\/\/127\.0\.[0-9.]+:\d+\/#t=[A-Za-z0-9_-]{43}$/, SPAWN_TIMEOUT_MS);
+    const em = m[0].match(URL_LINE)!;
+    expect((await get(Number(em[2]), '/api/status', em[3])).json.embed).toBe('vscode');
+    const n = spawnServe(makeRepo());
+    const nm = await n.waitLine(URL_LINE, SPAWN_TIMEOUT_MS);
+    expect((await get(Number(nm[2]), '/api/status', nm[3])).json.embed).toBeNull();
+    e.proc.kill('SIGTERM');
+    const code = await Promise.race([e.exit, new Promise<string>(r => setTimeout(() => r('timeout'), 3000))]);
+    expect(code).toBe(0);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('E8: a second call WITH --embed against a serve started without it prints the two-line message and exits 0', async () => {
+    const repo = makeRepo();
+    const kept = servePortFor(repo);
+    if (!(await portFree(kept))) { console.warn(`skipped: port ${kept} is busy on this machine`); return; }
+    const userDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-second-')));
+    tmps.push(userDir);
+    const first = await startServe(repo, {}, { debounceMs: 50, open: false, keyFile: path.join(userDir, 'serve-keys.json'), out: () => {}, err: () => {} });
+    try {
+      const c = spawnServe(repo, ['--embed', 'vscode'], { ...process.env, C4PM_USER_DIR: userDir, C4MP_USER_DIR: userDir });
+      expect(await c.exit).toBe(0);
+      expect(c.lines).toEqual([
+        'c4mp serve is already running for this repo: ' + first.url,
+        'it was started without --embed, so VS Code cannot show it; stop it and start again',
+      ]);
+    } finally {
+      await first.stop();
+    }
+  }, SPAWN_TIMEOUT_MS);
+
+  it('E8: --embed x is refused with the choices; --embed with --list or --link is refused (exit 1)', async () => {
+    const repo = makeRepo();
+    const bad = spawnSync(process.execPath, [CLI_JS, 'serve', '--repo', repo, '--no-open', '--embed', 'x'], { encoding: 'utf8' });
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain("option '--embed <host>' argument 'x' is invalid. Allowed choices are vscode.");
+    for (const flag of ['--list', '--link']) {
+      const r = spawnSync(process.execPath, [CLI_JS, 'serve', '--repo', repo, '--embed', 'vscode', flag], { encoding: 'utf8' });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('--embed starts a serve; it cannot be used with --list, --link or --stop');
     }
   }, SPAWN_TIMEOUT_MS);
 });

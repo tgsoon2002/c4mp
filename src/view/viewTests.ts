@@ -1,7 +1,8 @@
 import type { Plan, PlanElement, ViewNode, ViewPlannedTest, ViewTestCase, ViewTestRunner, ViewTests, ViewTestTable } from '../types';
 import { testsOf, testsReport, type TestIndex } from '../c4/testAttach';
 import { plannedTestsUnder } from '../c4/planTests';
-import { testRunCommand, type RunnerOf, type TestRunner } from '../languages/testRunner';
+import { testRunCommand, type TestRunner } from '../languages/testRunCommand';
+import type { RunnerOf } from '../languages/testRunner';
 import { subregionMembers } from './tree';
 import { log } from '../log';
 

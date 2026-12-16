@@ -1,4 +1,3 @@
-import * as path from 'path';
 import { loadQueryContext } from '../src/query/context';
 import { depsOf } from '../src/query/deps';
 import { QueryError } from '../src/query/errors';
@@ -16,8 +15,8 @@ import {
 } from '../src/query/format';
 import { showTarget } from '../src/query/show';
 import type { ShowResult } from '../src/query/show';
+import { fixture } from './helpers/fixtures';
 
-const FIX = path.join(__dirname, 'fixtures');
 const owner = { id: 'orders', title: 'Orders', kind: 'component' as const };
 
 describe('format: hand-built results', () => {
@@ -31,7 +30,7 @@ describe('format: hand-built results', () => {
     truncated: true,
   };
   const show: ShowResult = {
-    path: 'src/a.ts', targetKind: 'element', name: 'f', elementKind: 'function', startLine: 9, endLine: 11,
+    path: 'src/a.ts', targetKind: 'element', name: 'f', elementKind: 'function', startLine: 9, endLine: 11, targetEndLine: 30,
     totalLines: 50, owner, how: { mode: 'claim', claim: { kind: 'file' as never, link: '../../src/a.ts', path: 'src/a.ts', planFile: 'p.c4', elementId: 'orders' } },
     code: ['a', '  b', 'c'], truncated: true,
   };
@@ -61,13 +60,13 @@ describe('format: hand-built results', () => {
       '  no elements',
     ]],
     ['show truncated', () => formatShow(show), [
-      'src/a.ts:9-11  function  f  [Orders]  (claim file src/a.ts)',
+      'src/a.ts:9-30  function  f  [Orders]  (claim file src/a.ts)',
       '   9  a',
       '  10    b',
       '  11  c',
-      '... truncated, 50 lines in total',
+      '... truncated: showing 9-11 of 9-30 (3 lines; 50 in the file); the rest: c4mp show src/a.ts#L12-L30',
     ]],
-    ['show empty range', () => formatShow({ ...show, targetKind: 'file', name: undefined, elementKind: undefined, how: undefined, startLine: 1, endLine: 0, code: [], truncated: false }), [
+    ['show empty range', () => formatShow({ ...show, targetKind: 'file', name: undefined, elementKind: undefined, how: undefined, startLine: 1, endLine: 0, targetEndLine: 0, code: [], truncated: false }), [
       'src/a.ts  file  [Orders]',
     ]],
     ['deps', () => formatDeps({
@@ -112,8 +111,8 @@ describe('format: hand-built results', () => {
 });
 
 describe('format: real results', () => {
-  const sample = loadQueryContext(path.join(FIX, 'sample'));
-  const level4 = loadQueryContext(path.join(FIX, 'level4'));
+  const sample = loadQueryContext(fixture('sample'));
+  const level4 = loadQueryContext(fixture('level4'));
 
   it('find rows follow the grammar and every row is one line', () => {
     const r = findElements(sample, { query: 'order', limit: 5 });
@@ -146,7 +145,21 @@ describe('format: real results', () => {
     const r = showTarget(sample, 'api/src/services/orderService.ts', { maxLines: 2 });
     const lines = formatShow(r).split('\n');
     expect(r.truncated).toBe(true);
-    expect(lines[lines.length - 1]).toBe(`... truncated, ${r.totalLines} lines in total`);
+    expect(r.targetEndLine).toBe(r.totalLines);
+    expect(lines[0]).toContain(`${r.path}:1-${r.totalLines}  file`);   // b1175: the header is the whole target
+    expect(lines[lines.length - 1]).toBe(`... truncated: showing 1-2 of 1-${r.totalLines} (2 lines; ${r.totalLines} in the file); the rest: c4mp show ${r.path}#L3-L${r.totalLines}`);
+  });
+
+  it('b1175: a truncated element keeps its real range in the header and names the rest', () => {
+    const r = showTarget(sample, 'api/src/services/orderService.ts#OrderService.create', { maxLines: 2 });
+    const full = showTarget(sample, 'api/src/services/orderService.ts#OrderService.create');
+    expect(r.truncated).toBe(true);
+    expect(r.endLine).toBe(r.startLine + 1);
+    expect(r.targetEndLine).toBe(full.endLine);
+    expect(full.targetEndLine).toBe(full.endLine);
+    const lines = formatShow(r).split('\n');
+    expect(lines[0]).toContain(`${r.path}:${r.startLine}-${full.endLine}  method  OrderService.create`);
+    expect(lines).toContain(`... truncated: showing ${r.startLine}-${r.endLine} of ${r.startLine}-${full.endLine} (2 lines; ${r.totalLines} in the file); the rest: c4mp show ${r.path}#L${r.endLine + 1}-L${full.endLine}`);
   });
 
   it('deps of a real component lists its edges', () => {

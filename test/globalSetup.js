@@ -53,6 +53,9 @@ function makeRunTempRoot() {
   // Phase 35: the "this repo still uses .c4pm" stderr note is off for the suite (many tests keep old .c4pm repos and
   // compare stderr exactly); test/data-dir.test.ts turns it back on where it checks the note.
   process.env.C4MP_NO_NOTES = '1';
+  // b1164: a C4MP_REPO in the caller's shell would change every command's --repo default; tests set it where they need it
+  delete process.env.C4MP_REPO;
+  delete process.env.C4PM_REPO;
   process.env.C4PM_TEST_TMP_ROOT = runRoot;
   // QS-2: the disk parse cache of every query goes under the run root, never into the real user cache.
   process.env.C4PM_CACHE_DIR = path.join(runRoot, 'cache');
@@ -65,8 +68,12 @@ module.exports = async () => {
   makeRunTempRoot();
   const cli = path.join(root, 'dist', 'bin', 'cli.js');
   const built = fs.existsSync(cli) ? fs.statSync(cli).mtimeMs : 0;
-  if (built > Math.max(newestTs(path.join(root, 'src')), newestTs(path.join(root, 'bin')))) return;
-  execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.build.json'], {
-    cwd: root, stdio: 'inherit',
-  });
+  if (built <= Math.max(newestTs(path.join(root, 'src')), newestTs(path.join(root, 'bin')))) {
+    execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.build.json'], {
+      cwd: root, stdio: 'inherit',
+    });
+  }
+  // LP-7 (b1060): the language packs (packs/<id>/dist) are built once here, before any worker loads one.
+  const packs = require('../scripts/build-pack.js');
+  for (const dir of packs.allPacks()) packs.buildPack(dir);
 };

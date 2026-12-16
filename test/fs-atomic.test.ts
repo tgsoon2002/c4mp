@@ -8,7 +8,7 @@ jest.mock('fs', () => {
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { removeStaleTemps, writeAtomic, writeError } from '../src/util/fsAtomic';
+import { readError, removeStaleTemps, writeAtomic, writeError } from '../src/util/fsAtomic';
 
 describe('writeAtomic (Phase 32 ED-1)', () => {
   let dir: string;
@@ -64,6 +64,16 @@ describe('writeAtomic (Phase 32 ED-1)', () => {
     writeAtomic(link, 'new');
     expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
     expect(fs.readFileSync(real, 'utf8')).toBe('new');
+    expect(tmpFiles()).toEqual([]);
+  });
+
+  (process.getuid?.() === 0 ? it.skip : it)('b1115: refuses a read-only (0444) file: cannot write <file>: permission denied, file and mode unchanged, no temp file', () => {
+    const file = path.join(dir, 'f.json');
+    fs.writeFileSync(file, 'old');
+    fs.chmodSync(file, 0o444);
+    expect(() => writeAtomic(file, 'new')).toThrow(`cannot write ${file}: permission denied`);
+    expect(fs.readFileSync(file, 'utf8')).toBe('old');
+    expect(fs.statSync(file).mode & 0o777).toBe(0o444);
     expect(tmpFiles()).toEqual([]);
   });
 
@@ -165,5 +175,33 @@ describe('writeError (b723)', () => {
       fs.chmodSync(dir, 0o755);
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('readError (b736)', () => {
+  it.each([
+    ['EISDIR', 'it is a folder'],
+    ['ENOENT', 'no such file'],
+    ['ENOTDIR', 'no such file'],
+    ['EACCES', 'permission denied'],
+  ])('a real %s read -> cannot read <target>: %s, code and cause kept', (code, reason) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-read-'));
+    const file = path.join(dir, 'f.json');
+    fs.writeFileSync(file, '{}');
+    const target = { EISDIR: dir, ENOENT: path.join(dir, 'gone.json'), ENOTDIR: path.join(file, 'x.json'), EACCES: file }[code] as string;
+    const raw = Object.assign(new Error(`${code}: raw`), { code });
+    let thrown: NodeJS.ErrnoException = raw;
+    try {
+      if (code === 'EACCES') throw raw;   // a real EACCES needs a non-root user and a chmod; the mapping is the same
+      fs.readFileSync(target, 'utf8');
+    } catch (err) {
+      thrown = err as NodeJS.ErrnoException;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    const err = readError(target, thrown) as NodeJS.ErrnoException & { cause?: unknown };
+    expect(err.message).toBe(`cannot read ${target}: ${reason}`);
+    expect(err.code).toBe(code);
+    expect(err.cause).toBe(thrown);
   });
 });

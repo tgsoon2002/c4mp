@@ -1,11 +1,11 @@
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { loadViewer } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 
 // b269: drag-to-resize for the side panels. Width in --left-w / --right-w on #root, stored in c4mp.leftWidth / c4mp.rightWidth.
 
 function load(storage: Record<string, string> = {}, ls?: unknown) {
-  const h = runViewerScripts(renderViewHtml(loadSample()), {
+  const h = loadViewer(loadSample(), {
     globals: { localStorage: ls ?? { getItem: (k: string) => storage[k] ?? null, setItem: (k: string, v: string) => { storage[k] = v; }, removeItem: (k: string) => { delete storage[k]; } } },
   });
   const doc = h.sandbox.document as any;

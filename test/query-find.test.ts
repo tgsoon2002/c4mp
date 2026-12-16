@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { loadQueryContext } from '../src/query/context';
 import type { QueryContext } from '../src/query/context';
@@ -8,18 +7,10 @@ import { findElements, outlineFile, outlineOf, ROW_KINDS } from '../src/query/fi
 import type { RowKind } from '../src/query/find';
 import { explainOwner, ownerOf } from '../src/query/owner';
 import { listSourceFiles } from '../src/importer/walk';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { fixture, copyFixtureInto } from './helpers/fixtures';
 
-const FIX = path.join(__dirname, 'fixtures');
-
-function tempRepo(files: Record<string, string>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-find-'));
-  for (const [rel, text] of Object.entries(files)) {
-    const fp = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(fp), { recursive: true });
-    fs.writeFileSync(fp, text);
-  }
-  return dir;
-}
+const tempRepo = (files: Record<string, string>): string => makeTree(tmpDir('c4pm-find-'), files);
 
 function catchQueryError(fn: () => unknown): QueryError {
   try {
@@ -37,9 +28,9 @@ describe('findElements', () => {
   let sample: QueryContext;
 
   beforeAll(() => {
-    level4 = loadQueryContext(path.join(FIX, 'level4'));
-    phofast = loadQueryContext(path.join(FIX, 'phofast'));
-    sample = loadQueryContext(path.join(FIX, 'sample'));
+    level4 = loadQueryContext(fixture('level4'));
+    phofast = loadQueryContext(fixture('phofast'));
+    sample = loadQueryContext(fixture('sample'));
   });
 
   it('every row of every fixture carries the owner ownerOf gives', () => {
@@ -120,22 +111,18 @@ describe('findElements', () => {
           'export function validation() { return 2; }\n',
         'src/validate.ts': 'export function requestValidation() { return 3; }\n',
       });
-      try {
-        const c = loadQueryContext(root);
-        expect(c.snapshot.files.find((f) => f.file === 'aaa/validate.test.ts')?.role).toBe('test');
-        const rows = findElements(c, { query: 'validation' }).results.filter((r) => r.kind !== 'file');
-        expect(rows.map((r) => `${r.path}:${r.name}`)).toEqual([
-          'aaa/validate.test.ts:validation',
-          'src/validate.ts:requestValidation',
-          'aaa/validate.test.ts:checkValidation',
-        ]);
-        expect(findElements(c, { query: 'validation', limit: 2 }).results.map((r) => r.name)).toContain('requestValidation');
-        // path matches (file rows) follow the same rule
-        const files = findElements(c, { query: 'validate', kind: 'file' }).results.map((r) => r.path);
-        expect(files).toEqual(['src/validate.ts', 'aaa/validate.test.ts']);
-      } finally {
-        fs.rmSync(root, { recursive: true, force: true });
-      }
+      const c = loadQueryContext(root);
+      expect(c.snapshot.files.find((f) => f.file === 'aaa/validate.test.ts')?.role).toBe('test');
+      const rows = findElements(c, { query: 'validation' }).results.filter((r) => r.kind !== 'file');
+      expect(rows.map((r) => `${r.path}:${r.name}`)).toEqual([
+        'aaa/validate.test.ts:validation',
+        'src/validate.ts:requestValidation',
+        'aaa/validate.test.ts:checkValidation',
+      ]);
+      expect(findElements(c, { query: 'validation', limit: 2 }).results.map((r) => r.name)).toContain('requestValidation');
+      // path matches (file rows) follow the same rule
+      const files = findElements(c, { query: 'validate', kind: 'file' }).results.map((r) => r.path);
+      expect(files).toEqual(['src/validate.ts', 'aaa/validate.test.ts']);
     });
 
     it('duplicate names are all returned', () => {
@@ -166,20 +153,16 @@ describe('findElements', () => {
           'export function shapeOf() { return 1; }\n',
         'test/shape.test.ts': "describe('shapes', () => { it('shape area', () => { expect(1).toBe(1); }); });\n",
       });
-      try {
-        const c = loadQueryContext(root);
-        const rows = (kind?: RowKind) => findElements(c, { query: 'shape', kind }).results.map((r) => `${r.kind} ${r.name}`);
-        expect(rows('type')).toEqual(['type Shape', 'type ShapeId', 'type ShapeKind']);
-        expect(rows('test')).toEqual(['test shapes › shape area']);
-        expect(rows('function')).toEqual(['function shapeOf']);
-        expect(rows()).toEqual(expect.arrayContaining(['type Shape', 'function shapeOf', 'test shapes › shape area', 'file src/shape.ts']));
-        expect(ROW_KINDS).toEqual(['function', 'class', 'method', 'type', 'test', 'file', 'record']);
-        const err = catchQueryError(() => findElements(c, { query: 'shape', kind: 'nope' as never }));
-        expect(err.code).toBe('invalid');
-        expect(err.message).toBe("kind must be one of function, class, method, type, test, file, record (got 'nope')");
-      } finally {
-        fs.rmSync(root, { recursive: true, force: true });
-      }
+      const c = loadQueryContext(root);
+      const rows = (kind?: RowKind) => findElements(c, { query: 'shape', kind }).results.map((r) => `${r.kind} ${r.name}`);
+      expect(rows('type')).toEqual(['type Shape', 'type ShapeId', 'type ShapeKind']);
+      expect(rows('test')).toEqual(['test shapes › shape area']);
+      expect(rows('function')).toEqual(['function shapeOf']);
+      expect(rows()).toEqual(expect.arrayContaining(['type Shape', 'function shapeOf', 'test shapes › shape area', 'file src/shape.ts']));
+      expect(ROW_KINDS).toEqual(['function', 'class', 'method', 'type', 'test', 'value', 'file', 'record']);
+      const err = catchQueryError(() => findElements(c, { query: 'shape', kind: 'nope' as never }));
+      expect(err.code).toBe('invalid');
+      expect(err.message).toBe("kind must be one of function, class, method, type, test, value, file, record (got 'nope')");
     });
   });
 
@@ -245,7 +228,7 @@ describe('outlineFile', () => {
   });
 
   it('pyshop fixture: class with method under Python', () => {
-    const ctx = loadQueryContext(path.join(FIX, 'pyshop'), { cli: { languages: ['python'] } });
+    const ctx = loadQueryContext(fixture('pyshop'), { cli: { languages: ['python'] } });
     const out = outlineFile(ctx, 'shop/models/order.py');
     const order = out.elements.find((e) => e.name === 'Order')!;
     expect(order.children!.map((c) => c.name)).toContain('Order.is_free');
@@ -266,12 +249,12 @@ describe('outlineFile', () => {
 
   it('fixtures: every file outlines, and nested + top-level counts equal the scanned elements', () => {
     for (const name of ['level4', 'phofast', 'sample']) {
-      const ctx = loadQueryContext(path.join(FIX, name));
+      const ctx = loadQueryContext(fixture(name));
       for (const f of ctx.snapshot.files) {
         const out = outlineFile(ctx, f.file);
         const countAll = (els: { children?: unknown[] }[]): number =>
           els.reduce((n, e) => n + 1 + countAll((e.children ?? []) as { children?: unknown[] }[]), 0);
-        expect(countAll(out.elements)).toBe(f.elements.length + (f.nested?.length ?? 0));
+        expect(countAll(out.elements)).toBe(f.elements.length + (f.nested?.length ?? 0) + (f.values?.length ?? 0));
       }
     }
   });
@@ -313,6 +296,47 @@ describe('nested functions (b782)', () => {
   });
 });
 
+describe('values (b681)', () => {
+  const V_TS = ['export function f() {', '  return 1;', '}', 'export const TOOLS = [', "  'a',", "  'b',", '];', 'export function g() {', '  return 2;', '}', ''].join('\n');
+  const PLAN = "specification {\n  element component\n}\nmodel {\n  core = component 'Core' {\n    link ../src/v.ts#f\n  }\n}\n";
+
+  it('outline lists a value among the top-level rows in line order with its whole-statement lines', () => {
+    const ctx = loadQueryContext(tempRepo({ 'src/v.ts': V_TS }));
+    const out = outlineFile(ctx, 'src/v.ts').elements;
+    expect(out.map((e) => `${e.kind} ${e.name}`)).toEqual(['function f', 'value TOOLS', 'function g']);
+    expect(out[1]).toMatchObject({ startLine: 4, endLine: 7, lineCount: 4 });
+    expect(out[1].stub).toBeUndefined();
+  });
+
+  it('find lists a value; find --kind value gives only values; an unknown kind names value in the message', () => {
+    const ctx = loadQueryContext(tempRepo({ 'src/v.ts': V_TS }));
+    expect(findElements(ctx, { query: 'tools' }).results.map((r) => `${r.kind} ${r.name}`)).toEqual(['value TOOLS']);
+    expect(findElements(ctx, { query: 'v.ts', kind: 'value' }).results).toEqual([]);
+    expect(findElements(ctx, { query: 'tools', kind: 'value' }).results[0]).toMatchObject({ path: 'src/v.ts', kind: 'value', startLine: 4, endLine: 7 });
+    expect(findElements(ctx, { query: 'tools', kind: 'function' }).results).toEqual([]);
+    expect(catchQueryError(() => findElements(ctx, { query: 'x', kind: 'nope' as never })).message).toContain('test, value, file');
+  });
+
+  it("claim mode: a value's owner is the file owner and nothing throws (outline, find)", () => {
+    const ctx = loadQueryContext(tempRepo({ 'src/v.ts': V_TS, 'c4/plan.c4': PLAN }));
+    expect(ctx.claimMode).toBe(true);
+    const owner = ownerOf(ctx, 'src/v.ts');
+    expect(findElements(ctx, { query: 'tools', kind: 'value' }).results[0].owner).toEqual(owner);
+    expect(outlineFile(ctx, 'src/v.ts').elements.find((e) => e.kind === 'value')?.owner).toEqual(owner);
+  });
+
+  it('a Python module-level X = ... is listed (pyshop temp repo)', () => {
+    const ctx = loadQueryContext(tempRepo({ 'shop/rates.py': 'RATES = {\n    "a": 1,\n}\n\n\ndef rate():\n    return 1\n' }), { cli: { languages: ['python'] } });
+    expect(findElements(ctx, { query: 'rates', kind: 'value' }).results[0]).toMatchObject({ path: 'shop/rates.py', name: 'RATES', kind: 'value', startLine: 1, endLine: 3 });
+    expect(outlineFile(ctx, 'shop/rates.py').elements.map((e) => e.name)).toEqual(['RATES', 'rate']);
+  });
+
+  it('a file without values: outline is identical (no sort)', () => {
+    const ctx = loadQueryContext(tempRepo({ 'src/n.ts': 'export function b() {}\nexport function a() {}\n' }));
+    expect(outlineFile(ctx, 'src/n.ts').elements.map((e) => e.name)).toEqual(['b', 'a']);
+  });
+});
+
 // STOR-4 (b336): the records of the plan stores in find (kind 'record') and in outline of a file only a reader reads (.sql).
 describe('records (plan store with the sql-migrations reader)', () => {
   let root: string;
@@ -332,10 +356,9 @@ describe('records (plan store with the sql-migrations reader)', () => {
         '',
       ].join('\n'),
     });
-    fs.cpSync(path.join(FIX, 'schema-sql', 'pg', 'migrations'), path.join(root, 'migrations'), { recursive: true });
+    copyFixtureInto('schema-sql/pg/migrations', path.join(root, 'migrations'));
     ctx = loadQueryContext(root);
   });
-  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
   const UNASSIGNED = { id: 'unassigned', title: 'Unassigned', kind: 'unassigned' };
 
@@ -378,13 +401,9 @@ describe('records (plan store with the sql-migrations reader)', () => {
 
   it('a repo whose plan has no store: no record rows, .sql stays not-found', () => {
     const bare = tempRepo({ 'src/a.ts': 'export function users() { return 1; }\n' });
-    try {
-      fs.cpSync(path.join(FIX, 'schema-sql', 'pg', 'migrations'), path.join(bare, 'migrations'), { recursive: true });
-      const c = loadQueryContext(bare);
-      expect(findElements(c, { query: 'users' }).results.map((r) => r.kind)).toEqual(['function']);
-      expect(catchQueryError(() => outlineFile(c, 'migrations/0001_init.sql')).code).toBe('not-found');
-    } finally {
-      fs.rmSync(bare, { recursive: true, force: true });
-    }
+    copyFixtureInto('schema-sql/pg/migrations', path.join(bare, 'migrations'));
+    const c = loadQueryContext(bare);
+    expect(findElements(c, { query: 'users' }).results.map((r) => r.kind)).toEqual(['function']);
+    expect(catchQueryError(() => outlineFile(c, 'migrations/0001_init.sql')).code).toBe('not-found');
   });
 });

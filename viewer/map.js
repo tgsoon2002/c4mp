@@ -3,7 +3,7 @@
   if (!data || !data.root) {
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('map-wrap');
-      if (el) el.innerHTML = '<div style="padding:20px;color:var(--muted)">No data to display. Run the snapshot command first.</div>';
+      if (el) el.innerHTML = '<div class="map-empty">No data to display. Run the snapshot command first.</div>';
     });
     return;
   }
@@ -130,6 +130,11 @@
         // (a big page can paint before its first animation frame runs). A renderer view (IO, storage) fills its own HUD
         // from its drawn state, so it waits for its first draw.
         if (map.cw > 0 && map.ch > 0 && !window.C4PM_MODE.renderer()) CT.updateHud();
+        if (map.cw > 0 && map.ch > 0 && map.pendingFly) {
+          const id = map.pendingFly;
+          map.pendingFly = null;
+          window.C4PM_MAP.flyTo(id);
+        }
       } else if (map.cw !== oldCw || map.ch !== oldCh) {
         // A panel collapsed or expanded: keep the world point that was at the centre at the centre
         // of the new size. No refit, so the user's zoom stays.
@@ -185,6 +190,7 @@
     map.hi = null;
     buildImpl();
     map.cam = null;
+    map.pendingFly = null;   // ids belong to the old tree
     if (map.cw) map.cam = fitRoot();   // already sized: refit now; else the first resize does it
     req();
   }
@@ -229,6 +235,10 @@
     if (key === 'lightImpl') { buildImpl(); req(); }
     else if (key === 'theme') req();   // LAY-12b: the map reads its colours from CSS at draw time (settings.js no longer calls requestDraw)
   });
+  // b780: theme System follows the OS; when the OS switches light/dark while the page is open the CSS follows by itself,
+  // the canvas only on its next draw, so ask for one.
+  const osDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  if (osDark && osDark.addEventListener) osDark.addEventListener('change', () => req());
 
   loadTree({ root: data.root, edges: data.edges });
 
@@ -267,6 +277,10 @@
           const t = n.children && n.children.length ? n : n.parent;
           if (t) map.lockDepth = t.depth;
         }
+        if (!(map.cw > 0) || !(map.ch > 0)) {
+          map.pendingFly = id;
+          return;
+        }
         // b858 S3: fly to where the box is drawn (inside a fill)
         CAM.flyTo(CAM.fitCam(CAM.worldOf(n)));
       }
@@ -284,6 +298,14 @@
       req();
       return known.length;
     },
+    // E9 S4: "you are here": the owners of the file open in the editor. Ids not in the current tree are kept (a view change may
+    // bring them back: Arch / IO / Storage); null or [] clears. Drawn by render.js drawOverlays. Never moves the camera or the selection.
+    setHere: (ids) => {
+      const list = Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : [];
+      map.here = list.length ? new Set(list) : null;
+      req();
+    },
+    here: () => (map.here ? Array.from(map.here) : []),
     // { lit: c-items lit, arrows: data.edges with BOTH ends lit (un-rolled ends, same test as the drawing) }
     highlightInfo: () => {
       if (!map.hi) return { lit: 0, arrows: 0 };

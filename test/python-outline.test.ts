@@ -280,9 +280,10 @@ describe('nested functions (b782)', () => {
   ].join('\n');
   const outline = extractPythonOutline(pythonHandler.parse(NESTED_PY, 'shop/n.py'), 'shop/n.py', NESTED_PY);
 
-  it('leaves elements unchanged', () => {
+  it('leaves elements unchanged (b579 adds the class inside a body, outer.Local)', () => {
     expect(outline.elements.map((e) => [e.name, e.kind, e.startLine, e.endLine])).toEqual([
-      ['outer', 'function', 1, 12], ['Shop', 'class', 14, 18], ['Shop.total', 'method', 15, 18],
+      ['outer', 'function', 1, 12], ['outer.Local', 'class', 9, 11], ['outer.Local.m', 'method', 10, 11],
+      ['Shop', 'class', 14, 18], ['Shop.total', 'method', 15, 18],
     ]);
   });
 
@@ -292,5 +293,86 @@ describe('nested functions (b782)', () => {
       ['outer.decorated', 'outer', 6, 8, null], ['Shop.total.add', 'Shop.total', 16, 17, 'throws'],
     ]);
     expect(outline.nested!.some((n) => n.name.includes('Local') || n.name.endsWith('.m'))).toBe(false);
+  });
+});
+
+describe('nested classes, local classes and lambdas (b579)', () => {
+  const CODE = [
+    'import asyncio',                             // 1
+    '@deco',                                      // 2
+    'class Outer:',                               // 3
+    '    attr = lambda self: 1',                  // 4
+    '    plain = 1',                              // 5
+    '    class Inner:',                           // 6
+    '        def method(self): pass',             // 7
+    '        @dataclass',                         // 8
+    '        class Deep:',                        // 9
+    '            key = lambda x: x',              // 10
+    '    def m(self):',                           // 11
+    '        class InMethod:',                    // 12
+    '            def go(self): return 1',         // 13
+    '        return InMethod',                    // 14
+    'def factory(base):',                         // 15
+    '    def helper():',                          // 16
+    '        class Deeper:',                      // 17
+    '            pass',                           // 18
+    '        return Deeper',                      // 19
+    '    if base:',                               // 20
+    '        class Manager(base):',               // 21
+    '            def add(self, *objs):',          // 22
+    '                pass',                       // 23
+    '    sq = lambda x: x * x',                   // 24
+    '    return Manager',                         // 25
+    'double = lambda x: 2 * x',                   // 26
+    'N = 3',                                      // 27
+    '',
+  ].join('\n');
+  const outline = extractPythonOutline(pythonHandler.parse(CODE, 'm.py'), 'm.py', CODE);
+
+  it('lists nested classes as Outer.Inner, lambda attributes as methods, plain attributes not at all', () => {
+    expect(outline.elements.map((e) => [e.name, e.kind, e.startLine, e.endLine])).toEqual([
+      ['Outer', 'class', 2, 14], ['Outer.attr', 'method', 4, 4], ['Outer.Inner', 'class', 6, 10],
+      ['Outer.Inner.method', 'method', 7, 7], ['Outer.Inner.Deep', 'class', 8, 10], ['Outer.Inner.Deep.key', 'method', 10, 10],
+      ['Outer.m', 'method', 11, 14], ['Outer.m.InMethod', 'class', 12, 13], ['Outer.m.InMethod.go', 'method', 13, 13],
+      ['factory', 'function', 15, 25], ['factory.helper.Deeper', 'class', 17, 18], ['factory.Manager', 'class', 21, 23],
+      ['factory.Manager.add', 'method', 22, 23], ['double', 'function', 26, 26],
+    ]);
+    expect(outline.elements.find((e) => e.name === 'Outer.Inner.method')!.stub).toBe('empty');
+    expect(outline.elements.some((e) => e.name.endsWith('plain'))).toBe(false);
+  });
+
+  it('lists a lambda assigned in a body as a nested function; a module-level lambda is no longer a value', () => {
+    expect(outline.nested!.map((n) => [n.name, n.parent, n.startLine, n.endLine, n.stub ?? null])).toEqual([
+      ['factory.helper', 'factory', 16, 19, null], ['factory.sq', 'factory', 24, 24, null],
+    ]);
+    expect(outline.values!.map((v) => v.name)).toEqual(['N']);
+  });
+});
+
+describe('module-level values (b681)', () => {
+  const outlineOf = (code: string) => extractPythonOutline(pythonHandler.parse(code, 'm.py'), 'm.py', code);
+  const rows = (code: string) => (outlineOf(code).values ?? []).map((v) => [v.name, v.kind, v.startLine, v.endLine]);
+
+  it('lists X = 1, typed X: int = 2, multi-line list/dict assignments with their statement lines', () => {
+    const code = ['A = 1', 'B: int = 2', 'C = [', '    1,', ']', 'D = {', "    'k': 1,", '}', 'E = F = 3', ''].join('\n');
+    expect(rows(code)).toEqual([
+      ['A', 'value', 1, 1], ['B', 'value', 2, 2], ['C', 'value', 3, 5], ['D', 'value', 6, 8], ['E', 'value', 9, 9],
+    ]);
+    expect(outlineOf(code).elements).toEqual([]);
+  });
+
+  it('skips tuple targets, attribute targets, annotation without value, augmented assignment, assignments inside def/class/if', () => {
+    const code = [
+      'a, b = 1, 2', 'obj.x = 1', 'X: int', 'N = 0', 'N += 1', 'def f():', '    inner = 1', 'class K:', '    attr = 1',
+      'if True:', '    cond = 1', '',
+    ].join('\n');
+    expect(rows(code)).toEqual([['N', 'value', 4, 4]]);
+  });
+
+  it('a value named like a function gets #2 (foo = deco(foo))', () => {
+    const code = ['def foo():', '    pass', 'foo = deco(foo)', ''].join('\n');
+    const outline = outlineOf(code);
+    expect(outline.elements.map((e) => e.name)).toEqual(['foo']);
+    expect(rows(code)).toEqual([['foo#2', 'value', 3, 3]]);
   });
 });

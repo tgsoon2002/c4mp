@@ -1,0 +1,8 @@
+# grammars/csharp.wasm: copied unchanged from Project/grammars/csharp.wasm (b799, scripts/build-grammars.sh).
+file: csharp.wasm
+package: tree-sitter-c-sharp@0.23.1 (its committed src/parser.c, not regenerated)
+abi: 14
+built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+bytes: 5949919
+sha256: 7a6cac48c64ed8e2b6b65738027e7db0198bf311eca2771394efd96ba87c8ddb  (also in c4mp-pack.json and Project/grammars/SHA256SUMS)
+licence: LICENSE.tree-sitter-c-sharp (MIT)

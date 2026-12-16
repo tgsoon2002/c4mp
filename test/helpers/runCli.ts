@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync, SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'child_process';
 
@@ -5,6 +6,8 @@ import { spawnSync, SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 
 export const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 /** The compiled CLI. test/globalSetup.js builds it once per jest run, so no ts-node compile per spawn. */
 export const CLI_JS = path.join(PROJECT_ROOT, 'dist', 'bin', 'cli.js');
+/** For a test that reads C4MP's own plan: the public tree has no .c4mp/ folder, so the test is skipped there. */
+export const testOwnPlan = fs.existsSync(path.join(PROJECT_ROOT, '..', '.c4mp', 'projects', 'c4mp')) ? test : test.skip;
 
 /**
  * Timeout for any test that starts a child process and waits on it. Under load macOS can hold a new process at exec

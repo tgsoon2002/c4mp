@@ -1,6 +1,6 @@
 import { findCycles } from '../src/board/graph';
 import { checkBoard } from '../src/board/check';
-import type { BoardItem } from '../src/types';
+import { boardItem } from './helpers/boardItems';
 
 type E = [string, string][];
 
@@ -52,8 +52,7 @@ describe('findCycles', () => {
     });
 
     it('checkBoard on a 20000-item dependsOn chain, parent chain and dependsOn ring finishes with the right findings', () => {
-      const mk = (i: number, extra: Partial<BoardItem>): BoardItem => ({ id: `b${i}`, title: 't', kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [], ...extra });
-      const chainItems = Array.from({ length: N }, (_, i) => mk(i, i > 0 ? { dependsOn: [`b${i - 1}`], parent: `b${i - 1}` } : {}));
+      const chainItems = Array.from({ length: N }, (_, i) => boardItem(`b${i}`, { title: 't', ...(i > 0 ? { dependsOn: [`b${i - 1}`], parent: `b${i - 1}` } : {}) }));
       const clean = checkBoard({ schemaVersion: 1, boards: [{ id: 'x', name: 'X', items: chainItems }] }, null, { today: '2026-01-01' });
       expect(clean).toEqual([]);
       const ringItems = chainItems.map((it, i) => (i === 0 ? { ...it, dependsOn: [`b${N - 1}`], parent: `b${N - 1}` } : it));

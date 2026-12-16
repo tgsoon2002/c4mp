@@ -1,8 +1,10 @@
 import { spawnSync } from 'child_process';
 import path from 'path';
+import { activeRegistry } from '../src/languages/registry';
 
 const SCRIPT = path.resolve(__dirname, '..', 'scripts', 'grammar-smoke.js');
-const LANGUAGES = ['typescript', 'tsx', 'python', 'rust', 'c-sharp', 'php', 'cpp', 'swift'];
+// b591 H7: one PASS line per grammar check of the registry (the script derives its list from it too).
+const LANGUAGES = activeRegistry().smoke.map((s) => s.label);
 
 describe('scripts/grammar-smoke.js', () => {
   it('runs with plain node, prints one PASS line per language and exits 0', () => {

@@ -178,6 +178,22 @@
     return collapsed.has(k);
   }
 
+  // b1224: the view-state part 'folds' = [[board id, group key], ...]: the collapsed Kanban columns and Timeline lanes / phases.
+  // A pair whose board is gone is dropped; a group that is gone has no column to fold. Set before the drawer's part opens it.
+  const foldsPart = {
+    get: () => Array.from(collapsed, k => JSON.parse(k)),
+    set: v => {
+      if (!Array.isArray(v)) return;
+      collapsed.clear();
+      v.forEach(p => {
+        if (Array.isArray(p) && typeof p[1] === 'string' && (data.boards || []).some(b => b.id === p[0])) collapsed.add(ckey(p[0], p[1]));
+      });
+      notify();
+    },
+  };
+  // C4PM_STATE.whenReady (state.js): a page without state.js has no viewState.js either.
+  if (window.C4PM_STATE) window.C4PM_STATE.whenReady(() => { if (window.C4PM_VIEWSTATE) window.C4PM_VIEWSTATE.part('folds', foldsPart); });
+
   // ---- dates (browser clock unless a test set it; same format as src/board/dates.ts todayIso) ----
   function today() {
     if (todayOverride) return todayOverride;

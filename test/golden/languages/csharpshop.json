@@ -10,6 +10,13 @@
           "startLine": 3
         },
         {
+          "endLine": 5,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Item.Name",
+          "startLine": 5
+        },
+        {
           "endLine": 7,
           "kind": "method",
           "lineCount": 1,
@@ -178,6 +185,13 @@
           "lineCount": 22,
           "name": "Order",
           "startLine": 10
+        },
+        {
+          "endLine": 12,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Order.Id",
+          "startLine": 12
         },
         {
           "endLine": 18,

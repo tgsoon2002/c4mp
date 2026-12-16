@@ -1,8 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
+import { type FakeEl, fakeLocation, type HarnessResult, runViewerScripts, serializeText, win } from './helpers/viewer-harness';
 import { storageModel } from './helpers/storage-view';
 import { simHtml, simModel } from './helpers/sim-view';
 import { makeBus } from './helpers/link-bus';
@@ -26,7 +25,6 @@ function load(opts: { html?: string; globals?: Record<string, unknown> } = {}) {
   const flush = () => { const run = timers.splice(0); run.forEach((t) => t.fn()); };
   return { h, timers, flush };
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const SIM = (h: HarnessResult) => win(h).C4PM_SIM;
 const doc = (h: HarnessResult) => h.sandbox.document as any;
 const byId = (h: HarnessResult, id: string) => doc(h).getElementById(id) as FakeEl & { hidden?: boolean };
@@ -167,7 +165,7 @@ describe('the caption card', () => {
     const calls: unknown[][] = [];
     const { BroadcastChannel } = makeBus();
     const two = load({ globals: {
-      BroadcastChannel, location: { href: 'file:///x.html#arch', hash: '#arch' },
+      BroadcastChannel, location: fakeLocation('#arch'),
       open: (...a: unknown[]) => { calls.push(a); return { focus() {} }; },
     } });
     SIM(two.h).hooks.present('s-1', 2);   // arch: no view switch
@@ -193,7 +191,7 @@ describe('the camera', () => {
   });
 
   it('a step of another view switches the view (hash), then flies after the switch', () => {
-    const loc = { href: 'file:///x.html#arch', hash: '#arch' };
+    const loc = fakeLocation('#arch');
     const { h } = load({ globals: { location: loc } });
     const S = SIM(h);
     const cam = spyCam(h);

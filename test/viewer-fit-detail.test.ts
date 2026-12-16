@@ -1,11 +1,10 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { loadViewer } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 
 // b909: the component box subtitle is fitted (leading links + 'N more'), never squeezed by fillText's maxWidth.
 // The harness measures 6 px per character.
 
-const h = runViewerScripts(renderViewHtml(loadSample()));
+const h = loadViewer(loadSample());
 const w = h.sandbox.window as any;
 const fit: (m: (s: string) => number, t: string, max: number) => string = w.C4PM_RENDER.text.fitDetail;
 const m = (s: string) => s.length * 6;

@@ -1,5 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { loadViewer, SETTINGS_IDS } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import { buildNavView } from '../src/view/navLayout';
 import type { NavEntry, NavPart } from '../src/types';
@@ -28,9 +27,9 @@ function load() {
     { from: 'a.home', to: 'a.map', label: 'map', labelled: true, via: 'a.home.r0.c0' },
     { from: 'a.map', to: 'a.login', label: 'out', labelled: true, via: 'a.map.r0.c0' },
   ];
-  const h = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop'] });
-  const V = (h.sandbox.window as any).C4PM_IOVIEW;
-  return { V, S: (h.sandbox.window as any).C4PM_IO_SCREENS, rect: (id: string) => V.rect(id) as { x: number; y: number; w: number; h: number } };
+  const { w } = loadViewer(m, { extraIds: SETTINGS_IDS });
+  const V = w.C4PM_IOVIEW;
+  return { V, S: w.C4PM_IO_SCREENS, rect: (id: string) => V.rect(id) as { x: number; y: number; w: number; h: number } };
 }
 const inside = (a: any, o: any) => a.x >= o.x - 1e-6 && a.y >= o.y - 1e-6 && a.x + a.w <= o.x + o.w + 1e-6 && a.y + a.h <= o.y + o.h + 1e-6;
 const overlap = (a: any, b: any) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -90,7 +89,7 @@ describe('b607: in an app with commands, the screens get their own full-width ro
     m.nav!.groups = [{ fqn: 'a', title: 'App', technology: 'React', word: 'App', entries: [...S3, ...Array.from({ length: nCmd }, (_, i) => cmd(`a.c${i}`, i))] }];
     m.nav!.edges = [{ from: 'a.login', to: 'a.home', label: 'go', labelled: true, via: 'a.login.r0.c0' }];
     m.navView = buildNavView(m.nav!);
-    const h = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop'] });
+    const h = loadViewer(m, { extraIds: ['btn-gear', 'settings-pop'] });
     const V = (h.sandbox.window as any).C4PM_IOVIEW;
     return { S3, V, rect: (id: string) => V.rect(id) as { x: number; y: number; w: number; h: number } };
   }
@@ -171,7 +170,7 @@ describe('arrow label pills never cover a screen frame', () => {
       { from: 'a.map', to: 'a.own', label: LONG, labelled: true, via: 'a.map.r0.c1' },
       { from: 'a.io', to: 'a.map', label: 'Architecture view (setting: This window)', labelled: true, via: 'a.io.r0.c0' },
     ];
-    const h = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop'] });
+    const h = loadViewer(m, { extraIds: ['btn-gear', 'settings-pop'] });
     const w = h.sandbox.window as any, V = w.C4PM_IOVIEW, C = w.C4PM_RENDER.theme.readColors();
     const frames = E3.map(e => V.rect(e.fqn));
     let pills = 0;
@@ -199,7 +198,7 @@ describe('arrow label pills never cover a screen frame', () => {
       { from: 'a.map', to: 'a.own', label: LONG, labelled: true, via: 'a.map.r0.c1' },
       { from: 'a.io', to: 'a.map', label: 'Architecture view (setting: This window)', labelled: true, via: 'a.io.r0.c0' },
     ];
-    const h = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop'] });
+    const h = loadViewer(m, { extraIds: ['btn-gear', 'settings-pop'] });
     const w = h.sandbox.window as any, V = w.C4PM_IOVIEW, C = w.C4PM_RENDER.theme.readColors();
     type P2 = { x: number; y: number };
     let checked = 0;

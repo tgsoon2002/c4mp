@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import type { RawImport } from '../../types';
 import { collectImports } from '../treesitter';
 import type { ImportRule } from '../treesitter';
@@ -7,7 +7,7 @@ import type { ImportRule } from '../treesitter';
  * The spec of one `using_directive`: its text between `using` and `;`, without a leading `global`,
  * whitespace collapsed. Comments inside the directive are dropped.
  */
-function directiveSpec(node: Parser.SyntaxNode): string {
+export function directiveSpec(node: SyntaxNode): string {
   const parts: string[] = [];
   for (const child of node.children) {
     if (child.type === 'using' || child.type === ';' || child.type === 'comment') continue;
@@ -31,6 +31,6 @@ const RULES: Record<string, ImportRule> = {
  *  - `global::` and generic arguments stay as written ('global::A.B', 'L = System.Collections.Generic.List<int>').
  * Usings inside a namespace block are read too. `extern alias` is not an import.
  */
-export function extractCSharpImports(tree: Parser.Tree): RawImport[] {
+export function extractCSharpImports(tree: Tree): RawImport[] {
   return collectImports(tree, RULES, 'csharp-imports');
 }

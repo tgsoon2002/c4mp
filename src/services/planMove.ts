@@ -18,8 +18,9 @@ import { planWireframeMoves } from '../c4/wireframeMove';
 import type { WireframeMention } from '../c4/wireframeMove';
 import type { FqnMap, WireframeEdit } from '../types';
 import { unifiedDiff } from '../c4/textDiff';
+import { escapeRegex } from '../util/text';
 import { sourceFiles } from '../scan/sourceFiles';
-import { SEARCH_EXTENSIONS, SEARCH_MAX_FILE_BYTES, SEARCH_TEXT_MAX } from '../query/search';
+import { searchExtensions, SEARCH_MAX_FILE_BYTES, SEARCH_TEXT_MAX } from '../query/search';
 
 const TAG = 'planMoveService';
 
@@ -190,7 +191,6 @@ export interface MentionsResult {
   skipped: number;
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const cut = (line: string) => {
   const t = line.trim();
   return t.length > SEARCH_TEXT_MAX ? t.slice(0, SEARCH_TEXT_MAX) : t;
@@ -235,7 +235,7 @@ export function findMentions(input: MoveInput, oldRoots: string[], newTexts: Map
   const roots = [...new Set(oldRoots)].sort((a, b) => b.length - a.length);
   if (roots.length === 0) return { mentions: [], skipped: 0 };
   const wireTexts = wireframeTextsAfter(input, wireframes);
-  const re = new RegExp(`(?<![\\w.-])(${roots.map(escapeRe).join('|')})(?![\\w-])`, 'g');
+  const re = new RegExp(`(?<![\\w.-])(${roots.map(escapeRegex).join('|')})(?![\\w-])`, 'g');
   const mentions: Mention[] = [];
   const rel = (abs: string) => path.relative(input.repoRoot, abs).split(path.sep).join('/');
   const scan = (file: string, text: string, board: boolean) => {
@@ -277,7 +277,7 @@ export function findMentions(input: MoveInput, oldRoots: string[], newTexts: Map
   // ignore patterns are repo-relative; the walk is anchor-relative
   const repoAt = path.relative(anchor, input.repoRoot).split(path.sep).join('/');
   const ignore = input.config.ignore.map(p => (repoAt === '' ? p : path.posix.join(repoAt, p)));
-  const walked = sourceFiles(anchor, { ignore, languages: input.config.languages }, SEARCH_EXTENSIONS);
+  const walked = sourceFiles(anchor, { ignore, languages: input.config.languages }, searchExtensions());
   for (const f of walked) {
     const abs = path.join(anchor, f);
     if (inMemory.has(abs)) continue;

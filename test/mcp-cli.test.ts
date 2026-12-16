@@ -1,16 +1,11 @@
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-import { spawn, spawnSync } from 'child_process';
-import { CLI_JS } from './helpers/runCli';
+import { spawn } from 'child_process';
+import { CLI_JS, PROJECT_ROOT, runCli } from './helpers/runCli';
 import { buildTools } from '../src/mcp/tools';
 import { makeSimRepo } from './helpers/simHarness';
-import { listing } from './helpers/planEditHarness';
+import { listing, tmpDir, makeTree } from './helpers/tmp';
+import { fixture } from './helpers/fixtures';
 
 // P15-T7c: the real `c4mp mcp` process. A scripted JSON-RPC client, stdout purity with C4MP_DEBUG=*, fail-fast start-up.
-
-const projectRoot = path.resolve(__dirname, '..');
-const fixtures = path.resolve(__dirname, 'fixtures');
 
 interface Run { stdoutLines: string[]; stderr: string; code: number | null }
 
@@ -18,7 +13,7 @@ interface Run { stdoutLines: string[]; stderr: string; code: number | null }
 function runMcp(args: string[], input: string, env: Record<string, string> = {}): Promise<Run> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [CLI_JS, 'mcp', ...args], {
-      cwd: projectRoot,
+      cwd: PROJECT_ROOT,
       env: { ...process.env, ...env },
     });
     let out = '';
@@ -36,7 +31,7 @@ const req = (id: number, method: string, params?: unknown): string => JSON.strin
 jest.setTimeout(120000);
 
 describe('c4mp mcp', () => {
-  const repo = path.join(fixtures, 'sample');
+  const repo = fixture('sample');
   const calls: [string, Record<string, unknown>][] = [
     ['find', { query: 'order' }],
     ['outline', { path: 'api/src/routes/orders.ts' }],
@@ -75,54 +70,44 @@ describe('c4mp mcp', () => {
   // T6b (b768): the two write tools over the wire: a dry run writes nothing, `yes: true` writes the s-item file.
   it('sim_apply and sim_remove: listed; a dry run writes nothing, yes writes only the sim/ file', async () => {
     const sim = makeSimRepo('c4mp-t6b-cli-', { 's-1': { kind: 'flow', title: 'Buy', steps: [{ target: 'u-add', view: 'io' }] } });
-    try {
-      const spec = { sims: [{ kind: 'journey', title: 'Gift', stages: [{ outside: 'Birthday' }] }] };
-      const before = listing(sim.root);
-      const dry = await runMcp(['--repo', sim.root], req(1, 'tools/list') +
-        req(2, 'tools/call', { name: 'sim_apply', arguments: { spec } }) +
-        req(3, 'tools/call', { name: 'sim_remove', arguments: { id: 's-1' } }));
-      expect(dry.code).toBe(0);
-      const [list, apply, remove] = dry.stdoutLines.map((l) => JSON.parse(l));
-      expect(list.result.tools.map((t: { name: string }) => t.name)).toEqual(expect.arrayContaining(['sim_apply', 'sim_remove']));
-      for (const m of [apply, remove]) {
-        expect(m.result.isError).toBeUndefined();
-        expect(JSON.parse(m.result.content[0].text)).toMatchObject({ ok: true, dryRun: true, written: false });
-      }
-      expect(listing(sim.root)).toEqual(before);
-      const wet = await runMcp(['--repo', sim.root], req(1, 'tools/call', { name: 'sim_apply', arguments: { spec, yes: true } }));
-      expect(JSON.parse(JSON.parse(wet.stdoutLines[0]).result.content[0].text)).toMatchObject({ ok: true, written: true, minted: ['s-2'] });
-      // The s-item file, plus `.c4mp/.gitignore`: the Workspace sets the internal folder up on its first write (as the CLI).
-      const added = listing(sim.root).filter((l) => !before.includes(l));
-      expect(added).toEqual([expect.stringMatching(/^\.c4mp\/\.gitignore:\d+$/), expect.stringMatching(/^\.c4mp\/projects\/[^/]+\/sim\/s-2\.json:\d+$/)]);
-    } finally {
-      fs.rmSync(sim.root, { recursive: true, force: true });
+    const spec = { sims: [{ kind: 'journey', title: 'Gift', stages: [{ outside: 'Birthday' }] }] };
+    const before = listing(sim.root);
+    const dry = await runMcp(['--repo', sim.root], req(1, 'tools/list') +
+      req(2, 'tools/call', { name: 'sim_apply', arguments: { spec } }) +
+      req(3, 'tools/call', { name: 'sim_remove', arguments: { id: 's-1' } }));
+    expect(dry.code).toBe(0);
+    const [list, apply, remove] = dry.stdoutLines.map((l) => JSON.parse(l));
+    expect(list.result.tools.map((t: { name: string }) => t.name)).toEqual(expect.arrayContaining(['sim_apply', 'sim_remove']));
+    for (const m of [apply, remove]) {
+      expect(m.result.isError).toBeUndefined();
+      expect(JSON.parse(m.result.content[0].text)).toMatchObject({ ok: true, dryRun: true, written: false });
     }
+    expect(listing(sim.root)).toEqual(before);
+    const wet = await runMcp(['--repo', sim.root], req(1, 'tools/call', { name: 'sim_apply', arguments: { spec, yes: true } }));
+    expect(JSON.parse(JSON.parse(wet.stdoutLines[0]).result.content[0].text)).toMatchObject({ ok: true, written: true, minted: ['s-2'] });
+    // The s-item file, plus `.c4mp/.gitignore`: the Workspace sets the internal folder up on its first write (as the CLI).
+    const added = listing(sim.root).filter((l) => !before.includes(l));
+    expect(added).toEqual([expect.stringMatching(/^\.c4mp\/\.gitignore:\d+$/), expect.stringMatching(/^\.c4mp\/projects\/[^/]+\/sim\/s-2\.json:\d+$/)]);
   });
 
   it('--help prints usage on stdout and exits 0', () => {
-    const r = spawnSync(process.execPath, [CLI_JS, 'mcp', '--help'], { cwd: projectRoot, encoding: 'utf8' });
+    const r = runCli(['mcp', '--help']);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('Usage: c4mp mcp');
     expect(r.stdout).toContain('--repo <path>');
   });
 
   it('invalid config -> exit 1, message on stderr, empty stdout', async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-t7c-'));
-    try {
-      fs.mkdirSync(path.join(tmp, '.c4mp'));
-      fs.writeFileSync(path.join(tmp, '.c4mp', 'config.json'), '{ not json');
-      const r = await runMcp(['--repo', tmp], req(1, 'ping'));
-      expect(r.code).toBe(1);
-      expect(r.stderr).toContain('error:');
-      expect(r.stdoutLines).toEqual([]);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
+    const tmp = makeTree(tmpDir('c4mp-t7c-'), { '.c4mp/config.json': '{ not json' });
+    const r = await runMcp(['--repo', tmp], req(1, 'ping'));
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('error:');
+    expect(r.stdoutLines).toEqual([]);
   });
 
   it.each([
-    ['nonexistent repo', ['--repo', path.join(fixtures, 'does-not-exist')]],
-    ['repo is a file', ['--repo', path.join(fixtures, 'sample', 'package.json')]],
+    ['nonexistent repo', ['--repo', fixture('does-not-exist')]],
+    ['repo is a file', ['--repo', fixture('sample/package.json')]],
     // R7: a missing --repo is no error any more (the folder that holds .c4mp, found from the working folder, is used)
   ])('%s -> exit 1, message on stderr, empty stdout', async (_label, args) => {
     const r = await runMcp(args, req(1, 'ping'));

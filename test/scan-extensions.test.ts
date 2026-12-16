@@ -1,7 +1,11 @@
 import { scanExtensions } from '../src/pipeline';
 import { DEFAULT_CONFIG } from '../src/config';
 import { FILE_ONLY_EXTENSIONS } from '../src/constants';
-import { SOURCE_EXTENSIONS, PYTHON_EXTENSIONS } from '../src/languages/registry';
+import { activeRegistry } from '../src/languages/registry';
+import { builtinTypescriptExtensions } from '../src/languages/builtin';
+
+const LANGUAGES = activeRegistry();
+const SOURCE_EXTENSIONS = builtinTypescriptExtensions();
 
 const withLanguages = (languages: string[]) => ({ ...DEFAULT_CONFIG, languages });
 
@@ -10,10 +14,11 @@ describe('scanExtensions', () => {
     expect(scanExtensions(withLanguages(['typescript']))).toEqual([...SOURCE_EXTENSIONS]);
   });
 
-  it("['typescript','python'] adds the Python extensions", () => {
-    expect(scanExtensions(withLanguages(['typescript', 'python']))).toEqual([
+  // b591 H7: every other registered language, derived from the registry.
+  it.each(LANGUAGES.ids.filter((id) => id !== 'typescript'))("['typescript','%s'] adds that language's extensions", (id) => {
+    expect(scanExtensions(withLanguages(['typescript', id]))).toEqual([
       ...SOURCE_EXTENSIONS,
-      ...PYTHON_EXTENSIONS,
+      ...LANGUAGES.extensions[id],
     ]);
   });
 

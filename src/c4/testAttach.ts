@@ -4,6 +4,7 @@ import { callIndex, MODULE_CALLER, type CallSite } from '../callGraph/callResolv
 import { ignoreReachMatcher } from '../importer/testMatch';
 import { localId, SYSTEM_ID_QUALIFIER } from '../names';
 import { ownerIdOf } from './ownership';
+import { actorHolding } from '../plan/standIn';
 import { matchPlannedTest, plannedTestsUnder } from './planTests';
 import { log, timed } from '../log';
 
@@ -15,7 +16,8 @@ import { log, timed } from '../log';
 // `case` (D16) is a hand link: to a case id it overrides the derived place (A4), to a test file (a helper) it adds the
 // block's parent to the reach of every case using that file.
 
-export type AttachLevel = 'element' | 'component' | 'container' | 'system';
+/** 'external' (b663): an external that holds containers; it is a root of the tree beside the system, not under it. */
+export type AttachLevel = 'element' | 'component' | 'container' | 'system' | 'external';
 /** How the place was found: call sites, import uses and path literals (TS/JS), file imports (other languages, pseudo
  *  cases), or a hand link of the plan naming the case (A4). */
 export type AttachVia = 'calls' | 'imports' | 'hand';
@@ -39,7 +41,8 @@ export interface TestAttachment {
   helpers: string[];       // other role-test files the case went through (helpers, D7), sorted
 }
 
-/** The c-item tree the cases attach to: element -> owner component -> container -> system, layers skipped (D4). */
+/** The c-item tree the cases attach to: element -> owner component -> container -> system, layers skipped (D4). A container
+ *  an external holds (b663) hangs under that external, a second root beside the system. */
 export interface CItemTree {
   parentOf(id: string): string | null;
   childrenOf(id: string): string[];
@@ -92,7 +95,7 @@ const byFileLine = (a: TestCase, b: TestCase): number => (a.file < b.file ? -1 :
 
 interface TreeParts { tree: CItemTree; ownersOfFile: (file: string) => string[] }
 
-function buildTree(snapshot: Snapshot, ownership: Ownership | null): TreeParts {
+function buildTree(snapshot: Snapshot, ownership: Ownership | null, plan: Plan | null): TreeParts {
   const kind = new Map<string, AttachLevel>();
   const parent = new Map<string, string | null>();
   const nodeIds = new Set([...snapshot.containers.map((c) => c.id), ...snapshot.components.map((c) => c.id)]);
@@ -102,7 +105,15 @@ function buildTree(snapshot: Snapshot, ownership: Ownership | null): TreeParts {
   parent.set(systemId, null);
   for (const c of snapshot.containers) { kind.set(c.id, 'container'); parent.set(c.id, systemId); }
   for (const c of snapshot.components) {
-    if (!kind.has(c.containerId)) { kind.set(c.containerId, 'container'); parent.set(c.containerId, systemId); }   // plan-only container
+    if (!kind.has(c.containerId)) {   // plan-only container
+      // b663: one an external holds (actorHolding, as the map draws it) hangs under that external, not under our system.
+      const holder = plan ? actorHolding(plan, c.containerId) : null;
+      const under = holder !== null && (kind.get(holder) ?? 'external') === 'external' ? holder : systemId;
+      if (holder !== null && under !== holder) log('test-attach', 'external id clashes with a tree node; container kept under the system', { container: c.containerId, holder });
+      if (under === holder) { kind.set(holder, 'external'); parent.set(holder, null); }
+      kind.set(c.containerId, 'container');
+      parent.set(c.containerId, under);
+    }
     kind.set(c.id, 'component');
     parent.set(c.id, c.containerId);   // claim mode: containerFqnOf (plan/standIn.ts), layers skipped, resolved to the scan
   }
@@ -122,7 +133,13 @@ function buildTree(snapshot: Snapshot, ownership: Ownership | null): TreeParts {
     }
   }
   const children = new Map<string, string[]>();
-  for (const [id, p] of parent) if (p !== null) children.set(p, [...(children.get(p) ?? []), id]);
+  // b574: push, not a spread copy per child (quadratic: the system node holds every shared / unassigned element)
+  for (const [id, p] of parent) {
+    if (p === null) continue;
+    const list = children.get(p);
+    if (list) list.push(id);
+    else children.set(p, [id]);
+  }
 
   const fileOwners = new Map<string, string[]>();
   const ownersOfFile = (file: string): string[] => {
@@ -220,7 +237,7 @@ function attach({ snapshot, plan, ownership, tests }: AttachInput): TestIndex {
   if (testFiles.length > 0 && !snapshot.calls) {
     throw new Error("attachTests: the snapshot has no calls; build it with collectCalls 'tests' (or true)");
   }
-  const parts = buildTree(snapshot, ownership);
+  const parts = buildTree(snapshot, ownership, plan);
   const filesByPath = new Map(snapshot.files.map((f) => [f.file, f]));
   const isTestFile = (file: string): boolean => filesByPath.get(file)?.role === 'test';
   const isSource = (file: string): boolean => filesByPath.has(file) && !isTestFile(file);

@@ -32,6 +32,10 @@ curl -fsSL https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/
 # Windows (PowerShell)
 irm https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.ps1 | iex
 
+# Windows (Scoop)
+scoop bucket add c4mp https://github.com/tgsoon2002/scoop-c4mp
+scoop install c4mp
+
 # or from source (Node 20+)
 npm ci && npm run build
 ```
@@ -71,6 +75,16 @@ Besides the architecture view: the IO view (screens, regions, controls, commands
   <img src="docs/media/storage.png" alt="The storage view" width="480">
 </picture>
 
+## VS Code extension
+
+The plan, the board and the map inside VS Code, the findings of `c4mp check` in the Problems list, and the plan line above each function. It uses the `c4mp` you have installed (0.12.0 or newer). It is not on the Marketplace: download `c4mp-vscode-<version>.vsix` from the [releases page](https://github.com/tgsoon2002/c4mp-releases/releases), then run
+
+```
+code --install-extension c4mp-vscode-<version>.vsix
+```
+
+More: [editors/vscode/README.md](editors/vscode/README.md).
+
 ## Use it with AI agents
 
 - **MCP server:** `c4mp mcp --repo .` serves the code queries, `plan_show`, `check`, `status` and the simulation tools to an AI client. Put it in the client's MCP config.
@@ -79,30 +93,44 @@ Besides the architecture view: the IO view (screens, regions, controls, commands
 
 The agent guide ships with the tool: [guide/ai.md](guide/ai.md).
 
-## What's new in 0.11.0
+## Languages
 
-- Renamed from C4PM to C4MP; the command is `c4mp` and `c4pm` still works as an alias for 2 versions.
-- `c4mp migrate` moves an old `.c4pm/` folder to `.c4mp/` (dry run by default, `--yes` to apply).
-- The engine is now Apache-2.0.
-- The page carries the C4MP brand: favicon, header badge and the C, M, P loading spinner.
+- **Built in:** TypeScript, JavaScript, Python, Rust, C#, PHP, C++ and Swift, in the programs you download and in c4mp
+  built from this source. TypeScript and JavaScript are read by default; name the others, for example
+  `--lang typescript,python`, or list them under `languages` in `.c4mp/config.json`.
+- **With a language pack:** Go, Java and Ruby. A pack is a grammar plus the code that reads functions, classes, imports,
+  calls and tests, installed per project and pinned in `.c4mp/languages.lock.json`.
 
-<details>
-<summary>Full list for 0.11.0</summary>
+Python, Rust, C#, PHP, C++ and Swift move to language packs in a later release. They work as before in this one, with a
+one-line note; there is nothing to do now.
 
-**Added**
-- `c4mp migrate`: moves an old `.c4pm/` folder to `.c4mp/` (`git mv` in a git repo) and fixes the text in its `.gitignore`; dry run by default, `--yes` to apply; refuses when both folders exist.
-- The page carries the C4MP brand: a favicon, a small tent-4 badge in the header, and the C, M, P loading spinner on the first load of a served page and while the live map rebuilds.
+The packs are not on npm yet. For now build them from this repository (Node 20+) and add the folder:
 
-**Changed**
-- Licence: the engine is now Apache-2.0 (was FSL-1.1-MIT).
-- Renamed from C4PM to C4MP ("camp"). Command `c4mp`; `c4pm` stays as an alias for 2 versions and prints a note.
-- Data folder `.c4mp/` for new repos; a repo with an old `.c4pm/` keeps working in it and prints a one-line note until you run `c4mp migrate`. If both exist, `.c4mp/` wins with a warning.
-- `c4mp install` installs `c4mp` plus a `c4pm` alias next to it; git hooks call `c4mp` and fall back to `c4pm`.
-- Config file `.c4mprc.json` (an old `.c4pmrc.json` is still read when the new one is missing); environment variables `C4MP_*` (the old `C4PM_*` names are still read); MCP server name `c4mp`; user folder `~/.c4mp`.
+```
+git clone https://github.com/tgsoon2002/c4mp && cd c4mp && npm ci && npm run build
+cd /path/to/your/project
+c4mp languages add path:/path/to/c4mp/packs/go --repo .     # dry run; add --yes to write the config and the lock file
+c4mp languages list --repo .                                # what this project reads, and from where
+c4mp languages check --repo .                               # verify every pack (hashes, loads); exit 1 on a problem
+```
 
-Older versions: [CHANGELOG.md](CHANGELOG.md).
+A `path:` pack works on your machine only: each person who works on the project adds it again. A pack is code that runs with your rights: add only packs you trust. Details: [guide/ai.md](guide/ai.md), "Languages and
+language packs". To write a pack for a new language, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-</details>
+## What's new in 0.13.0
+
+For users of 0.11.0 (0.12.0 was not published):
+
+- **The VS Code extension** (see above).
+- **Go, Java and Ruby,** as language packs you build from this repository; see [Languages](#languages).
+- **Faster on big projects:** `check` and `view` grow in step with the size of the project, and a second run skips files that did not change.
+- **The live page** keeps its layout when you open it again; `c4mp serve --stop` stops a running one.
+- **Several systems of your own** stand side by side at the top level of the map.
+- **Many changes in one step:** `c4mp plan apply` and `c4mp board apply`; `c4mp plan suggest` proposes links between plan and code.
+- **`c4mp edit rename`** renames a function and the calls it can prove; `c4mp export` writes the map, the plan or the board to a file.
+- **Safer writes:** commands that write at the same time no longer lose each other's changes.
+
+Every change, and older versions: [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 
@@ -110,7 +138,8 @@ Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). The name and logo are c
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Help is welcome, above all with **languages** (add a language pack, or improve one) and **color themes** (make your own and
+share it). [CONTRIBUTING.md](CONTRIBUTING.md) shows how to do both.
 
 ## Security
 

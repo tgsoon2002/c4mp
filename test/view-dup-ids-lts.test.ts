@@ -1,7 +1,7 @@
 import { buildView } from '../src/page/html';
 import { buildViewModel } from '../src/view/model';
-import { buildSnapshot } from '../src/snapshot/build';
-import { Plan, PlanElement, BuildInput, FileOutline, SnapshotMeta, ViewNode } from '../src/types';
+import { Plan, PlanElement, ViewNode } from '../src/types';
+import { fn, outline, snapshotFor } from './helpers/viewModelBuild';
 
 // P14-I13 (guard test): every node id is unique and no ViewNode object sits under two parents.
 // The duplicates found by I12 (16 methods listed under their class AND their slice) were fixed by I5d-i/I5d-ii,
@@ -52,15 +52,6 @@ ltsDescribe('LTS view: unique ids and single parents (P14-I13 guard)', () => {
 
 // Fixture (no LTS needed): claim-mode plan, one file with a class and its two methods plus a function.
 // The class and the methods are owned by the same file claim; the methods must appear only under the class.
-const meta: SnapshotMeta = {
-  tool: 'c4pm@0.1.0',
-  repoPath: '/test/repo',
-  repoName: 'dup-app',
-  createdAt: '2026-01-01T00:00:00.000Z',
-  git: null,
-};
-const containers = [{ id: 'app', name: 'App', path: '.', tech: 'TypeScript', manifest: null }];
-
 function el(id: string, links: { path: string; name: string | null }[]): PlanElement {
   return {
     id,
@@ -84,24 +75,13 @@ describe('claim-mode fixture: unique ids and single parents (P14-I13 guard)', ()
       relations: [],
       issues: [],
     };
-    const outlines: FileOutline[] = [{
-      file: 'src/c.ts',
-      lineCount: 30,
-      parseError: false,
-      elements: [
-        { name: 'C', kind: 'class', startLine: 1, endLine: 20, lineCount: 20 },
-        { name: 'C.a', kind: 'method', startLine: 2, endLine: 8, lineCount: 7 },
-        { name: 'C.b', kind: 'method', startLine: 10, endLine: 18, lineCount: 9 },
-        { name: 'f', kind: 'function', startLine: 22, endLine: 30, lineCount: 9 },
-      ],
-    }, {
-      file: 'src/x.ts',
-      lineCount: 5,
-      parseError: false,
-      elements: [{ name: 'g', kind: 'function', startLine: 1, endLine: 5, lineCount: 5 }],
-    }];
-    const input: BuildInput = { meta, containers, components: [], outlines, imports: [], componentEdges: [], fileEdges: [] };
-    const m = buildViewModel(buildSnapshot(input, plan), 's', plan);
+    const outlines = [outline('src/c.ts', [
+      { ...fn('C', 1, 20), kind: 'class' }, { ...fn('C.a', 2, 8), kind: 'method' }, { ...fn('C.b', 10, 18), kind: 'method' }, fn('f', 22, 30),
+    ]), outline('src/x.ts', [fn('g', 1, 5)])];
+    const snap = snapshotFor(plan, {
+      meta: { repoName: 'dup-app' }, containers: [{ id: 'app', name: 'App', path: '.', tech: 'TypeScript', manifest: null }], outlines,
+    });
+    const m = buildViewModel(snap, 's', plan);
     const r = checkTree(m.root);
     expect(r.dupIds).toEqual([]);
     expect(r.shared).toEqual([]);

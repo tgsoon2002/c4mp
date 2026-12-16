@@ -1,24 +1,21 @@
 // b643 (Phase 30 SV1): writeProjectView writes the page with writeAtomic (temp + rename), so a killed run or a failed
 // build never leaves a half-written c4mpView.html.
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { exportPageData, writeProjectView } from '../src/page/viewExport';
 import { buildPageModel, pageData } from '../src/page/html';
 import { runCli } from './helpers/runCli';
 import { initProject } from '../src/init';
+import { makeTree, tmpDir } from './helpers/tmp';
 
 let tmp: string;
 
 beforeEach(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-viewexport-')));
-  fs.mkdirSync(path.join(tmp, 'src'), { recursive: true });
-  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 'demo-app' }));
-  fs.writeFileSync(path.join(tmp, 'src', 'index.ts'), 'export function a() { return 1; }\n');
+  tmp = makeTree(tmpDir('c4pm-viewexport-'), {
+    'package.json': JSON.stringify({ name: 'demo-app' }),
+    'src/index.ts': 'export function a() { return 1; }\n',
+  });
   initProject(tmp);
-});
-afterEach(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 const tempFiles = (dir: string) => fs.readdirSync(dir).filter(f => f.endsWith('.tmp'));
@@ -108,13 +105,9 @@ describe('exportPageData (b914)', () => {
   });
 
   it('no anchor: the init hint, nothing written', () => {
-    const bare = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-noanchor-')));
-    try {
-      expect(() => exportPageData(bare, {}, liveData(), { noSource: false })).toThrow(/No .c4mp or .git found/);
-      expect(fs.readdirSync(bare)).toEqual([]);
-    } finally {
-      fs.rmSync(bare, { recursive: true, force: true });
-    }
+    const bare = tmpDir('c4pm-noanchor-');
+    expect(() => exportPageData(bare, {}, liveData(), { noSource: false })).toThrow(/No .c4mp or .git found/);
+    expect(fs.readdirSync(bare)).toEqual([]);
   });
 
   it('a read-only export folder: `cannot write <file>`, the old page stays, no temp file', () => {

@@ -1,18 +1,15 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { addIgnoreFolder } from '../src/configIgnore';
 import { removeElement } from '../src/services/planFileEdits';
-import { runCli as spawnCli } from './helpers/runCli';
+import { runCli } from './helpers/runCli';
 import { DATA_DIR } from '../src/constants';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 // P14-T22c: addIgnoreFolder (pure) and `c4pm plan remove` of a scanned-only box.
-const projectRoot = path.resolve(__dirname, '..');
 
 let tmp: string;
-beforeEach(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-rmscan-'))); });
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+beforeEach(() => { tmp = tmpDir('c4pm-rmscan-'); });
 
 describe('addIgnoreFolder', () => {
   it('missing file creates {ignore:[folder]}; trailing slash and ./ are normalised', () => {
@@ -54,11 +51,7 @@ describe('addIgnoreFolder', () => {
 function twoServices(): string {
   const repo = path.join(tmp, 'repo');
   fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
-  for (const d of ['legacy-svc', 'keep-svc']) {
-    fs.mkdirSync(path.join(repo, d));
-    fs.writeFileSync(path.join(repo, d, 'package.json'), JSON.stringify({ name: d }));
-    fs.writeFileSync(path.join(repo, d, 'a.ts'), 'export const a = 1;\n');
-  }
+  for (const d of ['legacy-svc', 'keep-svc']) makeTree(repo, { [`${d}/package.json`]: JSON.stringify({ name: d }), [`${d}/a.ts`]: 'export const a = 1;\n' });
   return repo;
 }
 
@@ -76,20 +69,9 @@ describe('removeElement: scanned-only box', () => {
   });
 });
 
-function runCli(args: string[]) {
-  return spawnCli([...args], { cwd: projectRoot, encoding: 'utf8' });
-}
-
 describe('c4pm plan remove: scanned-only box', () => {
   it('dry run writes nothing; --yes adds the folder and the view loses it; a second --yes changes nothing', () => {
-    const repo = path.join(tmp, 'repo');
-    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
-    fs.mkdirSync(path.join(repo, 'legacy-svc'));
-    fs.mkdirSync(path.join(repo, 'keep-svc'));
-    for (const d of ['legacy-svc', 'keep-svc']) {
-      fs.writeFileSync(path.join(repo, d, 'package.json'), JSON.stringify({ name: d }));
-      fs.writeFileSync(path.join(repo, d, 'a.ts'), 'export const a = 1;\n');
-    }
+    const repo = twoServices();
     const configFile = path.join(repo, DATA_DIR, 'config.json');
 
     const dry = runCli(['plan', 'remove', 'legacy-svc', '--repo', repo]);

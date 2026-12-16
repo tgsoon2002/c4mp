@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Container } from '../types';
 import { IGNORE_DIRS, MANIFESTS, FILE_ONLY_MANIFESTS, MANIFEST_SUFFIXES } from '../constants';
-import { LANGUAGE_MANIFESTS, withLanguageIgnores } from '../languages/registry';
+import { languageManifests, withLanguageIgnores } from '../languages/registry';
 import { isAnchorExportDir } from '../paths';
 import { log } from '../log';
 import { createIgnoreMatcher } from '../ignoreMatch';
@@ -12,7 +12,7 @@ export interface FindContainersOptions {
   ignore?: string[];
   /** Also recognise composer.json, Gemfile and *.csproj (set when file-only listing is on). */
   extraManifests?: boolean;
-  /** Selected language ids: their manifests (LANGUAGE_MANIFESTS) and default ignores count. */
+  /** Selected language ids: their manifests (registry languageManifests) and default ignores count. */
   languages?: string[];
   /**
    * Phase 26 (T26-14b, D9): the role-test files among `files` (the scan's test set, pipeline `testFiles`). A manifest
@@ -20,6 +20,12 @@ export interface FindContainersOptions {
    * '(loose files)' fallback container. Absent = no test files.
    */
   testFiles?: readonly string[];
+  /**
+   * b1123: the folder name that names the repo when no package.json name does (the single root container's id and
+   * name, the '(loose files)' fallback's name). Default: basename(repoRoot). The history scan of a temp export dir
+   * passes the real repo's folder name, so its ids equal the live snapshot's.
+   */
+  rootFolderName?: string;
 }
 
 // Manifests beyond MANIFESTS: file names and suffixes -> tech label.
@@ -35,9 +41,10 @@ function extraManifestsFor(fileOnly: boolean, languages: string[] = []): ExtraMa
     Object.assign(result.files, FILE_ONLY_MANIFESTS);
     Object.assign(result.suffixes, MANIFEST_SUFFIXES);
   }
+  const manifests = languages.length > 0 ? languageManifests() : {};
   for (const lang of languages) {
-    Object.assign(result.files, LANGUAGE_MANIFESTS[lang]?.files);
-    Object.assign(result.suffixes, LANGUAGE_MANIFESTS[lang]?.suffixes);
+    Object.assign(result.files, manifests[lang]?.files);
+    Object.assign(result.suffixes, manifests[lang]?.suffixes);
   }
   return result;
 }
@@ -128,6 +135,7 @@ export function findContainers(repoRoot: string, files: string[], opts?: FindCon
   }
 
   scanDir(repoRoot, true);
+  const rootFolderName = opts?.rootFolderName ?? path.basename(repoRoot);
   const tests = new Set(opts?.testFiles ?? []);
   dropTestOnlyManifests(repoRoot, dirsWithManifests, files, tests);
 
@@ -137,7 +145,7 @@ export function findContainers(repoRoot: string, files: string[], opts?: FindCon
 
   // If no subdirectory containers found, create a single root container
   if (dirsWithManifests.size === 0) {
-    let rootName = path.basename(repoRoot);
+    let rootName = rootFolderName;
 
     // Try to get name from root package.json
     if (rootManifest === 'package.json') {
@@ -219,7 +227,7 @@ export function findContainers(repoRoot: string, files: string[], opts?: FindCon
 
   // Add fallback _root if needed
   if (needsFallback) {
-    const fallbackName = `${toDisplayName(path.basename(repoRoot))} (loose files)`;
+    const fallbackName = `${toDisplayName(rootFolderName)} (loose files)`;
     containers.push({
       id: '_root',
       name: fallbackName,

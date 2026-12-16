@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { Tree } from '../../syntax';
 import type { RawImport } from '../../types';
 import { collectImports } from '../treesitter';
 import type { ImportRule } from '../treesitter';
@@ -20,6 +20,6 @@ const RULES: Record<string, ImportRule> = {
  * kind keyword dropped. `import Foo`, `@testable import Foo`, `@_spi(X) import Foo` -> 'Foo';
  * `import Foo.Bar` and `import struct Foo.Bar` -> 'Foo.Bar'. Imports inside `#if` blocks are read too.
  */
-export function extractSwiftImports(tree: Parser.Tree): RawImport[] {
+export function extractSwiftImports(tree: Tree): RawImport[] {
   return collectImports(tree, RULES, 'swift-imports');
 }

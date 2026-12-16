@@ -55,22 +55,39 @@ Main goals, in order of importance:
 ```
 <anchor>/.c4mp/                         internal; commit it
     config.json                         optional settings
-    .gitignore                          ignores data/ and history/ (regenerable)
+    .gitignore                          ignores data/, history/ (regenerable) and a left-over write.lock
     projects/<project-id>/
         data/        outline.json, imports.json, components.json, snapshot.json   (regenerable)
                      (each imports.json entry: file, language = the language that read it, imports)
         history/     one snapshot per commit + manifest.json                      (regenerable)
         plan/        the .c4 files   <-- the plan; read and edit these
+        board/board.json                the board items (committed; `c4mp board ...`)
+        sim/s-<N>.json                  one file per s-item (committed; `c4mp sim ...`)
+        acknowledged.json               findings accepted on purpose (committed; `c4mp ack ...`; optional)
 <anchor>/C4MP/                          export; ignores itself (git sees nothing in it)
     <project-id>/c4mpView.html          the map page
+<user cache folder>/c4mp/               parse cache, outside the repo (never commit, never clean by hand)
 ```
 
-- c4mp writes **automatically only inside `.c4mp/` and `C4MP/`**. It changes your source code only when you run `c4mp edit ... --yes`, and then only the one file you name.
+- **Committed:** `plan/`, `board/`, `sim/`, `acknowledged.json`, `config.json`. **Regenerable:** `data/`, `history/`.
+  The parse cache lives in your user cache folder (macOS `~/Library/Caches/c4mp`, Linux `~/.cache/c4mp`, Windows
+  `%LOCALAPPDATA%\c4mp\Cache`), not in the repo: `C4MP_CACHE_DIR=<folder>` moves it, `C4MP_CACHE_DIR=off` turns it off;
+  it only makes runs faster and never changes a finding.
+
+- c4mp writes **automatically only inside `.c4mp/` and `C4MP/`**. It changes your source code only when you run `c4mp edit ... --yes`, and then only the file you name (`edit replace`, `insert`, `remove`). `edit rename` also changes the call sites it proves in other files, and the plan files that name the element.
+- **Concurrent writes are safe.** Write commands on one project (`--yes`, `plan generate`, the serve and MCP writes) take one lock, `.c4mp/projects/<id>/write.lock`, and run one after another, each reading what the one before wrote; a waiting one prints `another c4mp write is running (pid N, since T); waiting...` on stderr and gives up after 60 s (`C4MP_WRITE_WAIT=<seconds>`) with exit 1, nothing written. Reads never wait; a lock left by a killed c4mp is taken over. An older project's `.c4mp/.gitignore` may lack the `projects/*/write.lock` line: `c4mp migrate --yes` adds it.
 - No `.git` above the code folder: run `c4mp init --repo <path>` once. Other commands stop and say so.
 - `--repo` must be an existing folder (a sub-folder of a repo is fine). A missing path, a typo or a file is refused
   before the command runs: `error: invalid: --repo is not a directory: <path>` on stderr (with `--json` or
   `--format json` the object `{"ok": false, "command": ..., "error": {"code": "invalid", ...}}` on stdout), exit 1,
   nothing created (`init` included).
+- **Default repo.** Without `--repo` a command uses `C4MP_REPO` when it is set (old name `C4PM_REPO`), else the
+  folder that holds `.c4mp` (or `.git`) at or above the working folder. An explicit `--repo` always wins. Set
+  `export C4MP_REPO=/path/to/code-folder` once per shell or worktree and leave `--repo` out; the MCP server
+  (`c4mp mcp`) takes the same default. When `C4MP_REPO` names another repo than the working folder is in, stderr
+  says `note: using C4MP_REPO=<path> (the working folder belongs to <walk-up>); give --repo to override`. A
+  `C4MP_REPO` that is not a folder is refused like a bad `--repo`, naming the variable:
+  `error: invalid: C4MP_REPO is not a directory: <path> (unset it or give --repo)`. `diff` and the git hooks ignore it.
 - When `--repo` resolves to a project id that has no folder yet while the anchor already holds other projects (the
   usual sign of `--repo .` at the git root instead of the code folder), every command except `init` prints on stderr
   `note: no c4mp project '<id>' at <anchor> yet; it holds: <ids>. Check --repo ...`. It also shows after `init` until
@@ -89,19 +106,13 @@ Main goals, in order of importance:
 Run as `c4mp <command> --repo <path-to-code-folder> [options]`. If `c4mp` is not on the PATH, use
 `node <c4mp-folder>/dist/bin/cli.js ...`.
 
-**IMPORTANT — languages.** The default is TypeScript/JavaScript only. Python needs
-`--lang typescript,python`; Rust, C#, PHP, C++ (`.cpp .cc .cxx .hpp .hh .hxx .h`) and Swift need `rust` / `csharp` / `php` / `cpp` / `swift` in the list
-(`--lang typescript,rust,csharp,php,cpp,swift`). Rust, PHP, C#, C++ and Swift read functions, classes, methods and imports. Swift lists class, struct and actor as classes, enum and protocol as types, and the members of an `extension` under the extended type's name. Swift reads `import` (also `@testable` and `@_spi(...)` imports; `import Foo.Bar` counts as `Foo`): a target of a `Package.swift` (its `path:` folder, or else `Sources/<name>`, for a test target `Tests/<name>`) resolves to every scanned file of that target (one arrow per file); other modules (`Foundation`, `XCTest`, package dependencies) are external. Rust reads `use`, `mod x;` and `extern crate`, resolved through the module tree and the `Cargo.toml` crate names (other crates are external; `use Token::*` of an enum or other type the file itself declares is that file). C++ reads `#include` (`"x.h"` relative to the file, then the `-I` dirs of `compile_commands.json` or else the repo root, `src/`, `include/` and the literal folders of `include_directories` / `target_include_directories` in the `CMakeLists.txt` files; `<system>` headers are external, and so is a quoted `"lib/x.h"` found nowhere in the repo when no repo folder is named `lib`). C# reads `using` (also `global using`, `using static` and aliases), resolved to every scanned file that declares that namespace (one arrow per file; `using static` and aliases drop the type name); `System.*`, `Microsoft.*` and the `PackageReference` packages of the `.csproj` files are external, other names are `unresolved` (`ImplicitUsings` is not read). PHP is described below. **Pass the same `--lang` to every command** (`plan generate`, `check`, `view`,
-`snapshot`, `history`), or set `languages` in `.c4mp/config.json` and leave `--lang` out. A language
+**IMPORTANT — languages.** The default is TypeScript/JavaScript only. Every other language is named in `--lang`
+(`--lang typescript,python`) or in `languages` of `.c4mp/config.json`; which ones exist, the language packs and what each
+language reads: "Languages and language packs" below. **Pass the same `--lang` to every command** (`plan generate`,
+`check`, `view`, `snapshot`, `history`), or set `languages` in `.c4mp/config.json` and leave `--lang` out. A language
 flag given to one command and not another makes parts of the project vanish from that step.
 Verified (`status`, `snapshot`, `check`, `view`, `plan generate` with only `config.json` set): the config
 value is used. `element` was not verified with the config alone.
-PHP also reads imports: `use` names (including `use A\{B, C}`, `use function`) resolve through the nearest `composer.json` `autoload`/`autoload-dev` PSR-4 map to a repo file (a mapped name with no file, or any name when there is no `composer.json`, is `unresolved`, except a mapped name whose first two parts name a `require`/`require-dev` package, `Slim\Http\X` for `slim/http`, which is `external`; an unmapped name is `external`), and `require`/`include` with a literal path (also `__DIR__ . '/x.php'`) resolve to the repo file; dynamic paths are `unresolved`.
-With `php`, `csharp` or `swift` selected, `composer.json`, `*.csproj` or `Package.swift` also mark a container (`CMakeLists.txt` and `Cargo.toml` always do).
-A selected language also skips its build folders at any depth, added to your `ignore` (`rust` target, `php` vendor, `csharp` bin and obj, `cpp` cmake-build-*, `swift` .build, DerivedData and Pods); `snapshot` prints `default ignores for <language>: <dirs>`.
-`--lang files` lists files of other languages (Java, Go, C, ... extensions in `fileOnlyExtensions`) as
-**file-only boxes**: no functions, no imports, no arrows. It is off by default
-(`FILE_ONLY_EXTENSIONS` in `src/constants.ts`, `fileOnlyExtensionsFor` in `src/pipeline.ts`).
 **Test files** (config `tests`: `globs`, `ignoreReach`, `command`, `noTests`; scan option `--tests <patterns>`, env
 `C4MP_TESTS`): see "Tests attached to c-items" at the end of this section.
 **Layer rules** (config `"layers": {"skip": false}`, env `C4MP_LAYERS_SKIP` true/false/1/0): `check` always reports
@@ -114,18 +125,147 @@ A selected language also skips its build folders at any depth, added to your `ig
 |---|---|
 | `c4mp init --repo <p>` | Creates `.c4mp/` (config, gitignore, project folders). Safe to repeat; never overwrites. |
 | `c4mp config show --repo <p>` | Prints the effective settings as JSON only (no source info). Verified in `configShow` in `bin/cli.ts`. |
+| `c4mp config get\|set\|unset me` | The personal "who am I" name for the board filter (env `C4MP_ME`, then `~/.c4mp/me.json`, then `git config user.name`). `get me --json` prints `{ "me", "source" }`. Only the key `me` exists. |
+| `c4mp export <map\|plan\|board> --out <file> --repo <p> [--yes]` | Writes one file: `map` = the zoomable HTML page (as `view --out`; `--from`, `--no-source` apply), `plan` = every plan `.c4` file plus `io/*.html` wireframes as a real `.zip`, `board` = `board.json`. An existing `--out` is replaced only with `--yes`. |
 | `c4mp guide [topic]` | Prints a built-in guide: no topic lists the topics, `c4mp guide c4` prints the `.c4` format guide, `c4mp guide ai` prints this guide, `c4mp guide board` prints the board guide (`src/guide.ts`). |
 | `c4mp guide ai --skill [--format skill\|agents] [--out <path>] [--force]` | Makes a short agent file from the marked description and rules of section 10 of this guide (the only parts it copies) plus one pointer line: a Claude Code `SKILL.md` (default) or an `AGENTS.md` snippet (`--format agents`). Without `--out` it prints the text; with `--out` it writes the file (parent folders are created, any path is allowed) and refuses to overwrite a file whose content differs unless `--force` (`src/guideSkill.ts`). |
 | `c4mp install-hooks --repo <p>` | After every `git commit` / `git merge`, records the final state in history and (if `viewOnCommit` is true, the default) rewrites `c4mpView.html`. Runs in the background, one hook at a time; never blocks git. Each run adds a line to `last-hook.txt`. Remove with `uninstall-hooks`. Details: "Hooks" under "Talk about change" below. |
-| `c4mp languages [--json]` | **Check the language grammars.** Machine-level: no `--repo`, reads no project, writes nothing. Parses a small snippet per language and prints `PASS <language> (<package> <version>)` or `FAIL <language>: <reason>` (a package version that cannot be read prints `version unknown`, not a failure), then `ALL PASS`. One failing grammar never stops the others; exit 1 when any fails. `--json` prints `{node, platform, arch, abi, treeSitter, languages[{id, extensions}], grammars[{label, language, pkg, key, version, ok, error?}], ok}`. Works in the single-file binary. `scripts/grammar-smoke.js` of the release zip runs it. |
+| `c4mp languages [--json]` | **Check the language grammars** (bare `c4mp languages` is the self-test; the four subcommands below manage language packs). Machine-level: no `--repo`, reads no project, writes nothing. Prints the web-tree-sitter version, then parses a small snippet per language and prints `PASS <language> (<grammar>.wasm, built from <package>@<version>)` or `FAIL <language>: <reason>` (a grammar whose source is not recorded prints `source unknown`, not a failure), then `ALL PASS`. One failing grammar never stops the others; exit 1 when any fails. `--json` prints `{node, platform, arch, abi, treeSitter, languages[{id, extensions}], grammars[{label, language, grammar, source, ok, error?}], ok}`. Works in the single-file binary. `scripts/grammar-smoke.js` of the release zip runs it. Every c4mp of this transition release (single-file binary, release zip, npm package, source) carries the grammars of the seven built-in languages (see "Languages and language packs"). |
+| `c4mp languages list [--repo <p>] [--json]` | **The languages of this project.** One line per language: id, source (`builtin`, `path`, `npm`), pack name and version (`built in`; `built-in (moving to a pack)` for python, rust, csharp, php, cpp and swift, `movesToPack: true` in `--json`; a configured pack for one of them replaces its built-in row), status, the extensions it claims; under a pack its grammars with the sha256 and the integrity. Status: `loaded`, `missing from cache` (locked, not downloaded yet; a scan downloads it), `not locked` (named in the config but not pinned in `.c4mp/languages.lock.json`; the reason names the fix), `failed` (with the reason: integrity, a changed file, an engines.c4mp this c4mp does not meet, ...), `not configured` (locked, but no config entry names it). Reads config and lock; writes and downloads nothing. `--json`: one object `{ok, command, repo, configFile, lockFile, languages[{id, source, pack, version, entry, configured, locked, status, reason?, extensions, grammars[{name, sha256}], integrity?, movesToPack?}]}`; an error is `{ok:false, command, error:{code, message}}`. Exit 0 even when a pack is failed (use `check` to gate). |
+| `c4mp languages add <spec> [--repo <p>] [--yes] [--offline] [--json]` | **Add a language pack.** Spec: `<id>` (the package `@c4mp/lang-<id>`; none is on npm yet, so today this answers `not found ... (404)`: use `path:`), `<id>@<range>`, `npm:<package>[@<version>]` or `path:<folder>` (relative to the folder that holds `.c4mp`). Dry run unless `--yes`: fetches the pack into the pack cache (`~/.c4mp/packs`, `C4MP_PACK_CACHE`; outside the project; the registry is `C4MP_REGISTRY`, a token `C4MP_REGISTRY_TOKEN`, neither is ever printed), validates the manifest, verifies sha512 and every grammar sha256, then prints the pack (name, version, size, integrity, languages, grammars, engines), the update (`old -> new`) when it was locked before, the trust notice and the diff of `.c4mp/config.json` (the `languages` entry; other keys keep order and layout) and `.c4mp/languages.lock.json`. With `--yes` both files are written together or neither (a failure puts them back). Refused: an id that is built in (but `python`, `rust`, `csharp`, `php`, `cpp` and `swift`, which move to packs in a later release, can be added: the pack then replaces the built-in copy), an id another locked pack gives, an `engines.c4mp` this c4mp does not meet, a pack over the size cap (50 MB), a bad manifest or hash, `--offline` with the pack not in the cache, no project, an unreadable config or lock. Adding what is already there says `nothing to change` (exit 0). **A pack is JavaScript that runs with your rights** every time c4mp runs in this repository (scans, hooks, `mcp`, `serve`); `add` runs none of its code, but the lock only pins the bytes: add packs you trust. `--json`: the write envelope `{ok, command, dryRun, written, file, changes[], error}` plus `files[]`, `entry`, `pack{name, version, source, integrity, languages, grammars, engines, size, fromCache}`, `update`, `warnings[]`, `trust`; an error is `{ok:false, command, dryRun, written:false, error:{code, message, reasons[]}}`. |
+| `c4mp languages remove <id> [--repo <p>] [--yes] [--json]` | **Remove a language pack**: its config `languages` entry and its lock entry (every id the pack gives); the downloaded copy stays in the pack cache. Dry run unless `--yes`; the lock file is deleted when it becomes empty. Refused: a built-in language (not a pack; one of the six moving languages is removed like a pack when the lock pins a pack for it), an id in neither config nor lock (`not-found`), the last language of the config. Same `--json` envelope as `add`. |
+| `c4mp languages check [--repo <p>] [--offline] [--json]` | **Verify every language pack end to end**: configured or locked, per pack: in the cache, integrity equal to the lock, manifest valid for this c4mp, grammar sha256 (manifest and lock), it loads (its code runs, as in a scan), the ids it declares equal the lock's, its smoke snippets parse. A pack missing from the cache is downloaded as a scan would (integrity-verified); `--offline` (or `C4MP_OFFLINE=1`) uses only the cache. Prints `PASS <pack> <version> (<source>; <ids>)` or `FAIL ...` with one line per problem, then `ALL PASS` or `N pack(s) FAILED`; exit 1 on any problem. `--json`: one object `{ok, command, repo, offline, packs[{pack, version, source, entry, languages, configured, ok, status, problems[]}]}`. |
 | `c4mp install [--dir <folder>] [--yes] [--no-path]` / `c4mp uninstall [--dir <folder>] [--yes]` | **Install the binary.** Only from the single-file binary (from source use `npm link`). Copies the running binary to `~/.local/bin/c4mp` (Windows: `%LOCALAPPDATA%\Programs\c4mp\c4mp.exe`), prints the plan as `would ...` lines and asks once `[y/N]`; without a terminal it refuses unless `--yes`. An existing different version is shown old and new before it is replaced; the same version changes nothing. If the folder is not on PATH it adds a marked block (`# >>> c4mp >>>` ... `# <<< c4mp <<<`) to `~/.zshrc` / `~/.bashrc` (Windows: the user PATH through PowerShell); `--no-path` skips that. Never uses sudo; for `/usr/local/bin` run `sudo cp` yourself. `uninstall` removes only that binary and that block (`src/selfInstall.ts`). |
+
+### Languages and language packs
+
+c4mp's core reads TypeScript/JavaScript; every other language comes from a **language pack**: an npm package
+`@c4mp/lang-<id>` (or a folder) that holds a tree-sitter grammar (`.wasm`) and the code that turns its syntax tree into
+functions, classes, imports, calls and test cases. This release is the **transition release**: six languages are still
+built in and also exist as packs.
+
+| Language | `--lang` id | Extensions | In this release | Calls traced |
+|---|---|---|---|---|
+| TypeScript / JavaScript | `typescript` | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` | built in (always) | yes |
+| Python | `python` | `.py` | built in, moving to a pack; pack `packs/python` | yes |
+| Rust | `rust` | `.rs` | built in, moving to a pack; pack `packs/rust` | yes |
+| C# | `csharp` | `.cs` | built in, moving to a pack; pack `packs/csharp` | yes |
+| PHP | `php` | `.php .phtml` | built in, moving to a pack; pack `packs/php` | yes |
+| C++ | `cpp` | `.cpp .cc .cxx .hpp .hh .hxx .h` | built in, moving to a pack; pack `packs/cpp` | yes |
+| Swift | `swift` | `.swift` | built in, moving to a pack; pack `packs/swift` | yes |
+| Go | `go` | `.go` | pack only (`packs/go`) | yes |
+| Java | `java` | `.java` | pack only (`packs/java`) | yes |
+| Ruby | `ruby` | `.rb .rake .gemspec .ru` | pack only (`packs/ruby`) | yes |
+
+The packs live in `Project/packs/<id>/` of the c4mp source; none is on npm yet (publishing is a separate, manual
+step: "Writing and releasing a pack" below). The single-file binary, the release zip, the npm package and a source
+checkout all carry the seven built-in languages of the table.
+
+**The transition.** Python, Rust, C#, PHP, C++ and Swift are still built in and read exactly as described below; there is
+nothing to do now. A command that reads one of them with its built-in copy prints one stderr line per language, `python
+works as before in this release and moves to a language pack in a later release: nothing to do now` (never with `--json`;
+`C4MP_NO_NOTES=1` turns it off). An installed pack for one of these ids (pinned in
+`.c4mp/languages.lock.json`, or named by `path:` in `languages` / `--lang`) replaces the built-in copy, gives the same
+output (the packs' parity and golden tests compare them), and the line stops for that language; `c4mp languages list`
+shows each language still read by its built-in copy as `built-in (moving to a pack)`. In a later release the built-in
+copies go, and a config that names one of these ids will need its pack. TypeScript stays built in; a pack that declares `typescript` is refused.
+
+**Adding a language to a project.**
+
+- One run: name the pack folder in the list, `--lang typescript,path:<c4mp>/Project/packs/go` (a relative `path:` is
+  relative to the folder that holds `.c4mp`).
+- For good: `c4mp languages add <spec> --repo <p>` (dry run; add `--yes` to write). Spec: `<id>` (the npm package
+  `@c4mp/lang-<id>`, once published), `<id>@<range>`, `npm:<package>[@<version>]` or `path:<folder>`. It writes the
+  `languages` entry of `.c4mp/config.json` and the pin in `.c4mp/languages.lock.json` (commit both): pack name, version,
+  source, sha512 integrity and the sha256 of every grammar. A download checks the integrity and every load checks the grammar hashes; a pack whose bytes changed
+  is an error that names the pack, never a silent fallback.
+- Downloads go to the pack cache (`~/.c4mp/packs`, or `C4MP_PACK_CACHE`), outside the project; a scan downloads a
+  locked pack missing from the cache. `--offline` (or `C4MP_OFFLINE=1`) uses only the cache.
+- `c4mp languages list` shows the project's languages and their status, `c4mp languages check` verifies every pack end
+  to end (exit 1 on a problem, for CI), `c4mp languages remove <id>` drops a pack's config and lock entries, and bare
+  `c4mp languages` is the grammar self-test. The command rows are under "Set-up" above.
+- **A pack is JavaScript that runs with your rights** every time c4mp reads code in the repository (scans, hooks,
+  `mcp`, `serve`). Commands that never read code (`board`, `sim`, `plan tree|ids|remove|apply-layout`, `snapshots`,
+  `diff`, `guide`, `init`) never load a pack. The lock pins the bytes, not their intent: add packs you trust.
+- A language that is not installed stops a command with `language '<id>' is not installed: add its pack with c4mp
+  languages add path:<folder>`.
+
+**What each language reads** (functions, classes and methods as `Type.method`, imports, test cases; calls where the
+table says so; each pack's `Project/packs/<id>/README.md` has the full rules):
+
+- **Rust** reads `use`, `mod x;` and `extern crate`, resolved through the module tree and the `Cargo.toml` crate names
+  (other crates are external; `use Token::*` of an enum or other type the file itself declares is that file). A Rust
+  function inside an inline `mod a { }` is named by the module path, `a.f` (`tests.it_works`); its old plain name
+  (`it_works`) still finds it in plan links, `show` and `edit`.
+- **C#** lists properties and events like methods (`Order.Id`; fields are not listed) and reads `using` (also
+  `global using`, `using static` and aliases), resolved to every scanned file that declares that namespace (one arrow
+  per file; `using static` and aliases drop the type name); `System.*`, `Microsoft.*` and the `PackageReference`
+  packages of the `.csproj` files are external, other names are `unresolved` (`ImplicitUsings` is not read).
+- **PHP** reads `use` names (including `use A\{B, C}`, `use function`), resolved through the nearest `composer.json`
+  `autoload`/`autoload-dev` PSR-4 map to a repo file (a mapped name with no file, or any name when there is no
+  `composer.json`, is `unresolved`, except a mapped name whose first two parts name a `require`/`require-dev` package,
+  `Slim\Http\X` for `slim/http`, which is `external`; an unmapped name is `external`), and `require`/`include` with a
+  literal path (also `__DIR__ . '/x.php'`) resolved to the repo file; dynamic paths are `unresolved`.
+- **C++** reads `#include` (`"x.h"` relative to the file, then the `-I` dirs of `compile_commands.json` or else the
+  repo root, `src/`, `include/` and the literal folders of `include_directories` / `target_include_directories` in the
+  `CMakeLists.txt` files; `<system>` headers are external, and so is a quoted `"lib/x.h"` found nowhere in the repo when
+  no repo folder is named `lib`). Calls: `f()`, `ns::f()`, `::f()`, `using` names, `T::m()`, `x.m()` / `p->m()` of a typed
+  variable, member or parameter, `this->m()` and `m()` of the enclosing class, constructors (`new T`, `T x(..)`, `T x{..}`);
+  a name of another file is looked up in the file's translation unit (its includes, transitively, and the `.cpp` of each
+  header with the same stem); `std::` and namespaces no repo file opens are external. Not traced: overloads that two files
+  of the unit (or a file with parse errors) both define, virtual dispatch, inherited members, operators, function pointers,
+  calls on untyped receivers (`auto x = f()`, smart pointers) and calls inside macro expansions.
+- **Swift** lists class, struct and actor as classes, enum and protocol as types, and the members of an `extension`
+  under the extended type's name. It reads `import` (also `@testable` and `@_spi(...)` imports; `import Foo.Bar` counts
+  as `Foo`): a target of a `Package.swift` (its `path:` folder, or else `Sources/<name>`, for a test target
+  `Tests/<name>`) resolves to every scanned file of that target (one arrow per file); other modules (`Foundation`,
+  `XCTest`, package dependencies) are external. Calls: `f()`, `self.m()` and `m()` of the enclosing type (extensions
+  count as the type), `x.m()` / `x?.m()` of a typed variable, property or parameter, `T.m()`, initializers (`T(..)`,
+  `T.init(..)`, the element `T.init`) and `Module.f()`; a name of another file is looked up in the other files of the same
+  module (the folder under `Sources/` or `Tests/`, else the file's folder); the standard library and XCTest are external.
+  Not traced: a call into another module without the module name, `super.m()`, `.member()` shorthand, protocol dispatch,
+  inherited methods, memberwise initializers and calls on call results.
+- **Go**: functions, methods by receiver, structs, interfaces, `import` resolved through `go.mod` / `go.work` to every
+  non-test file of the package folder; container `go.mod`, skips `testdata`; tests `Test`/`Benchmark`/`Fuzz`/`Example`
+  in `*_test.go`.
+- **Java**: classes, records, interfaces, enums, `import` (single, wildcard, static) resolved by the `package`
+  declarations under Maven/Gradle source roots; containers `pom.xml`, `build.gradle(.kts)`, `settings.gradle(.kts)`;
+  skips target, build, out, .gradle; tests `@Test` (JUnit 4/5, TestNG).
+- **Ruby**: modules, classes, `def` / `def self.x`, `require` / `require_relative` / `load` / `autoload` with a literal
+  path resolved through the gemspec `require_paths` and `lib/`; containers `Gemfile`, `*.gemspec`, `Rakefile`; skips
+  tmp, log, coverage, .bundle (and vendor, as always); tests RSpec `describe`/`it` and Minitest `def test_x`.
+
+With `php`, `csharp` or `swift` selected, `composer.json`, `*.csproj` or `Package.swift` also mark a container
+(`CMakeLists.txt` and `Cargo.toml` always do). A selected language also skips its build folders at any depth, added to
+your `ignore` (`rust` target, `php` vendor, `csharp` bin and obj, `cpp` cmake-build-*, `swift` .build, DerivedData and
+Pods); `snapshot` prints `default ignores for <language>: <dirs>`.
+
+**Known grammar gaps.** A file the grammar cannot fully parse is still read around the error; `snapshot` lists it as
+`parse error <file>`. Ruby special-global symbols such as `:$'` are read since ruby pack 0.1.1 (b1191). Go 1.26 `new(expr)` parses
+since lang-go 0.1.1 (patched tree-sitter-go; b1190). TypeScript syntax that tree-sitter-typescript 0.21.2 does not
+know (`export type * from`, `<in T>` / `<out T>`, a tuple member labelled with a type keyword, `import("./s").K[]`) is
+worked around: a file with errors is parsed again with those spots blanked, so it reads clean (b1173).
+
+**Other files.** `--lang files` lists files of languages c4mp does not read (extensions in `fileOnlyExtensions`) as
+**file-only boxes**: no functions, no imports, no arrows. It is off by default
+(`FILE_ONLY_EXTENSIONS` in `src/constants.ts`, `fileOnlyExtensionsFor` in `src/pipeline.ts`).
+
+**Writing and releasing a pack** (c4mp contributors). `Project/packs/TEMPLATE.md` is the how-to: the folder layout, the
+manifest `c4mp-pack.json` (grammars pinned by sha256), the grammar build, the source (it reaches c4mp only through the
+`PackHost` it is given), the descriptor fields, the build (`scripts/build-pack.js`), the tests (parity with the built-in
+copy or, for a new language, `lang.test.ts`, plus golden, pack-only and pack tests) and notes per pack.
+`C4MP_BUILTIN_LANGUAGES=<ids>` (comma-separated built-in ids to keep, e.g. `typescript`) leaves built-in languages out of
+a run so a pack can be compared with them; it is for tests and parity runs only (ignored when `NODE_ENV=production`).
+`Project/packs/RELEASING.md` and `node scripts/release-packs.js` release them: the script checks versions and hashes,
+runs the pack tests, builds and `npm pack`s each pack (dry run unless `--yes`) and prints the `npm publish` commands. It
+never publishes; a person runs those commands. `CONTRIBUTING.md` ("Adding a language") has the steps in short.
 
 ### See the code base
 
 | Command | What it does |
 |---|---|
 | `c4mp view --repo <p> [--open] [--from <ref>] [--out <file>] [--no-source]` | Scans, reads the plan, writes `C4MP/<id>/c4mpView.html` (or `--out`). `--from prev` marks what changed since the previous snapshot. `--no-source` leaves the function and method source and the absolute repo path out (the map, plan text and board stay): a copy to share. Prints the file path. |
-| `c4mp serve --repo <p> [--port <n>] [--new-key] [--link] [--no-open] [--from <ref>]` | Serves the live map page on 127.0.0.1 until Ctrl+C: the page refreshes when code, plan, board or s-items change, and a light shows the state (green live, amber updating or new data, red stopped). The page saves layout (Save layout), kanban moves and b-item fields through the same checks as `plan apply-layout` and `board set`, and keeps the settings in ~/.c4mp/settings.json (the file wins; `C4MP_USER_DIR` moves it or turns it off). Export in the gear popup downloads a static page and rewrites `c4mpView.html` (Leave source code out = `view --no-source`). Same port and link key for a repo each run (`--port` sets the port, `--new-key` makes a fresh key). `--link` starts nothing: it prints the repo's link and `running` / `not running` (`no link yet: run c4mp serve once` when no key is remembered; not with `--new-key`). For humans; an agent uses the CLI. |
+| `c4mp serve --repo <p> [--port <n>] [--new-key] [--link] [--list [--json]] [--no-open] [--from <ref>]` | Serves the live map page on 127.0.0.1 until Ctrl+C: the page refreshes when code, plan, board or s-items change, and a light shows the state (green live, amber updating or new data, red stopped). The page saves layout (Save layout), kanban moves and b-item fields through the same checks as `plan apply-layout` and `board set`, and keeps the settings in ~/.c4mp/settings.json (the file wins; `C4MP_USER_DIR` moves it or turns it off). Export in the gear popup downloads a static page and rewrites `c4mpView.html` (Leave source code out = `view --no-source`). Same port and link key for a repo each run (`--port` sets the port, `--new-key` makes a fresh key). `--link` starts nothing: it prints the repo's link and `running` / `not running` (`no link yet: run c4mp serve once` when no key is remembered; not with `--new-key`). `--list` starts nothing either: one row per repo with a remembered link, sorted by path: `<repo>  <running / running, busy / not running / missing>  <link>  started <local time>  idle <Nh Mm>` (`started unknown (old version)` for a serve of 0.11.0, which has no `/api/status`; `missing` = the repo folder is gone), then `stop one: Ctrl+C in its terminal` when any runs; `--list --json` prints `{ serves: [{ repo, port, link, state, pid, startedAt, lastRequestAt, version }] }`; not with `--port`, `--new-key` or `--link`. Idle = since the last page or api request, not counting `api/status` and the page's own `api/wait` poll. For humans; an agent uses the CLI. |
 | `c4mp status --repo <p>` | One-screen summary: snapshot size, history, plan, config. Never writes (not verified). |
 | `c4mp snapshot --repo <p> [--save]` | Scans and writes the four JSON files into `data/`. `--save` also stores it in history. |
 | `c4mp stubs --repo <p>` | Lists functions that are not implemented yet (intentional no-ops and `never` throw helpers are skipped). |
@@ -134,7 +274,7 @@ A selected language also skips its build folders at any depth, added to your `ig
 
 ### Find and read code
 
-Read-only: they scan live, write nothing in your repo (not even `.c4mp/`) and need no history or plan. They keep their parse results in a cache in your user cache folder (macOS `~/Library/Caches/c4mp`, Linux `~/.cache/c4mp`, Windows `%LOCALAPPDATA%\c4mp\Cache`), so a query on an unchanged repo takes about 1.3 s instead of 9 s; `C4MP_CACHE_DIR=<folder>` moves the cache, `C4MP_CACHE_DIR=off` turns it off. Paths in
+Read-only: they scan live, write nothing in your repo (not even `.c4mp/`) and need no history or plan. They keep their parse results in the parse cache outside the repo (section 3), so a query on an unchanged repo takes about 1.3 s instead of 9 s; `check`, `view`, `status` and the plan commands use the same cache. Paths in
 input and output are relative to the `--repo` folder. Each takes `--lang`, `--ignore` and `--json`
 (one JSON object on stdout). On an error they print `error: <code>: <message>` (+ one candidate per line) on
 stderr, exit 1, and print nothing on stdout. Error codes: `scan-failed`, `not-found`,
@@ -142,14 +282,14 @@ stderr, exit 1, and print nothing on stdout. Error codes: `scan-failed`, `not-fo
 
 | Command | What it does |
 |---|---|
-| `c4mp find <query> --repo <p> [--kind function\|class\|method\|type\|test\|file\|record] [--limit n]` | Case-insensitive substring of an element name or a file path. `type` hits are interfaces, type aliases, enums, traits and protocols; `test` hits are test cases (named `describe › it`). Another kind is `invalid` and the message lists the kinds. `record` hits are tables a storage reader finds: only when the plan has a store (the code of the plan's stores, and what the readers find outside them), once per `file#name`, ranked by name like functions. `--limit` 1-100, default 20 (outside 1-100 is `invalid`). A query that starts with `-` goes after `--`, options first: `c4mp find --repo <p> -- -helper`. An empty query is `invalid`. |
-| `c4mp search <text> --repo <p> [--regex] [--case] [--ext .html,.css] [--max n] [--context n]` | Content search: looks for an error message or a UI label in the text of the files, not in names (`find` does names). Literal and case-insensitive by default; `--regex` for a pattern, `--case` for case-sensitive. Reads the source of every language plus `.html .htm .css .scss .md .json .yaml .yml .txt .vue .svelte .phtml .tpl .twig .ejs .hbs` (`--ext` replaces that list). Skips binary files, files over 1 MB, dot folders, `node_modules`, `dist`, `build`, config `ignore` and `--ignore`. `--max` 1-1000, default 50; `--context` 0-10 lines around a hit, default 0. Each hit: `file`, `line`, `text` (trimmed, 200 chars), `function` (enclosing function from the outline, or null) and `owner` (component id, or null). Result: `{query, results, total, filesSearched, filesSkipped:{binary,tooBig}, truncated}`; text output groups hits by file. An empty query is `invalid`. A query that starts with `-` goes after `--`. |
-| `c4mp show <target> --repo <p> [--max-lines n]` | Prints source. Target: `path`, `path#name`, `path#Class.method`, `path#L10`, `path#L10-L20` (same forms as plan links). `--max-lines` default and maximum 400 (0 is `invalid`; a larger value is cut to 400). Only scanned source files are shown, and `.json`, `.md` and `.c4` files (read without the scan): `path#a › b` names a JSON key, a heading or a plan element by its chain from the top (`layers.json#folders › src/edit`, `guide/ai.md#c4mp — guide for AI assistants › 2. Terms`; the chain starts with the file's `#` title; ASCII ` > ` works for ` › `; a repeated name among siblings is `name#2`); a bare inner name is `not-found` with the full names as candidates. A plan file outside the repo is shown by the path `plan show` prints (`../.c4mp/projects/<id>/plan/c4mp.c4#readers › structure_readers`); other paths outside the repo are `out-of-repo`. These files have no `how` and no `tests`. For a function, class or method on the map it then lists its tests (`tests:` block, as in `plan show`; `--json` adds `tests`). |
-| `c4mp outline <file> --repo <p>` | Every function, class and method of one file; methods are nested under their class. Functions declared inside a function (TypeScript/JavaScript, Python) are listed under it as `outer.inner` (kind `function`); `find`, `show`, `plan link` and `c4mp edit` take that name. They are not on the map and own no calls (their calls count for the outer function). A file the scan does not walk that holds tables of a plan store (a `.sql` migration) lists its tables (kind `record`) with their columns (kind `field`) as `children`. A `.sql` file that creates no table of its own (only `ALTER TABLE`) is `not-found`. A `.json` file lists its keys (kind `key`; an array lists its object elements as `[i]`), a `.md` file its headings (kind `heading`; not in fenced code), a `.c4` file its plan elements (their plan kind) with their test blocks (kind `test`). Rows carry the full name `a › b`, the one `show` takes. `parseError` is true for broken JSON or a .c4 parse issue. Owner: the folder and file links of the plan, as for `.sql` files. |
+| `c4mp find <query> --repo <p> [--kind function\|class\|method\|type\|test\|value\|file\|record] [--limit n]` | Case-insensitive substring of an element name or a file path. `type` hits are interfaces, type aliases, enums, traits and protocols; `value` hits are top-level `const`/`let`/`var` values (TypeScript/JavaScript) and module-level assignments (Python), listed with the other kinds and narrowed with `--kind value`; `test` hits are test cases (named `describe › it`). Another kind is `invalid` and the message lists the kinds. `record` hits are tables a storage reader finds: only when the plan has a store (the code of the plan's stores, and what the readers find outside them), once per `file#name`, ranked by name like functions. `--limit` 1-100, default 20 (outside 1-100 is `invalid`). A query that starts with `-` goes after `--`, options first: `c4mp find --repo <p> -- -helper`. An empty query is `invalid`. |
+| `c4mp search <text> --repo <p> [--regex] [--case] [--ext .html,.css] [--max n] [--context n]` | Content search: looks for an error message or a UI label in the text of the files, not in names (`find` does names). Literal and case-insensitive by default; `--regex` for a pattern, `--case` for case-sensitive. Reads the source of every language plus `.html .htm .css .scss .md .json .yaml .yml .txt .vue .svelte .phtml .tpl .twig .ejs .hbs` (`--ext` replaces that list). Skips binary files, files over 1 MB, dot folders, `node_modules`, `dist`, `build`, config `ignore` and `--ignore`. `--max` 1-1000, default 50; `--context` 0-10 lines around a hit, default 0. Each hit: `file`, `line`, `text` (trimmed, 200 chars), `function` (enclosing function from the outline, or null) and `owner` (component id, or null). Result: `{query, results, total, filesSearched, filesSkipped:{binary,tooBig}, truncated}`; text output groups hits by file. An empty query is `invalid`. A `--regex` pattern runs in a worker thread with a time budget of 5 s per 8 MB of text (`C4MP_REGEX_BUDGET_MS=<ms>` changes it); a pattern that backtracks without end (`(a+)+$` on a long line of `a`s) fails with `invalid: regex took too long (over 5000 ms); simplify it` instead of hanging, and the MCP server answers other calls meanwhile. Over MCP, `notifications/cancelled` for a running regex search stops its worker at once and the request gets no answer; at most 2 regex searches run at once (one worker each), up to 8 more wait their turn, and one more fails with `invalid: too many regex searches at once (2 running, 8 waiting); try again when one ends`. A query that starts with `-` goes after `--`. |
+| `c4mp show <target> --repo <p> [--max-lines n]` | Prints source. Target: `path`, `path#name`, `path#Class.method`, `path#L10`, `path#L10-L20` (same forms as plan links). A top-level value is shown by its name (`path#name`) with its whole statement; a second value of the same name in the file is `name#2`. `--max-lines` default and maximum 400 (0 is `invalid`; a larger value is cut to 400). Only scanned source files are shown, and `.json`, `.md` and `.c4` files (read without the scan): `path#a › b` names a JSON key, a heading or a plan element by its chain from the top (`layers.json#folders › src/edit`, `guide/ai.md#c4mp — guide for AI assistants › 2. Terms`; the chain starts with the file's `#` title; ASCII ` > ` works for ` › `; a repeated name among siblings is `name#2`); a bare inner name is `not-found` with the full names as candidates. A plan file outside the repo is shown by the path `plan show` prints (`../.c4mp/projects/<id>/plan/c4mp.c4#readers › structure_readers`); other paths outside the repo are `out-of-repo`. These files have no `how` and no `tests`. For a function, class or method on the map it then lists its tests (`tests:` block, as in `plan show`; `--json` adds `tests`). |
+| `c4mp outline <file> --repo <p>` | Every function, class and method of one file; methods are nested under their class. Top-level `const`/`let`/`var` values (TypeScript/JavaScript) and module-level assignments (Python) are listed as kind `value`, with their whole statement lines; `find`, `show` and `c4mp edit replace|remove|insert` take them by name (`name#2` for a second value of the same name), `rename` refuses them. Values are not map elements: they are not part of the plan, `map`, `check`, `diff` or the view. Functions declared inside a function (TypeScript/JavaScript, Python) are listed under it as `outer.inner` (kind `function`); `find`, `show`, `plan link` and `c4mp edit` take that name. They are not on the map and own no calls (their calls count for the outer function). A file the scan does not walk that holds tables of a plan store (a `.sql` migration) lists its tables (kind `record`) with their columns (kind `field`) as `children`. A `.sql` file that creates no table of its own (only `ALTER TABLE`) is `not-found`. A `.json` file lists its keys (kind `key`; an array lists its object elements as `[i]`), a `.md` file its headings (kind `heading`; not in fenced code), a `.c4` file its plan elements (their plan kind) with their test blocks (kind `test`). Rows carry the full name `a › b`, the one `show` takes. `parseError` is true for broken JSON or a .c4 parse issue. Owner: the folder and file links of the plan, as for `.sql` files. `--with callers,items` (with `--json`) adds per function `callers` (number of callers; `unresolved` = untraced calls by that name) and `items` (ids of the board items linking its plan element). |
 | `c4mp deps <element> --repo <p>` | What a container or component uses and what uses it (the map's arrows and weights, rolled up for a container), plus declared plan relations. Element: uid, id, fqn, local id or title. `--files` adds under each arrow the import lines behind it (`file:line -> target file { names }`; the names are what the file binds from that import path, the same list for two lines of one path; TypeScript/JavaScript and Python have them, other languages none; an arrow made by a plan relation alone has no lines; `--json`: `usesFiles`, `usedByFiles`). `--compare <ref>` adds, per target box, the weight at a stored snapshot -> now (`+` new, `-` gone, `~` changed; unchanged ones are counted; `--json`: `compare` with every row and its status). Ref: `latest`, `prev`, `oldest`, an id, a commit prefix or `YYYY-MM-DD` (as `c4mp diff`); needs snapshots from `c4mp history` or `c4mp snapshot --save` (`--store` picks the store). Stored snapshots carry no plan, so the old files are mapped onto TODAY's plan boxes with today's claims: a box new since then shows `0 -> n`, a file deleted since counts for the box that claims its path today. |
 | `c4mp calls <function> --repo <p>` | The functions and methods a function calls (TypeScript/JavaScript). Function: `path#name` (`path#Class.method`), or a name found in exactly one file (more than one is `ambiguous` with `path#name` candidates). Calls outside any named function (top level, callbacks there) belong to the pseudo function `path#<module>`; a call inside an anonymous callback belongs to the enclosing named function. |
 | `c4mp callers <function> --repo <p>` | The functions that call a function (same name rules), each once at `file:line:column` of its first call site of the function, then `(also line:column, ...)` for its other call sites (`--json`: `line`, `column`, `sites`). |
-| `c4mp mcp --repo <p>` | Serves these tools (and `plan_show`, `check`, `status`, `view_path`, `sim_list`, `sim_show`, `sim_apply`, `sim_remove`) to an AI client over MCP. Not for typing by hand: see "MCP server" below. |
+| `c4mp mcp --repo <p>` | Serves these tools (and `plan_show`, `check`, `status`, `plan_suggest_links`, `view_path`, `sim_list`, `sim_show`, `sim_apply`, `sim_remove`) to an AI client over MCP. Not for typing by hand: see "MCP server" below. |
 
 Output shapes (`--json`), copied from runs on `test/fixtures/sample` (`--repo test/fixtures/sample`):
 
@@ -164,12 +304,14 @@ no `startLine`/`endLine`/`lineCount`; `owner.kind` is `component`, `shared` or `
 `show api/src/services/orderService.ts#OrderService.create` (`code` is an array of lines;
 `targetKind` is `element`, `file` or `range`; `name`, `elementKind`, `how` and `stub` only for an
 element; `how` is `{"mode":"folder-mode"}` or `{"mode":"claim", ...}` and says why `owner` was chosen;
-`truncated` is true when `--max-lines` cut the code, and `totalLines` is the file length; an element on the map
+`truncated` is true when `--max-lines` (or the 400-line cap) cut the code: `endLine` is then the last line printed and
+`targetEndLine` the real end of the element, range or file (the text header shows the real range and a last line
+`... truncated: showing 59-458 of 59-667 (...); the rest: c4mp show <path>#L459-L667`); `totalLines` is the file length; an element on the map
 also has `tests` (the object of "Tests attached to c-items" at the end of this section), with `toWrite` filled only from `test` blocks of a plan function
 block that links it):
 
 ```
-{"path":"api/src/services/orderService.ts","targetKind":"element","name":"OrderService.create","elementKind":"method","startLine":6,"endLine":12,"totalLines":17,"owner":{"id":"api/services","title":"Services","kind":"component"},"how":{"mode":"folder-mode"},"code":["  create(input: Partial<Order>): Order {", ...],"truncated":false,"tests":{"run":[],"toWrite":[],"touches":[],"counts":{"run":0,"toWrite":0,"touches":0}}}
+{"path":"api/src/services/orderService.ts","targetKind":"element","name":"OrderService.create","elementKind":"method","startLine":6,"endLine":12,"targetEndLine":12,"totalLines":17,"owner":{"id":"api/services","title":"Services","kind":"component"},"how":{"mode":"folder-mode"},"code":["  create(input: Partial<Order>): Order {", ...],"truncated":false,"tests":{"run":[],"toWrite":[],"touches":[],"counts":{"run":0,"toWrite":0,"touches":0}}}
 ```
 
 `outline api/src/services/orderService.ts` (`parseError` is true when the file did not parse; `children`
@@ -247,17 +389,18 @@ conf/app.json:5  key  scripts › test  [Unassigned]
 
 ### Edit code and tests
 
-`c4mp edit` changes ONE function, class, method or test case, named like a `show` target. Every edit is a dry run
+`c4mp edit` changes ONE function, class, method, top-level value (`replace`, `remove`, `insert`; `rename` refuses a value) or test case, named like a `show` target (`rename` also edits its proven callers, see its row). Every edit is a dry run
 that prints the diff until you add `--yes`. Each takes `--repo`, `--lang`, `--tests`, `--yes` and `--json`
-(the same report shape as the plan edits). The new text comes from `--from <file>` (relative to `--repo`) or from
+(the same report shape as the plan edits). The new text comes from `--from <file>` (relative to the working folder, or absolute) or from
 stdin (`--from` is needed when stdin is a terminal).
 
 | Command | What it does |
 |---|---|
 | `c4mp edit replace <file#name> --repo <p> [--from <file>]` | Replaces exactly the lines `c4mp show <file#name>` prints. The doc comment and decorators above stay; put new ones in the new text only if you replace them on purpose (then `remove` first). A test case (`test/a.test.ts#suite › case`, or `suite > case`) is replaced as its whole `it(...)` statement. |
-| `c4mp edit insert <file#name> --after\|--before --repo <p> [--from <file>]` | Inserts the new text after the element, or before it (above its doc comment and decorators). |
+| `c4mp edit insert <file#name> --after\|--before --repo <p> [--from <file>]` | Inserts the new text after the element, or before it (above its doc comment and decorators). Leaves one blank line between the new code and the element (test cases: as given). |
 | `c4mp edit insert <file#Class> --into --repo <p> [--from <file>]` | Inserts at the end of a class body; with a `describe` name (`test/a.test.ts#suite`) at the end of that describe block. |
 | `c4mp edit remove <file#name> --repo <p>` | Removes the element with the comment, decorator and bare `export` lines directly above it, and one of the blank lines around it. Removing a test case that a plan `test` block names (`case '<file#name>'`) removes that block too, through the plan write gate, in the same command (code first; if the plan write fails, the code is put back: `rolled-back`). |
+| `c4mp edit rename <file#name> <newName> --repo <p> [--all-matches] [--yes]` | Renames a function, method or test case. `<newName>` is the new last segment only (`login`, not `Class.login`; for a test case the new title). It changes the definition and every call the call graph PROVES (same-file call, call through an import even aliased, `ns.f()`, `this.m()` / `self.m()` in the own class, `C.m()`, `x.m()` with `x` bound to `new C()`); an aliased call keeps its alias. It also rewrites the plan: `link` lines, test `case` lines, and the c-item that links the target and has the old name as id or title. Calls with the same name that are not proven are only listed under `same name, not proven`; `--all-matches` renames them too (you take the risk), with the unaliased import and uses in those files. Never renamed, only noted: word matches in comments or strings, `obj.old` property reads, `this.old` / `self.old` as a value, re-exports, calls with no name chain. All or nothing: code and plan are written together, and a failed plan write puts the code back (`rolled-back`). |
 
 Refusals (exit 1, nothing written): `not-found` (no such file or name), `ambiguous` (two elements of that name: the
 candidates' lines are in the notes), `invalid` (no `#name`, a line range, a file type c4mp does not read, empty new
@@ -301,7 +444,7 @@ text `{"error":{"code":"not-found","message":"...","candidates":[...]}}` (`candi
 | Tool | Arguments | Result |
 |---|---|---|
 | `find` | `query`, [`kind`], [`limit`] | as `c4mp find --json` |
-| `search` | `query`, [`regex`], [`case`], [`ext`], [`max`], [`context`] | as `c4mp search --json` (`ext` is an array like `[".html"]`) |
+| `search` | `query`, [`regex`], [`case`], [`ext`], [`max`], [`context`] | as `c4mp search --json` (`ext` is an array like `[".html"]`; `regex` has the same time budget: over it the call is an `invalid` error, other calls are answered meanwhile) |
 | `show` | `target`, [`max_lines`] | as `c4mp show --json` |
 | `plan_show` | `target` | as `c4mp plan show <target> --json`: one plan element (uid, fqn, local id or name); for a store its `code` (`{reader, records}`, or `reason` / `error`), for a record the code record it matches (`record`, see "Storage kinds" in section 5); and, for a c-item of the map, its `tests` ("Tests attached to c-items" at the end of this section). No match is `not-found`, several are `ambiguous`, each with `uid  fqn  title` candidates. |
 | `outline` | `path` | as `c4mp outline --json` |
@@ -309,17 +452,31 @@ text `{"error":{"code":"not-found","message":"...","candidates":[...]}}` (`candi
 | `calls` | `function` | as `c4mp calls --json` |
 | `callers` | `function` | as `c4mp callers --json` |
 | `view_path` | none | `{"path":".../C4MP/<id>/c4mpView.html","exists":false}`; `modified` (ISO time) is added when the file exists; `path` is null when there is no anchor. Does not write the page: run `c4mp view`. |
-| `check` | [`min_severity`], [`sprint`] | the findings array of `c4mp check --format json` (section 7); `{"plan":false,"findings":[]}` when the repo has no `.c4` files |
+| `check` | [`min_severity`], [`sprint`], [`group`], [`include_acknowledged`], [`all`], [`link_drift`] | the findings array of `c4mp check --format json` (section 7), acknowledged findings marked `"acknowledged": true`; `{"plan":false,"findings":[]}` when the repo has no `.c4` files. `include_acknowledged: false` leaves out the acknowledged findings, `all: false` the info findings (as the text check does without `--all`); both default `true`, so the plain call stays the raw array. `group: true` (default `false`) answers `{rows, hidden, acknowledged, staleAcks}` instead: `rows` puts the `file#name` findings of one severity + rule + file on one row (`{severity, rule, key, ids, count, message, findings}`, as the text check groups them), `hidden` counts the info left out per rule, `acknowledged` the acknowledged findings left out, `staleAcks` the ack entries that match nothing. `link_drift: true` (default `false`) also runs the git rule `link-drift`, as `check --link-drift` (section 7): its findings join the array, and its ack entries are counted (acknowledged or stale) instead of not checked; with `group: true` the object adds `linkDrift` `{checked, note, ms, findings}` (`note` says why it did not run: no git, a shallow clone). A non-boolean value is `invalid`. |
 | `status` | none | `{"snapshot":{"name","containers","components","files","codeElements","componentEdges","unresolvedImports"},"history":{"count","latest","anchored"},"plan":{"files","critical","warning","info"},"config":{"languages","ignore"}}`; `plan` is null with no `.c4` files |
+| `plan_suggest_links` | [`element`], [`top`], [`min_score`], [`ops`] | as `c4mp plan suggest [element] --json`: `{minScore, suggestions: [{id, kind, title, candidates: [{path, score, reasons}]}]}` for the unlinked plan elements, or for `element` alone (any kind, linked or not); `top` candidates each (default 3), `min_score` (0 to 1, default 0) leaves out weaker ones. `ops: true` answers instead the `plan apply` ops file of the best candidate per element, as `--ops` (`{"schemaVersion":1,"ops":[{"op":"link","target","path"}]}`); accept it with `c4mp plan apply` after review. Read-only, over the same scan as the query tools. An unknown element is the CLI's refusal `{"ok":false,"command":"suggest","error":{"code":"not-found",...}}` with `isError: true`; a bad `top`, `min_score` or `ops` is `invalid`. No `.c4` files: `{"suggestions":[],"note":...}` (`{"schemaVersion":1,"ops":[]}` with `ops`). |
 | `sim_list` | [`kind`] | as `c4mp sim list --json`: `{sims, issues, notes}` ("Simulations (s-items)" below). An unknown `kind` is the CLI's refusal `{"ok":false,"command":"sim list","error":{"code":"invalid","message":"..."}}` with `isError: true`. |
 | `sim_show` | `id` | as `c4mp sim show <id> --json`: one s-item with every ref resolved. An unknown id is the CLI's refusal `{"ok":false,"command":"sim show","error":{"code":"not-found",...}}`, a file that does not parse `invalid` with a `hint` (its problems), each with `isError: true`. |
 | `sim_apply` | `spec`, [`yes`], [`owner`] | as `c4mp sim apply <file> [--owner NAME] [--yes] --json`, `spec` = the file's content (`{"sims": [ ... ]}`, "Simulations (s-items)" below): `{ok, command, dryRun, written, file, changes, minted?, error}`. Refs are stored as uids; a code `path#name` not in the plan yet is first added to it (a done function under the component that owns its file, owner from `owner` or that component) in the same write, so it writes `.c4mp/projects/<id>/sim/` and, then, the plan `.c4` files; dry run unless `yes` is `true` (default `false`). A refusal (a bad entry, a ref nothing names, the file changed meanwhile) is the same object with `ok: false`, `error: {code, message, reasons}` and `isError: true`; nothing is written. |
 | `sim_remove` | `id`, [`yes`] | as `c4mp sim remove <id> [--yes] --json`. Writes only `.c4mp/projects/<id>/sim/`; dry run unless `yes` is `true`. Refused (`isError: true`, the journey stages in `reasons`) while a journey stage names the flow; an unknown id is `not-found`. |
 
-The query tools reuse one scan and rescan when files changed, also the files only a storage reader reads (`.sql`);
-`check` and `status` scan on every call; `sim_list`, `sim_show`, `sim_apply` and `sim_remove` read the s-item files and the plan on every call (no scan).
+The query tools, `check`, `status` and `plan_suggest_links` share one scan and rescan the code when files changed, also the files only a storage
+reader reads (`.sql`); an edit of `.c4` plan files only reads the plan again (no code scan). `check` and `status` read the
+plan, board and s-items on every call; `sim_list`, `sim_show`, `sim_apply` and `sim_remove` read the s-item files and the plan on every call (no scan).
 The two write tools keep every guard of the CLI (the same Simulation editing calls): only `sim/` files, a refusal when a file
 changed since it was read, a new file never overwrites one.
+
+### Language server
+
+`c4mp lsp --repo <p> [--lang ...] [--ignore ...] [--tests ...] [--sprint S] [--min-severity info|warning|critical] [--debounce ms] [--no-watch]`
+serves the findings of `c4mp check` (section 7) to an editor as a language server (LSP over stdio: `Content-Length`
+frames on stdin and stdout, logs on stderr). After `initialized` it checks once and publishes the findings as
+diagnostics on the plan, sim and source files they point at; it checks again after a save and, unless `--no-watch`,
+after a file change (`--debounce`, default 300 ms). `workspace/executeCommand` `c4mp.check` checks now and answers
+`{total, critical, warning, info, ms}`. `--min-severity` defaults to `info` (every finding, as `check`). Writes
+nothing. Exit code 0 after `shutdown` + `exit`, else 1; a `--repo` that is not a folder or an invalid config is
+`error: <code>: <message>` on stderr with exit 1 before anything is served. Do not start it by hand: the editor does
+(Neovim: `cmd = { 'c4mp', 'lsp', '--repo', '.' }`; the C4MP extension for VS Code starts it by itself).
 
 ### Talk about change
 
@@ -343,8 +500,11 @@ only**; `c4mp history --repo . --max N` gives the full timeline.
   critical changes only, written to `last-drift.txt` in the project data folder `.c4mp/projects/<id>/data/`
   (git-ignored) (`writeMergeDiff` in `src/scan/commit.ts`). It prints one line only when its stdout is a
   terminal (`runHook` in `src/hookRun.ts`), which the installed hooks never have.
-- **One hook at a time** per project (`hook.lock` in the data folder). A second hook waits up to 10 minutes,
-  then logs `skipped: busy`.
+- **One hook at a time** per project (`hook.lock` in the data folder). Each hook first adds its run to
+  `hook.queue`; at most one hook waits for the running one (`hook.wait`), and a hook that finds one waiting exits
+  at once, because the waiting one records every queued run (one `last-hook.txt` line each, the page once after
+  the last). So 60 quick commits keep two c4mp processes alive, not one per commit (b1116). The waiting hook gives
+  up after 10 minutes and logs `skipped: busy`; its run stays queued for the next hook.
 - **Its own commit**: the hook script reads HEAD (post-merge: also ORIG_HEAD) with `git rev-parse` before it
   starts c4mp in the background and passes them (`c4mp hook <kind> --head <sha> --orig-head <sha>`, hidden
   options; `hookBlock` in `src/hooks.ts`, `hookShas` in `src/hookRun.ts`). So a queued hook, or one whose node
@@ -379,20 +539,25 @@ Full text with every field value: `c4mp guide c4`, section 15.
 |---|---|
 | `c4mp plan generate --repo <p> [--out <dir>] [--view storage [--container <target>] [--yes] [--force]]` | Writes a **draft** plan into `.c4mp/projects/<id>/plan/`. Run once. A re-run copies each existing element block (system, container, component, subregion, planned code) as you wrote it, comments and your own lines included, and keeps `link` and `technology` as written (they are not refreshed from the scan); only comments inside the braces are kept, not those above a block. New scanned components go into `<container>.c4`, new containers inside the system block. Components the scan no longer finds stay (marked `// kept by user: not found in the scan`); it keeps your relations too (a relation that the generator does not write itself goes to `architecture.c4`; one whose end is missing is written as a comment). It adds components for new code (`generateC4` in `src/c4/generate.ts`). Checked on a scratch copy of the sample fixture: after adding a comment and `technology` inside a component and a comment and `description` inside a container, two re-runs left every file byte-identical (`diff -r` clean). `--view storage` instead adds, from the code only, one `store` (with its `record`s and `field`s, metadata `reader` and `source`) for every storage reader hit that no store covers, under the container whose components own most of the hit's files; a hit no component owns is skipped with its files listed, run again with `--container <target>`. A dry run by default (it prints the stores, record counts and the diff), `--yes` writes, a re-run adds nothing, and an existing store is never changed. `--view io` says there is nothing to generate yet. |
 | `c4mp plan show --repo <p> [--view arch\|io\|storage]` | Parses the plan and shows its structure (the same as `c4mp plan --repo <p>`). `--view` lists only the elements of that view (count line `N elements (storage view)`); with a target it does nothing. With a target it shows one element, see the next rows. |
-| `c4mp check --repo <p> [--sprint S15] [--min-severity ...] [--fail-on critical\|warning\|none] [--format text\|github\|json]` | Validates the plan **and** compares it to the code. Writes nothing. `--sprint` late items: not verified. |
+| `c4mp check --repo <p> [--sprint S15] [--min-severity ...] [--all] [--link-drift] [--fail-on critical\|warning\|none] [--format text\|github\|json]` | Validates the plan **and** compares it to the code. Writes nothing. `--link-drift` also runs the git rule `link-drift` (slower; see the rules table). Text output: the findings of one file with the same severity and rule share one line (`<file>  N findings: a, b, ... (+M more)`), and info findings are hidden behind one line `N info hidden: <rule> x<count>, ... - use --all to show`; `--all` shows them. `--format json` is every finding, one per entry, with or without `--all`. `--sprint` late items: not verified. |
+| `c4mp ack add <rule> --id <id>\|--glob <pattern> --reason <text> --repo <p> [--force] [--yes] [--json]`, `c4mp ack list --repo <p> [--json]`, `c4mp ack remove <rule> --id <id>\|--glob <pattern> --repo <p> [--yes] [--json]` | Acknowledge findings you accept on purpose (fix or claim the code first) in `.c4mp/projects/<id>/acknowledged.json` (committed): text `check` counts them on one last line (`2 acknowledged in acknowledged.json`) instead of listing them and leaves them out of the header counts, `--format json` and MCP `check` mark them `"acknowledged": true`, `--fail-on`, `--format github`, `status` and the language server leave them out. `add` runs the check once and prints what the entry covers (dry run unless `--yes`); an entry that covers a critical finding needs `--force`. An entry that matches nothing is a `stale-ack` info finding; `ack list` shows what each entry covers now. A `link-drift` entry is counted with the git rule run (`ack add` and `ack list` run it); a `check` without `--link-drift` lists it as not checked in this run, never stale (section 6 shows both ways to mark a reviewed link: re-word the description and commit, or ack it). Presentation only: the plan write gate still sees every finding. Example: section 6. Details: `c4mp guide c4`, section 8. |
+| `c4mp lsp --repo <p> [--min-severity ...] [--no-watch]` | The same findings as diagnostics in an editor (a language server on stdio). Not for typing by hand: see "Language server" above. |
 | `c4mp plan apply-layout --repo <p> --file <layout.json> [--dry-run] [--force]` | Writes a layout exported from the map page into the `.c4` files as `layout` metadata. Checked by the plan write gate (like `plan set`); a plan outside `.c4mp/` needs `--force`. |
 | `c4mp plan ids --repo <p> [--yes] [--force]` | Gives each plan element (system, container, component, person, external, screen, ...) a `uid` (see section 5). Without `--yes` it only prints what would be added. `--force` also writes plan files outside `.c4mp/` and `C4MP/` (`buildIds` in `bin/cli.ts`). |
-| `c4mp plan show <uid\|fqn\|id\|name> --repo <p> [--json] [--all] [--lang ...] [--ignore ...]` | Shows one plan element: kind, uid, fqn, parent, children, plan lines, links, status. Matches by uid, fqn, local id or name (`showPlanElement` in `src/query/planShow.ts`, also the MCP tool `plan_show`). The `origin` and `claims` lines (claim mode) are not verified with the config alone. It scans the code, so pass the same `--lang` as for `check`. For a store it adds an `as:` line (database, file, ...) and a `code:` line: the reader and its number of records, or why there is none. For a record the code has, a `code:` line (file, lines, `by link` or `by name`) and one row per code column, and `--json` adds `record` (see "Storage kinds" in section 5). For a container, subregion, component or planned function it then prints a `tests:` block (to run, to write, touching; `--all` lists every test, `--json` adds `tests`): see "Tests attached to c-items" at the end of this section. No match or several matches: the message and candidates on stdout, exit 1. |
+| `c4mp plan show <uid\|fqn\|id\|name> --repo <p> [--json] [--all] [--lang ...] [--ignore ...]` | Shows one plan element: kind, uid, fqn, parent, children, plan lines, links, status. Matches by uid, fqn, local id or name; a scanned file (`path`, `path#name`, `path:LINE`) shows its owner with a first line naming the file (`--json` adds `forFile`; unowned code is `no component owns '<file>'`) (`showPlanElement` in `src/query/planShow.ts`, also the MCP tool `plan_show`). The `origin` and `claims` lines (claim mode) are not verified with the config alone. It scans the code, so pass the same `--lang` as for `check`. For a store it adds an `as:` line (database, file, ...) and a `code:` line: the reader and its number of records, or why there is none. For a record the code has, a `code:` line (file, lines, `by link` or `by name`) and one row per code column, and `--json` adds `record` (see "Storage kinds" in section 5). For a container, subregion, component or planned function it then prints a `tests:` block (to run, to write, touching; `--all` lists every test, `--json` adds `tests`): see "Tests attached to c-items" at the end of this section. No match or several matches: the message and candidates on stdout, exit 1. |
 | `c4mp plan remove <uid\|id\|name> --repo <p> [--yes] [--relations]` | Removes one element from the plan. **Dry run by default**: prints the lines that would go; `--yes` writes. Without `--relations` the relation lines that mention it stay, and `plan` still reported 0 issues after such a removal. With `--relations` those relation lines are removed (`buildRemove` in `bin/cli.ts`). `--force` (writes outside `.c4mp/`, `C4MP/`): not verified. `--test "<name>"` removes only that test block of the element, through the write gate ("Tests attached to c-items" at the end of this section). |
 
 `--fail-on` makes the command exit 1 when a finding at that severity exists (use it in CI).
 `check` and `diff` refuse a value of `--format`, `--min-severity` or `--fail-on` that is not in their list (exit 1,
 nothing on stdout): a typo such as `--min-severity critcal` can no longer hide every finding.
+`--all` and the hidden-info line change only the text: `--fail-on`, `--format json`, `--format github` (info is a count there
+already) and the MCP tool `check` see every finding at or above `--min-severity`.
 `check --format json` prints the findings as one JSON array; with no plan it prints `[]` (the "no .c4 files" note goes to stderr).
+Acknowledged findings are the exception to all of this (the `c4mp ack` row above).
 
 ### Draw and edit the plan
 
-`plan tree` and `plan unplanned` only read (they write nothing, not even `.c4mp/`). `plan add`, `plan set`, `plan link` and
+`plan tree`, `plan unplanned` and `plan suggest` only read (they write nothing, not even `.c4mp/`). `plan add`, `plan set`, `plan link` and
 `plan relate` write one `.c4` file each; `plan move` and `plan rename` write every `.c4` file that names the element and
 rename its wireframe files; `plan wireframe` writes one new wireframe file and no `.c4` file. Every target (`<target>`, `--parent`, `<from>`, `<to>`, `<element>`) is a uid, fqn,
 id, local id or title; a target that matches nothing prints the 5 closest, one that matches several prints
@@ -406,14 +571,17 @@ id, local id or title; a target that matches nothing prints the 5 closest, one t
 | `c4mp plan set <target> [key=value ...] [--unset <key> ...] --repo <p> [--yes] [--force] [--check] [--json]` | Changes fields of one element. Keys: `status`, `owner`, `sprint`, `priority`, `signature`, `purpose`, `shape`, `role`, `title`, `description`, `technology`. The value is quoted for you. `status` must be planned, in-progress, done or abandoned; `priority` high, medium or low; `sprint` like `S15`; `shape` person or robot (on a person); `role` must be `foundation` (on a component); `--unset <key>` removes a metadata key (repeatable; not uid or layout); an empty value, a line break, `uid` or `layout` is refused. `status=done` needs an owner (on the element or in the same call). Setting the value it already has prints `no change`. `title` does not change the id. |
 | `c4mp plan link <target> <path[#name]> --repo <p> [--title T] [--yes] [--force] [--check] [--json]` | Adds a code link to an element (also planned code). The path is repo-relative; a folder ends with `/`. The code must exist and a `#name` must be found, else refused with the reason. The line is written relative to the `.c4` file. The same link twice is refused. |
 | `c4mp plan unlink <target> <path[#name]> --repo <p> [--yes] [--force] [--check] [--json]` | Removes one code link line from an element, through the plan write gate (the same path as `plan link`: dry run by default, `--yes` writes, `--force` for plan files outside `.c4mp/` and `C4MP/`). The path is repo-relative as in `plan link`; a folder ends with `/`. Refused when the element has no such link (the message lists the links it has) or when hand edits left several identical lines. The element and its other lines stay; to delete a whole element use `plan remove`. Refused too when the removal leaves code unowned (the findings gate). |
+| `c4mp plan apply <file\|-> --repo <p> [--yes] [--force] [--check] [--json]` | Many plan edits from one ops file in one run: one plan load, one scan, one check, one write (all or nothing). The file is `{ "schemaVersion": 1, "ops": [ ... ] }`; each op is `{ "op": "link"\|"unlink"\|"set"\|"add"\|"relate"\|"remove", ... }` with the argument and option names of that command: `link` `target`, `path`, `title`; `unlink` `target`, `path`; `set` `target`, `pairs` (`["status=done", "owner=K"]`), `unset`; `add` `kind`, `name`, `parent` and the other `plan add` options (`meta` a list); `relate` `from`, `to`, `label`; `remove` `target`, `relations` (true/false) or `test`. Each op sees the plan as the ops before it left it: a later op names an element an earlier op added by its fqn (or short name), e.g. `add` component `Orders` under `api`, then `link` `app.api.Orders`. An added element gets a uid derived from (the plan as read, the op index, its fqn), not a random one: the dry run prints the uid `--yes` writes, so a script or a second ops file can name it by that uid (the same file on a changed plan gives other uids; `plan add` alone still mints a random uid). A bad op is refused as `ops[i]: <reason>` (i from 0) and nothing is written. An op already done (the link is there, the element is removed, the same value is set) is skipped with a `note:`, so running the same file again changes nothing. `remove` may be in a batch: the gate lets exactly the removed elements go (a relation that points at them still refuses the batch with `--check`; give `relations: true`). Dry run by default; `-` reads the file from stdin. Prefer it to many single commands when an edit touches more than a few elements: one scan instead of one per command. |
+| `c4mp plan suggest [element] --repo <p> [--top <n>] [--min-score <n>] [--ops \| --json]` | Suggests code links for the plan elements that have none (containers, components and planned functions, classes, methods and types), or for one element (any kind, linked or not): up to `--top` (default 3) candidates each, a folder `dir/`, a file or `file#symbol`, with a score from 0 to 1 and the reasons (name match, paths named in the description, the links of its children, the parent's link scope, code already linked by others, imports to related elements). `--min-score` leaves out weaker candidates. Text prints, per element, its candidates, then the command line that accepts them. `--ops` prints instead the best candidate of each element at or above `--min-score` as a `plan apply` ops file (`{ "schemaVersion": 1, "ops": [{ "op": "link", "target": <fqn>, "path": <path> }] }`); accepting = `plan apply` of that file: `c4mp plan suggest --ops --min-score 0.5 > links.json && c4mp plan apply links.json --yes`, or pipe it to `plan apply - --yes` (MCP: `plan_suggest_links`, the same objects). `--json` prints every candidate (`{ minScore, suggestions: [{ id, kind, title, candidates: [{ path, score, reasons }] }] }`) for you to pick other than the best. Read-only, one scan (the disk parse cache). Review the list before accepting: a weak best candidate (a parent folder, a test file) is a guess, not a link. |
 | `c4mp plan relate <from> <to> --repo <p> [--label TEXT] [--yes] [--force] [--check] [--json]` | Adds `-> <to-fqn> 'label'` inside the body of `<from>`. Both ends must exist. The same element twice, or the same pair twice, is refused. |
 | `c4mp plan move <element>... --parent <target> --repo <p> [--yes] [--force] [--check] [--json] [--no-mentions]` | Moves one or more elements (with everything inside them) to the end of a new parent, in the order given; see "Moving and renaming" below. The kind must fit the parent (`a region goes under a screen, but 'x' is a control`). An element moved into itself or its own child, an element named twice, two elements that would get the same fqn, or a new fqn that is taken is refused. The same parent is allowed: the block moves to the end of it (useful to reorder subregions). All or nothing: every problem is listed and nothing is written. |
 | `c4mp plan rename <element> <new-id> --repo <p> [--yes] [--force] [--check] [--json] [--no-mentions]` | Gives one element a new id (letters, digits, `_` and `-`, starting with a letter or `_`; a keyword such as `description` is refused). The title stays (change it with `plan set <x> title=...`). Everything inside it, every reference and its wireframe files follow, as for `plan move`. |
+| `c4mp path <a> <b> --repo <p> [--lang ...] [--ignore ...] [--json]` | Read-only. The shortest chain of code arrows between two components (any container, layers ignored): one line per hop `<from> -> <to>  (weight N)`, then `N hops`. Tries a to b, then b to a and says which; no path is the plain line `no path between <a> and <b>` (exit 0). Equal-length paths: heavier arrow first, then id. `--json`: `{from, to, direction: forward\|reverse\|none, hops: [{from, to, weight}], length}` |
 | `c4mp plan path <from> <to> --repo <p> [--lang ...] [--ignore ...] [--json]` | Read-only. The layer-by-layer route from a component to a target (a component, or a function `path#name` or a name found in one file, whose owner is used), by the plan's subregion order (first declared = top). Prints both ends with their layer (`n/total`), each non-shared layer between with the components that already call the target (code arrows; for a function, the traced callers), the route (one component per layer, or `(planned-fn needed in <layer>)`), and per missing layer a ready-made `c4mp plan add planned-fn <name> --parent <component> --signature "<name>(...)"` (replace the literal `<name>`; c4mp never guesses a name). Up, same layer, a shared target, two containers or a component in no subregion print one line and exit 0. Element errors as `deps`. `planPath` in `src/query/planPath.ts`. |
 | `c4mp plan upgrade --repo <p> [--yes] [--force] [--check] [--json]` | Rewrites old plan words to the current plan standard (today: the kind `layer` becomes `subregion`, also in a `specification` block). Only kind words change: ids, strings and comments stay. Dry run by default: prints the diff; `--yes` writes through the plan write gate (`--force` for plan files outside `.c4mp/` and `C4MP/`). Safe to repeat: a plan in the current words gives `nothing to upgrade`. Readers accept the old words anyway, so the upgrade is never required (`planUpgradeService` in `src/services/planUpgrade.ts`). |
 | `c4mp plan wireframe <screen> --repo <p> [--yes] [--force] [--check] [--json]` | Writes a starter wireframe `io/<screen fqn>.html` in the plan folder for a person or an AI to arrange (see "IO view kinds" below): nested like the plan, one `<div data-c4>` per region (its class is the region's id), each run of its controls in a `<div class="row">` as `<button data-c4 class="btn">`, states not placed. Classes only, and it links `site.css`: every size goes into `io/site.css`, which the command does not create (one file per command; until it exists `check` warns `wireframe-bad-stylesheet`, and a `note:` says so). The file round-trips: no `wireframe-out-of-date` and no `wireframe-inline-style`. `io/` is made when missing. It writes no `.c4` file. Never overwrites: an existing file is refused, as are a target that is not a screen and a plan with no plan folder (the whole repo). |
 
-Rules shared by `plan add`, `plan set`, `plan link`, `plan unlink`, `plan relate`, `plan move`, `plan rename` (verified by runs on a copy of `test/fixtures/phofast`; move and rename on a copy of `test/fixtures/io-shop`):
+Rules shared by `plan add`, `plan set`, `plan link`, `plan unlink`, `plan relate`, `plan apply`, `plan move`, `plan rename` (verified by runs on a copy of `test/fixtures/phofast`; move and rename on a copy of `test/fixtures/io-shop`):
 
 - **Dry run is the default.** Without `--yes` they print the diff and write nothing; the last line is
   `dry run: nothing written. Add --yes to apply.` With `--yes` they write, then read the plan back from
@@ -742,25 +910,30 @@ runs: `c4mp guide board`.
 | `c4mp board show <id> --repo <p> [--with-tests] [--json]` | One item: board, parent, children, `depends on`, `required by`, and every linked plan element (kind, fqn, title, status, owner; a uid no plan element has is `missing`). Read-only. `--with-tests` (scans the code) adds the tests of the linked c-items and those below them: to run (with run commands), to write (planned `test` blocks no case matches) and a count of touching ones (`--json` lists them); use it when handing a task to an agent. |
 | `c4mp board tree [<id>] --repo <p> [--board B] [-r] [--format mermaid\|text\|json] [--direction TD\|LR] [--max-nodes n] [--fence]` | Nesting and dependencies as Mermaid, text or JSON. With an id: that item and one level below (`-r` all); without: the top-level items of a board (`--board` when 2+ boards are open). An arrow runs from the item waited for to the item that waits. Read-only. |
 | `c4mp board for <target> --repo <p> [--json]` | Every item (any board) that links to a plan element (uid, fqn, id or name; it needs a uid, else `run c4mp plan ids`). Read-only. |
-| `c4mp board add --repo <p> --title T --kind K [--board B] [--status S] [--owner O] [--parent ID] [--depends IDS] [--tags TAGS] [--link UIDS] [--start D] [--due D] [--group G] [--description TEXT] [--description-file PATH] [--doc SPEC]... [--outcome TEXT] [--size S\|M\|L\|XL] [--sprint S15] [--priority high\|medium\|low] [--yes] [--json]` | Adds one item; mints `b<max+1>` over the whole file; sets `created`. `--json` prints one object; the new id is `minted[0].id`. `--doc` is `path:docs/x.md` or `url:https://...`, optional `Label=` in front; repeat it or give a comma list. A doc path that does not exist yet is only a note. |
-| `c4mp board add --repo <p> --from-file items.json [--board B [--board-name N]] [--yes] [--json]` | Creates many items in one write. JSON: `{"items":[{"ref":"f","title":"..","kind":"feature","parentRef":"f","dependsOnRefs":["x"],"parent":"b3","dependsOn":["b2"],"links":[uid],"status":..,"owner":..,"tags":[..],"start":..,"due":..,"group":..,"description":"..","docs":["path:docs/x.md",{"url":"https://.."}],"outcome":"..","size":"M","sprint":"S15","priority":"high"}]}`. `ref` is a local key; `parentRef`/`dependsOnRefs` name it (forward references allowed); `parent`/`dependsOn` name items that already exist. One bad item refuses the whole file. Without `--yes` it prints every item with its minted id. `--board-name` names a NEW board only (refused when the board exists). Do not combine with `--title` etc. |
+| `c4mp board add --repo <p> --title T --kind K [--board B] [--status S] [--owner O] [--parent ID] [--depends IDS] [--tags TAGS] [--link UIDS] [--start D] [--due D] [--group G] [--description TEXT] [--description-file PATH] [--doc SPEC]... [--outcome TEXT] [--size S\|M\|L\|XL] [--sprint S15] [--priority high\|medium\|low] [--yes] [--json]` | Adds one item; mints `b<max+1>` over the whole file; sets `created`. `--json` prints one object; the new id is `minted[0].id`. `--doc` is `path:docs/x.md` or `url:https://...`, optional `Label=` in front; repeat it or give a comma list. A doc path that does not exist yet is only a note. `--parent`/`--depends` also take `title:<text>`: the ONE item with that title (trimmed, any case); none or several are refused with the candidates listed. `@x`/`@prev` are refused on a single add (one item per call, nothing made before it in the same call; use `--from-file` or `board apply`). |
+| `c4mp board add --repo <p> --from-file items.json [--board B [--board-name N]] [--yes] [--json]` | Creates many items in one write. JSON: `{"items":[{"ref":"f","title":"..","kind":"feature","parentRef":"f","dependsOnRefs":["x"],"parent":"b3","dependsOn":["b2"],"links":[uid],"status":..,"owner":..,"tags":[..],"start":..,"due":..,"group":..,"description":"..","docs":["path:docs/x.md",{"url":"https://.."}],"outcome":"..","size":"M","sprint":"S15","priority":"high"}]}`. `ref` is a local key; `parentRef`/`dependsOnRefs` name it (forward references allowed); `parent`/`dependsOn` name items that already exist, or `"@f"` (same as the ref keys), `"@prev"` (the item just before in the file) or `"title:<text>"` (the one existing item with that title). One bad item refuses the whole file. Without `--yes` it prints every item with its minted id. `--board-name` names a NEW board only (refused when the board exists). Do not combine with `--title` etc. |
 | `c4mp board set <id> --repo <p> [--status S] [--title T] [--owner O\|none] [--kind K] [--parent ID\|none] [--depends IDS\|none] [--tags TAGS\|none] [--start D\|none] [--due D\|none] [--group NAME\|none] [--description TEXT\|none] [--description-file PATH] [--append-description TEXT] [--prepend-description TEXT] [--append-description-file PATH] [--prepend-description-file PATH] [--doc SPEC\|none]... [--add-doc SPEC]... [--remove-doc SPEC]... [--add-tag TAGS]... [--remove-tag TAGS]... [--add-depends IDS]... [--remove-depends IDS]... [--outcome TEXT\|none] [--size S\|M\|L\|XL\|none] [--sprint S15\|none] [--priority high\|medium\|low\|none] [--yes]` | Changes the named fields only; sets `updated` (and `closed` when the status becomes `done`). `--group` takes a group name or id. `--doc` REPLACES the document list (`none` clears it); `--add-doc` appends to it (the same path or url is kept once). `--add-tag` / `--add-depends` / `--add-doc` add values (kept once), `--remove-tag` / `--remove-depends` / `--remove-doc` remove them (a value not there is a note line, exit 0); not together with `--tags` / `--depends` / `--doc` of the same field. `--append-description` / `--prepend-description` (or their `-file` forms) add text after / before the description with one blank line between (no old text = the new text); only one description option per call. `c4mp board show <id>` prints docs, outcome and the wrapped description. |
 | `c4mp board link <id> <target> --repo <p> [--yes]` / `c4mp board unlink <id> <target> --repo <p> [--yes]` | Adds or removes the link to a plan element (stores its uid). Never edits the plan. |
 | `c4mp board remove <id> --repo <p> [--yes] [--json]` | Removes one item. Refused while another item depends on it or is nested under it (they are listed); there is no cascade. |
 | `c4mp board move <id> --board B --repo <p> [--yes] [--json]` | Moves an item to another board; ids stay; sets `updated`. A top-level item takes everything nested under it; a nested item moves alone and each nest link that would cross boards (to its parent, to its children) becomes a dependency, the parent waiting for the child (the dry run lists each one; a dependency cycle refuses). Refused for a missing or archived board, and when an item keeps a group the target board lacks (`board set <id> --group none` first). |
-| `c4mp board rename <board> [--id <new-id>] [--name <text>] --repo <p> [--yes] [--json]` | Renames a board: changes its id and/or its display name. Items keep their ids (they live inside the board). An archived board can be renamed too. Refused for a missing board, when neither `--id` nor `--name` is given, for an invalid id or one another board already uses, for an empty name, and when nothing would change. |
+| `c4mp board create <board> [--name <text>] --repo <p> [--yes] [--json]` | Creates an EMPTY board with the default groups (Planned, In progress, Done), named `--name` or its id; use it instead of adding and removing a temporary item. Refused for an invalid id and for an id that exists (an archived one too: `board unarchive` it). In a repo with no `.c4mp/` yet the dry run says so and `--yes` makes it: the one step to start a board in a new repo (alias `board init`). After a text `--yes` it prints the next commands (`board add --board <id> ...`, `board list`). |
+| `c4mp board rename <board> [<name>] [--id <new-id>] [--name <text>] --repo <p> [--yes] [--json]` | Renames a board: `board rename <board> "New name"` (or `--name`) changes only the display name, `--id` changes the id. Items keep their ids (they live inside the board). An archived board can be renamed too. Refused for a missing board (with `did you mean` when an id is close), when no new name or id is given, for the name given twice (argument and `--name`), for an invalid id or one another board already uses, for an empty name, and when nothing would change. |
 | `c4mp board archive <board> --repo <p> [--yes] [--json]` / `c4mp board unarchive <board> --repo <p> [--yes] [--json]` | Archives a board (hidden from `board list` and the page; `board add` and `board move` refuse it with the unarchive hint; its items stay) or brings it back. Only the `archived` flag changes; already in that state = `nothing to change`, exit 0. |
 | `c4mp board delete <board> --repo <p> [--yes] [--json]` | Deletes an EMPTY board (archived or not). Refused while it holds items (each is listed): move or remove them first, or archive the board instead. |
 | `c4mp board group add <name> --repo <p> [--board B] [--yes] [--json]` | Adds a custom Kanban group (id made from the name). A board with no groups first gets the three default ones written. Refused for a duplicate name or id, or a name with a comma. |
 | `c4mp board group remove <name> --repo <p> [--board B] [--yes] [--json]` | Removes a custom group (name or id). Refused while an item is in it and for a group that follows a status. |
 | `c4mp board group order "A,B,C" --repo <p> [--board B] [--yes] [--json]` | Sets the group order; the list must name every group once. Only the order changes. |
+| `c4mp board docs rename <old> <new> --repo <p> [--yes] [--json]` | After renaming a document or a folder: rewrites every item's `docs` entry with path `<old>` to `<new>` (a folder: every path under it, path-segment aware, so `docs/a` never touches `docs/ab.md`), on every board. The dry run lists each item `old -> new`; a note when `<new>` is not on disk yet (not a refusal). Nothing matching = nothing to change. Also op `docs-rename` (`old`, `new`) in `board apply`. |
+| `c4mp board apply <file\|-> --repo <p> [--yes] [--json]` (alias `board batch`) | Many board changes from one ops file in one run: one board load, one dry run of the whole batch, ONE atomic write (all or nothing). The file is `{ "schemaVersion": 1, "ops": [ ... ] }`; each op is `{ "op": "add"\|"set"\|"link"\|"unlink"\|"remove"\|"move"\|"create"\|"rename"\|"archive"\|"unarchive"\|"delete"\|"group-add"\|"group-remove"\|"group-order"\|"docs-rename", ... }` with the argument and option names of that board command (camelCase such as `addTag`, or `add-tag`): `add` `title`, `kind`, `board`, `depends`, ...; `set` `id` and the set options; `link`/`unlink` `id`, `target`; `remove` `id`; `move` `id`, `board`; `create` `board`, `name`; `rename` `board`, `name`, `id` (new id); `archive`/`unarchive`/`delete` `board`; `group-add`/`group-remove` `name`, `board`; `group-order` `names` (a list), `board`. An `add` may carry `"ref": "x"`; a later op names the new item `@x` (`id`, `parent`, `depends`, `addDepends`, `removeDepends`); `@prev` is the item of the add just before. A bad op is refused as `ops[i]: <reason>` and nothing is written. An op already done is skipped with a note (`add`: the board has an item with the same title and kind), so a re-run changes nothing. `--json` lists the new ids under `minted` with their `ref`. `-` reads stdin. Prefer it to several single board commands: one read and one write instead of one per command (17 ops on a 1169-item board: 145 ms vs 650 ms). |
+| `c4mp board quick-add <file\|-> --repo <p> [--board B] [--kind K] [--yes] [--json] [--commit [message]]` | Many NEW items from plain lines, no JSON: one item per line `title \| owner \| priority \| depends` (fields after the title optional, empty = not set; `#` lines and blank lines skipped). `depends`: ids, `@prev` (the item line before), `@<n>` (the item on line n), `title:<text>`. A line indented 2 spaces more than the item line above is its child. `[bug]` before the title sets that line's kind (else `--kind`, default `task`); `- [ ]` is tolerated, `- [x]` = done. Written by the `board apply` engine: one dry run, ONE write, all or nothing (`line N: <reason>`), a re-run adds nothing. `--json` lists the new ids under `minted` with their `line`. `-` reads stdin. Example: `printf 'Login API \| K \| high\n  Token refresh\nLogin page \| \| \| @prev\n' \| c4mp board quick-add - --board main --repo . --yes`. Prefer it to several `board add` calls for a checklist. |
+| `c4mp board <write command> ... --repo <p> --yes --commit [message]` | Saves the board change to git in the same call: after the `--yes` write, `git add` + `git commit --only` of the board file ALONE (any write command: `add` (also `--from-file`), `set`, `link`, `unlink`, `remove`, `move`, `create`/`init`, `rename`, `archive`, `unarchive`, `delete`, `group add\|remove\|order`, `docs rename`, `apply`, `quick-add`). Other changes in the work tree, staged or not, stay as they are; git hooks run (no `--no-verify`); it never pushes. The message is the one given, else `c4mp <command> <what it named> (new <ids>)`, e.g. `c4mp board set b3`, `c4mp board apply ops.json: 5 ops (new b12, b13)`. Text prints `committed: <sha7> <message>`; `--json` adds `commit: {committed, message, sha?, note?, error?}`. `--commit` without `--yes` is refused (exit 1, nothing written). If the commit cannot be made (no git, not a work tree, an ignored board file, a hook refuses) the write stays, a `warning:` goes to stderr and the exit code is 1; nothing to commit (no change) is a note, exit 0. Put `--commit` last or give the message right after it, so it does not swallow a positional argument. |
 
 Rules: `--board` may be left out when only one board is open. `--tag` is still accepted as the old spelling of `--tags` (not both in one call). Dry run is the default and the last line is
 `dry run: nothing written. Add --yes to apply.`; a write ends with `written: <file>`. Errors go to stderr as
 `error: <code>: <message>` followed by at most 10 reason lines (`... N more (use --json for all)`); `--json`
-(`show`, `plan tree --format json`, `for`, `add`, `remove`, `move`, `rename`, `archive`, `unarchive`, `delete`, `group`, `add --from-file`) prints exactly one object on
+(`show`, `plan tree --format json`, `for`, `add`, `remove`, `move`, `create`, `rename`, `archive`, `unarchive`, `delete`, `group`, `docs rename`, `add --from-file`, `apply`, `quick-add`) prints exactly one object on
 stdout, with the full `reasons` list on failure. Exit 0 = success (also a clean dry run and "no board file":
-`no board file (c4mp board add --repo R --title T --kind task --yes to start one)`), 1 = anything else. A change
+`no board file (c4mp board create <id> --name "<name>" --repo R --yes starts one; ...)`), 1 = anything else. A change
 that would add a new `board-*` warning (dependency or nesting cycle, unknown parent, unknown group, ...) is refused;
 warnings the file already had never block. `plan tree <level> <target> --boards` also draws the board items (see the
 `plan tree` row above).
@@ -856,9 +1029,10 @@ cannot know: tests to write and hand links (`test` blocks).
 **Test files.** Config key `tests` in `.c4mp/config.json` says which scanned files are tests (role `test`):
 `"tests": {"globs": [...], "ignoreReach": [...], "command": "...", "noTests": false}`. `globs` uses the `ignore` syntax
 (folder prefix, file path or glob `*` `**` `?`, repo-relative; a folder pattern covers every file below it). Set, it
-replaces the defaults `**/*.test.*`, `**/*.spec.*`, `**/test/`, `**/tests/`, `**/Tests/`, `**/__tests__/`,
-`**/test_*.py`, `**/*_test.*`, `**/*Test.php`, `**/*Tests.cs`, `**/*Test.cs` (`DEFAULT_TEST_GLOBS` in
-`src/importer/testMatch.ts`); `[]` = no test files. `--tests <patterns>` (comma list) and env `C4MP_TESTS` replace
+replaces the defaults: the generic names `**/*.test.*`, `**/*.spec.*`, `**/test/`, `**/tests/`, `**/Tests/`,
+`**/__tests__/`, `**/*_test.*` (`DEFAULT_TEST_GLOBS` in `src/importer/testMatch.ts`) plus the names of each language
+(its descriptor `testFiles`, whatever `--lang` says): `**/test_*.py` (python), `**/*Tests.cs`, `**/*Test.cs` (csharp),
+`**/*Test.php` (php); `[]` = no test files. `--tests <patterns>` (comma list) and env `C4MP_TESTS` replace
 `globs` only. A test file is still scanned (`search` and `outline` see it), its snapshot entry carries
 `"role": "test"` (no `role` = source, as in older snapshots), and it draws no box and no arrow, makes no component a
 user, gets no ownership finding, and the storage readers skip it. Folder mode makes no component or container out of
@@ -881,8 +1055,8 @@ test folders or test projects (a C# test project, a gtest folder with its own `C
 cases that no other test file imports (a stub server run as a process, say) is one whole-file case, `name` empty.
 
 **Where a case attaches.** From what the case's body reaches (TypeScript/JavaScript: its calls, the imported names it
-uses, and path strings, below; the other languages: the imports of its file, so every case of one file gets the same
-place, a component or higher):
+uses, and path strings, below; Python, Rust, C#, PHP, C++, Swift and the Go, Java and Ruby packs: its calls; a
+whole-file case: the imports of its file, a component or higher):
 - One function or method: that function. Several of one component: the component. Several components of one container:
   the container; subregions are skipped (two components of one subregion still give the container). Several containers: the
   system. Code no container owns (shared, unassigned) counts as outside: one such function alone gives that function;
@@ -1018,7 +1192,7 @@ detection: `{file}`, `{name}`, `{nameRegex}` (any other `{...}` is an error). Re
 (info: a plan component or container whose files are all tests; remove it after moving its board links),
 `test-link-dead` (warning: a `case` that names no case and no test file any more), `planned-not-built` for a `test` block
 to write, `no-tests` (info, off by default; `"tests": {"noTests": true}`: a plan component with no attached test and no
-`test` block on it or below it). Real `check` on the copy above, with `"noTests": true`, the blocks `test 'voids' {}`
+`test` block on it or below it). Real `check --all` on the copy above, with `"noTests": true`, the blocks `test 'voids' {}`
 (Orders), `test 'renders twice' {}` and `test 'page renders' { case 'web/test/page.test.ts#renders' }` (Pages), after
 renaming `web/test/page.test.ts` to `page.spec.ts`:
 
@@ -1042,10 +1216,10 @@ info     test-only-code  api/src/util.ts#fmt  api/src/util.ts#fmt is used only b
 - The runner is searched only in the container's own root folder: a jest set up only in a monorepo root is not found for
   a sub-package (set `tests.command`). jest `-t` and the other name filters are not anchored, so they may also run longer
   names that contain the name. When one root has several runners, jest wins over vitest over mocha.
-- Rust, C#, PHP, C++ and Swift attach by file imports (no calls): all cases of one file share one place, and their
-  mocks are not read. Python cases go by their calls like TypeScript ones, but `unittest.mock.patch` mocks are not read,
-  and a case that only uses a pytest fixture or `setup_method` state calls nothing traced: it attaches nowhere (link it
-  by hand).
+- Python, Rust, C#, PHP, C++, Swift (b594) and the Go, Java and Ruby packs go by their calls like TypeScript ones, but only
+  TypeScript/JavaScript mocks (`jest.mock`, `vi.mock`, ...) are read (not `unittest.mock.patch`, PHPUnit or Mockito mocks),
+  and a case that only uses a pytest fixture or `setup_method` state calls nothing traced: it attaches nowhere (link it by
+  hand). Only a whole-file case and a helper file without calls go by the imports of their file.
 - A whole-file case (a test file without cases that no test file imports) gets a command with an empty name filter
   (`-t ""`), which runs nothing useful for a helper started as a process.
 
@@ -1114,6 +1288,16 @@ Rules that matter:
   types, small helpers): `c4mp plan set <component> role=foundation`, remove with `--unset role`. The map draws it as
   tinted glass with a "used by N" badge and hides the arrows into it until pointed at. Only on a component, only
   `'foundation'` (else `invalid-metadata`). Details: `c4mp guide c4`, section 2.
+- **Pick the kind.** `system` = software you own and ship; `external` = software someone else runs (Stripe, a bank,
+  Google); `container` = a separately running part inside one of your systems. More than one deployable app you own
+  (a main app and a device helper; a local CLI, a web client and a hosted cloud): write each as a `system`; at C1 they
+  sit side by side. A relation to the system this repo scans must end on one of its containers, not on the system
+  itself (that one is dropped). Details: `c4mp guide c4`, section 2.
+- **Outside systems** are `external` (and users `person`): no code link needed. An external may hold the outside
+  system's own services (`cloud = external 'Cloud' { db = container 'Managed database' }`); `check` asks nothing of
+  their status (no `missing-code`, `planned-*`, `late`, `plan-unmatched`, `no-tests`), but still checks their links
+  (`dead-link`, `broken-function`). Relate our containers to them (`shop.api -> cloud.db`); the map draws an external
+  that holds services as its own grey box beside the system, one arrow per service. Details: `c4mp guide c4`, section 2.
 - Comments: `// to end of line` and `/* block */`. Do not use `#`.
 - Metadata values must be quoted: write `status 'done'`, not `status done`. **An unquoted value is silently
   ignored (no error)**, so a status you think you set may not exist. After editing, `check` and re-read the file.
@@ -1338,7 +1522,7 @@ Any part (region, control, state) takes `status` like other elements; it shows o
 
 **Check rules for these kinds.** Two things matter:
 
-- `relation-target-missing` (warning): a relation written inside a screen, command, route or tool, or one of their parts, points to an fqn that is no plan element. Fix the target. Real output:
+- `relation-target-missing` (warning): a relation (here one written inside a screen, command, route or tool, or one of their parts; the rule checks every relation) points to an fqn that is no plan element. Fix the target. Real output:
   `warning relation-target-missing shop.web.cart.checkout  shop.web.cart.checkout: relation to 'shop.api.nope' (.c4mp/projects/demo/plan/shop.c4:44) matches no plan element`
 - `missing-code` is not asked of these kinds (a `done` screen needs no link). A planned function you point at gets the usual info `planned-not-built`.
 
@@ -1540,7 +1724,7 @@ Real output of this plan (no code in the repo):
 ```
 $ c4mp plan show --repo .
 1 .c4 files, 15 elements, 5 relations, 0 issues
-$ c4mp check --repo .
+$ c4mp check --repo . --all
 c4mp check · shop · 1 findings (0 critical, 0 warning, 1 info)
 info     planned-not-built shop.api.carts.addItem  addItem is planned and not built yet: has no link to its code
 ```
@@ -1619,6 +1803,52 @@ c4mp view        --repo R --lang ... --open
 3. As code is written, add links (`c4mp plan link`, file or folder first, see "The folder to claim trap" in section 4) and change status to `in-progress` (`c4mp plan set`), then `done` with an `owner`.
 4. `check --sprint S15` shows mismatched items (late items: not verified). `stubs` shows unfinished functions.
 
+**Linking a plan to code, end to end** (suggest, review, apply, drift, ack). Real run on a two-file repo
+(`src/orders/orders.ts`, `src/billing/billing.ts`, components `orders` and `billing` with no link,
+`.c4mprc.json` `{"linkDrift": {"lines": 20}}` to keep it short); output trimmed only where `...` says so:
+
+```
+$ c4mp plan suggest                                  # 1. read-only: candidates, score, reasons
+shop.api.billing  component  'Billing'
+  0.60  src/billing/billing.ts
+        name match: billing; under a folder named like its parents: billing
+  0.52  src/billing/
+...
+$ c4mp plan suggest --ops --min-score 0.5 > links.json   # 2. review the list, then keep the best of each
+$ c4mp plan apply links.json                          # 3. dry run: the diff and what it fixes
+apply links.json  (2 ops: 2 to apply, 0 already done)
+...
++        link ../../../../src/orders/orders.ts
+...
+fixed findings:
+  critical unplanned-code src/billing/billing.ts: no .c4 element claims this file
+  critical unplanned-code src/orders/orders.ts: no .c4 element claims this file
+dry run: nothing written. Add --yes to apply.
+$ c4mp plan apply links.json --yes                    #    one gate, one write; commit the plan
+$ ... 30 lines are added to orders.ts and committed ...
+$ c4mp check --link-drift --all                       # 4. links whose code changed since they were set
+info     link-drift      shop.api.orders  Orders links src/orders/orders.ts: 30 lines changed (+30 -0) in 1 commit since the link was set (35f721c, 2026-12-08); check that the link and the description still fit (a description edit marks it reviewed)
+$ c4mp ack add link-drift --id shop.api.orders --reason "reviewed: still places and cancels orders" --yes   # 5.
++ link-drift id shop.api.orders  "reviewed: still places and cancels orders"  added 2026-12-08: covers 1 finding (0 critical, 0 warning, 1 info)
+note: link-drift is opt-in: counted with c4mp check --link-drift (git); a check without the flag lists this entry as not checked, never as stale
+written: .c4mp/projects/shop/acknowledged.json
+$ c4mp check --link-drift
+c4mp check · shop · 0 findings (0 critical, 0 warning, 0 info)
+1 acknowledged in acknowledged.json
+$ c4mp check                                         #    without the flag the git rule does not run
+c4mp check · shop · 0 findings (0 critical, 0 warning, 0 info)
+0 acknowledged in acknowledged.json; 1 not checked in this run (link-drift: check --link-drift)
+```
+
+A reviewed link has two ways out. Re-word the element's `description` (`c4mp plan set shop.api.orders
+description='...' --yes`) and commit: that resets the count with no ack, and drift after that commit is reported again.
+Or acknowledge it as in step 5: the entry hides this element's drift until you remove it, for a link that stays right
+while its code keeps changing. `ack add` and `ack list` run the git rule for a `link-drift` entry and count what it
+covers; a `check` without `--link-drift` (and MCP `check`, `status`) lists it as not checked in this run, never as
+`stale-ack`; with `--link-drift` an entry that matches no drift is stale as usual. Use acks for the findings you accept for good (`shared-auto` on a shared folder, an `invalid-metadata` the
+other team owns). Many board changes after such a pass go the same way: one ops file, `c4mp board apply <file>`, dry
+run, then `--yes` (section 4).
+
 ## 7. What `check` reports
 
 Output lines look like `severity  rule  id  message`.
@@ -1627,8 +1857,9 @@ Output lines look like `severity  rule  id  message`.
 |---|---|---|
 | `parse-error` | Syntax error in a `.c4` file. | Fix the syntax (quotes, braces). |
 | `code-parse-error` (warning) | A source file the parser could not fully read; its code elements and imports may be incomplete. | Fix the syntax error in the source file. |
+| `code-too-deep` (warning) | A source file whose syntax tree is too deep to read fully (a very long expression, thousands of nested blocks); its code elements, imports and calls below the depth limit are skipped. | Split the expression or flatten the nesting; generated files can go in `ignore`. |
 | `invalid-metadata` | Bad status/priority/sprint, or `done` with no owner. Also `shared` on an element that is not a subregion, or with a value other than `'true'`. Also a `viewport` that is not `'<W>x<H>'` with whole numbers 10 to 99999. Also `shape` on an element that is not a person, or with a value other than `'person'` or `'robot'`. Also `role` on an element that is not a component, or with a value other than `'foundation'`. | Use the allowed values. |
-| `missing-code` | `done`/`in-progress` but no link, or the link finds nothing. Not asked of subregion, person, external, screen-family kinds and storage kinds (store, record, field). | Fix the link or the status. |
+| `missing-code` | `done`/`in-progress` but no link, or the link finds nothing. Not asked of subregion, person, external, screen-family kinds and storage kinds (store, record, field), nor of anything under an external (an outside system's services). | Fix the link or the status. |
 | `broken-function` | `link ...#name` names a function that does not exist. | Check with `plan resolve-link`. |
 | `stub-in-done` | `done` but the linked function is a stub. | Implement it or lower the status. |
 | `planned-but-built` | `planned` but the code exists. Also a `planned` record that a record in the code matches. | Update the status. |
@@ -1636,23 +1867,26 @@ Output lines look like `severity  rule  id  message`.
 | `planned-built-update-status` (info) | Planned code whose link finds code that is not a stub, but the status is still `planned`. | Update the status. |
 | `missing-signature` (info) | Planned function or method with status `planned` and no `signature` metadata. | Add `signature`. |
 | `broken-claim-link` (warning) | A folder link whose folder exists but holds no source file. | Fix the folder link. |
+| `dead-link` (warning) | A file or folder link whose path does not exist (moved or deleted). Not on a `planned` or `abandoned` element, nor when `missing-code` already reports it. | Link the new path (`plan link`) and remove the old one. |
 | `folder-link-no-slash` (warning) | A link to a folder without the trailing `/`: it claims no files. | Add the `/` to the link. |
 | `abandoned-but-present` | `abandoned` but the code is still there. | Remove the code or change the status. |
 | `duplicate-fqn` | Two elements have the same fqn. | Rename one. |
 | `duplicate-uid` (warning) | Two elements use the same `uid`. | Give one a new uid. |
 | `subregion-misplaced` (warning) | A `subregion` not directly in a container, or a subregion with a `link`. Was `layer-misplaced` before plan standard 1.9; old acks still work. | Move the subregion into a container; link its components, not the subregion. |
-| `relation-target-missing` | A relation from a screen or one of its parts points to an fqn that is no plan element. | Fix the target fqn. |
+| `relation-target-missing` | A relation end (source or target, any relation) is an fqn that is no plan element. One finding per missing end. | Fix the fqn; write full fqns on both sides. |
+| `extend-target-missing` | `extend <fqn>` names an fqn that is no plan element (its children hang under nothing). | Fix the fqn or add the element. |
 | `late` | Sprint passed, item not done (needs `--sprint`). Late items: not verified. | Re-plan or finish. |
 | `line-link` | Link uses line numbers. | Link the function instead. |
 | `unplanned-code` | A file no component owns. | Add it to a component. |
 | `plan-unmatched` (info) | A component with a link, or `done`/`in-progress`, that matches no scanned node. | Link a folder the scan finds. |
-| `split-file` / `component-claim-conflict` / `shared-auto` / `unassigned-code` | Ownership is split, in conflict, shared or missing. | Make links less ambiguous. |
+| `split-file` / `component-claim-conflict` / `shared-auto` / `unassigned-code` | Ownership is split, in conflict, shared or missing. `shared-auto` (info): unclaimed code that claimed code reaches through imports, also through other unclaimed files. `unassigned-code` (critical): reached by no claimed code; the message says `nothing calls it` only when nothing imports the file, else it names the unclaimed importers; a warning that says `unverified` when an importer failed to parse. | Make links less ambiguous; claim the code, or fix the file that does not parse. |
 | `test-only-code` (info) | Claim mode: unclaimed code that only test files reach: dead, or tested but not wired in. Test files (config `tests.globs`) never make their component a user and get no ownership findings. | Wire it in, claim it, or delete it. |
 | `test-only-component` (info) | A plan component or container whose claimed files (its links and those of the elements below it) are all test files (config `tests.globs`). Tests attach to the code they test; folder mode makes no component or container out of test folders or test projects. Reported on the outermost one only. | Remove it (move its board links first). |
 | `test-link-dead` (warning) | A `test` block's `case` names neither a detected test case id nor a test file (renamed or deleted since): the hand link attaches nothing. | Point `case` at the new id or file (`plan remove --test`, then `plan add test --case`). |
 | `no-tests` (info) | Off by default; config `"tests": { "noTests": true }` turns it on in `check`: a plan component on the map with no attached test and no `test` block on it or below it. | Write a test, or plan one with `plan add test`. |
 | `layer-upward` (warning) | A code arrow from a component to a component of a subregion above its own in the same container (declaration order, first = top). A shared subregion is never the target; as the source it is checked by its place. `id` is `from -> to`. | Call the layer below; or move the code both need into a lower or shared subregion. |
 | `layer-skip` (warning) | Off by default; config `"layers": {"skip": true}` (env `C4MP_LAYERS_SKIP`) turns it on: an entry point that skips the services, i.e. a code arrow from a component of the top non-shared subregion to one below the next non-shared subregion (it jumps over the second layer). A lower subregion jumping over one is not reported; shared subregions never count. The message names a component in between that already calls the target. | Go through the component the message names, or plan a service function (`c4mp plan path <from> <to>` shows where). |
+| `link-drift` (info) | Off by default; `c4mp check --link-drift` (reads git, slower): a file or `path#name` link whose code changed by at least `linkDrift.lines` lines (config, default 100) since the newer of the commits of its `link` line and the element's `description` line. No finding and one stderr note without the history (no git, shallow clone). | Read the code (`c4mp show <path#name>`); fix the link, or re-word the description and commit (that marks it reviewed and resets the count), or `c4mp ack add link-drift --id <fqn>` to hide this element's drift until the entry is removed (a run without `--link-drift` lists the entry as not checked, never stale). |
 | `foundation-candidate` (info) | A component used by more than half of the other components (claim mode, code imports) and not marked. | `c4mp plan set <component> role=foundation` (the map hides the arrows into it until hovered, focused or selected). |
 | `wireframe-missing` (info) | **No wireframe**: a screen has no `io/<screen fqn>.html` (only when the plan folder has an `io/` folder). Also a wireframe file c4mp cannot use (symbolic link, over 512 KB, unreadable) or an `io/` that is not a plain folder; the message says why. | Write the file as a plain file in `io/`, or do what the message says. |
 | `wireframe-out-of-date` (warning) | **Wireframe out of date**: a region or control of the screen has no `data-c4`, or a `data-c4` names nothing under the screen or names two parts. One finding per problem. | Add the `data-c4`, fix the ref, or write the dotted path from the screen. |
@@ -1670,6 +1904,8 @@ Output lines look like `severity  rule  id  message`.
 | `sim-step-unconnected` (info) | Two consecutive flow steps with no link: no navigation relation (screen to screen), no relation from the screen part to the component or function (or its component), or no resolved call path of at most 3 calls (function to function; a longer path is named). Other pairs are not judged. `id` is `s-1:2-3`. | Add the missing relation (`c4mp plan relate`), add the step in between, or fix the order. |
 | `sim-step-unverified` (info) | A function -> function pair that cannot be proven: one side is planned only, or the first has an untraced call with the second's name. Only when the scan read the calls. `id` is `s-1:6-7`. | Write or link the code; a real untraced call needs nothing. |
 | `sim-stage-missing` (warning) | A journey `flow` stage that names no s-item, a journey, or the journey itself. `id` is `s-2:stage-3`. | Name an existing flow. |
+| `stale-ack` (info) | An `acknowledged.json` entry that matches no finding any more (fixed, renamed, removed); never an entry of an opt-in rule that did not run in this pass (`link-drift` without `--link-drift`, `layer-skip` and `no-tests` with their config off): that one is "not checked in this run" on the ack line. `id` is `acknowledged.json#<rule>:<id or glob>`. | `c4mp ack remove ...` (the message gives the line). |
+| `ack-file-invalid` (warning) | `acknowledged.json` is not valid (not JSON, `schemaVersion` not 1, an entry without `reason`, with both or neither of `id` and `glob`, ...); none of its entries is used. | Fix the file, or rewrite it with `c4mp ack`. |
 
 The `sim-*` rules read the s-items (flows and journeys, one file each in `.c4mp/projects/<id>/sim/`). They run in
 `check`, `status`, MCP `check` and `view`, only when the project has a `sim/` folder. `person` is free text, never a finding.
@@ -1690,7 +1926,7 @@ store code ("Storage kinds", section 5). They run in the same places, also never
   `field-drift` "missing in the plan".
 - `c4mp plan unplanned --view storage` lists the `unplanned-record` and `unplanned-store` findings only.
 
-Real `check` lines (copies of `test/fixtures/schema-sql/pg` and `schema-drizzle`):
+Real `check --all` lines (copies of `test/fixtures/schema-sql/pg` and `schema-drizzle`):
 
 ```
 info     missing-record  shop.api.main.payments  record 'payments' is not in the code of store shop.api.main (reader sql-migrations)
@@ -1735,12 +1971,12 @@ With s-items the page also has a Simulations list, a path strip, present mode an
 
 ## 9. Not available yet (do not rely on these)
 
-- **A complete call graph.** `calls` and `callers` (section 4) trace only calls they can prove (TypeScript/JavaScript and Python; same file, names imported from a repo file, methods of a known class or namespace, `this` / Python `self` and `cls` in a method) and count the rest as `unresolved`; the other languages have no calls. A function passed around as a value, callbacks through parameters and methods on untyped variables are not traced: use your normal search tools to double-check when `unresolved` is not 0.
+- **A complete call graph.** `calls` and `callers` (section 4) trace only calls they can prove (TypeScript/JavaScript, Python, Rust, C#, PHP and the Go, Java and Ruby packs, C++ and Swift; same file, names imported from a repo file, methods of a known class or namespace, `this` / Python `self` and `cls` / Rust `self` and `Self::` in a method) and count the rest as `unresolved`. Rust: `use` names and `crate::`/`self::`/`super::` paths are followed with the Rust resolver, a `Type::new()` or typed parameter makes `x.m()` traceable, calls inside `println!`/`assert_eq!`/`vec!` and the other std expression macros are read, trait methods are traced only where the impl is in the same file, glob imports (`use m::*`) bring no names. C#: `Type.M()`, `x.M()` (after `var x = new T()`, `T x`, a typed field or parameter), `this.M()` / `M()` in a type, `base.M()`, `new T(..)` (the constructor `T.T`, also `this(..)` / `base(..)`) and `using` aliases / `using static` are traced through the namespaces the file sees (its own, their parents, its `using`s, the `global using` lines of its project, the .csproj `ImplicitUsings` and `<Using Include>`, and the global namespace: every file of the repo that declares the type); `System.*`, `Microsoft.*` and NuGet types are external; `nameof`, `typeof`, local functions, delegate variables, extension methods, methods inherited from a base class, and calls on call results (LINQ chains) are not traced. A function passed around as a value, callbacks through parameters and methods on untyped variables are not traced: use your normal search tools to double-check when `unresolved` is not 0.
 - **Tests written inside source files** (Rust `#[cfg(test)] mod tests`, doctests), and the other limits of tests listed at the end of "Tests attached to c-items" (section 4).
-- **Renaming or moving code.** `c4mp edit` replaces, inserts and removes one function, class, method or test case (see "Edit code and tests"), but it cannot yet rename or move one, nor update its callers and plan `link` lines (planned). Plan files change through `plan add`, `plan set`, `plan link`, `plan relate`, `plan remove`, `plan move`, `plan rename`, `plan ids`, `plan apply-layout` or by hand.
+- **Renaming or moving code.** `c4mp edit` replaces, inserts and removes one function, class, method or test case, and renames one with its proven callers and plan `link` / `case` lines (see "Edit code and tests"). It cannot move one to another file yet (planned). Plan files change through `plan add`, `plan set`, `plan link`, `plan relate`, `plan remove`, `plan move`, `plan rename`, `plan ids`, `plan apply-layout` or by hand.
 - **Planned-or-built state of a linked element in `board show`.** It needs a code scan, so `board show` gives the plan's own facts (kind, fqn, status, owner) only.
-- **A VS Code extension / own UI.** Planned. For now: command line, MCP server and the HTML page.
-- **Automatic language detection.** Pass `--lang` with the ids of the languages to read (functions and imports): typescript, python, rust, csharp, php, cpp, swift (`c4mp languages` checks each grammar). Other file types are only listed as file-only boxes with `--lang files` (section 4).
+- **Extensions for editors other than VS Code, and a Marketplace page.** Planned. The VS Code extension exists as a `.vsix` file installed by hand (side bar with the board, map tab, problems, lines above functions; its setting `c4mp.autoStart`, default true, set to false runs no c4mp program until the user starts it); other editors can start the language server (`c4mp lsp`).
+- **Automatic language detection.** Pass `--lang` with the ids of the languages to read (functions and imports). Built in, in this transition release: typescript, python, rust, csharp, php, cpp, swift (`c4mp languages` checks each grammar); go, java and ruby, and the six after TypeScript from a later release on, are language packs (`c4mp languages add path:<folder>`; a language in the config that is not installed stops a command). See "Languages and language packs" in section 4. Other file types are only listed as file-only boxes with `--lang files`.
 - **Several code folders merged into one system map.** Each scan target is its own system.
 - **Function/file layout and notes stored in source comments** (`// c4mp:`). Under discussion.
 - **A full timeline from the hooks.** The git hooks record the final state of each commit or merge only, not the

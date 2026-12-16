@@ -13,6 +13,7 @@ import { NO_PLAN_MESSAGE, addViewOption, emitError, cmdError, parseView, runActi
 import { loadPlanState } from '../services/planState';
 import type { Opts, PlanEditDeps } from './common';
 import { registerPlanCommand } from './planGroup';
+import { errorText } from '../util/text';
 
 function formatGroups(groups: UnplannedGroup[]): string {
   if (groups.length === 0) return 'nothing unplanned';
@@ -68,7 +69,7 @@ function buildUnplanned(cmd: Command, deps: PlanEditDeps): Command {
       try {
         result = withQuietLogs(() => runCheck(path.resolve(opts.repo as string), deps.buildCliConfig(opts), {}));
       } catch (err) {
-        return emitError(opts, 'unplanned', cmdError('invalid', err instanceof Error ? err.message : String(err)));
+        return emitError(opts, 'unplanned', cmdError('invalid', errorText(err)));
       }
       if (!result) {
         console.log(opts.json ? JSON.stringify({ groups: [], note: NO_PLAN_MESSAGE }, null, 2) : NO_PLAN_MESSAGE);

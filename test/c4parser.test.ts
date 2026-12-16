@@ -1,5 +1,6 @@
 import * as path from 'path';
 import { parseC4, parsePlan } from '../src/plan/parser';
+import { locateElement } from '../src/c4/editMeta';
 
 const FIXTURE_ROOT = path.join(__dirname, 'fixtures/phofast');
 
@@ -257,5 +258,187 @@ describe('stray word (b178, PS-3.18)', () => {
     expect(r.elements.map(e => e.id)).toEqual(ids);
     expect(r.elements.map(e => e.parent)).toEqual(parents);
     expect(r.issues.map(i => ({ line: i.line, message: i.message }))).toEqual(issues);
+  });
+});
+
+// Stress run 2 (b538, inputs in Document/Test Runs/2026-11-14-Stress2/failing/b538/): a file the reader cannot finish
+// gives a plan issue with its line instead of dropping the rest without a word.
+describe('silent drops become plan issues (b716-b720)', () => {
+  const issuesOf = (text: string) => parseC4(text, 'x.c4').issues.map(i => ({ line: i.line, message: i.message }));
+  const ids = (text: string) => parseC4(text, 'x.c4').elements.map(e => e.id);
+
+  it.each([
+    {
+      name: 'b716: unclosed { in specification (specification-unbalanced)',
+      lines: ['specification {', '  element system', '  element component {', '}', '', 'model {', "  shop = system 'Shop'", '}'],
+      issues: [{ line: 9, message: 'unclosed { (opened at line 1)' }],
+    },
+    {
+      name: 'b716: unclosed { in a relation body (it takes the model block with it)',
+      lines: ['model {', "  a = system 'A'", "  b = system 'B'", '  a -> b {', '  x'],
+      issues: [{ line: 6, message: 'unclosed { (opened at line 4)' }, { line: 6, message: 'expected } (opened at line 1)' }],
+    },
+    {
+      name: 'b717: unclosed /* inside model (unclosed-block-comment); the cut-off model block is reported too',
+      lines: ['model {', '  /* unclosed', "  shop = system 'Shop'", '}'],
+      issues: [{ line: 2, message: 'unterminated block comment (opened at line 2)' }, { line: 5, message: 'expected } (opened at line 1)' }],
+    },
+    {
+      name: 'b717: unclosed /* at the end of the file (unclosed-block-comment-at-end)',
+      lines: ['model {', "  shop = system 'Shop'", '}', '/* never closed }'],
+      issues: [{ line: 4, message: 'unterminated block comment (opened at line 4)' }],
+    },
+    {
+      name: 'b718: missing final } of the model block (missing-final-brace)',
+      lines: ['model {', "  shop = system 'Shop' {", "    api = container 'Api'", '  }'],
+      issues: [{ line: 5, message: 'expected } (opened at line 1)' }],
+    },
+    {
+      name: 'b718: missing } of an element names the brace of each open block',
+      lines: ['model {', "  shop = system 'Shop' {", "    api = container 'Api'"],
+      issues: [{ line: 4, message: 'expected } (opened at line 2)' }, { line: 4, message: 'expected } (opened at line 1)' }],
+    },
+    {
+      name: 'closed blocks and comments: no issue (unchanged)',
+      lines: ['specification { element system { } }', 'model {', '  /* a { */', "  shop = system 'Shop' {", "    metadata { status 'done' }", '  }', '}'],
+      issues: [],
+    },
+  ])('$name', ({ lines, issues }) => {
+    expect(issuesOf(lines.join('\n') + '\n')).toEqual(issues);
+  });
+
+  it('b717: the last character of an unclosed comment is comment too (it was read as a token)', () => {
+    expect(issuesOf("model {\n  a = system 'A'\n}\n/* x }")).toEqual([{ line: 4, message: 'unterminated block comment (opened at line 4)' }]);
+  });
+
+  it('b716: the elements after the unclosed block are still dropped, but now with the issue', () => {
+    const text = ['specification {', '  element component {', '}', 'model {', "  shop = system 'Shop'", '}', ''].join('\n');
+    expect(ids(text)).toEqual([]);
+    expect(issuesOf(text)).toEqual([{ line: 7, message: 'unclosed { (opened at line 1)' }]);
+  });
+
+  it('b719: one leading BOM reads as no BOM (manual-bom-before-model): same elements, relations, lines; no issue', () => {
+    const plain = ['model {', "  a = system 'A'", "  b = system 'B'", '  a -> b', '}', ''].join('\n');
+    const withBom = parseC4('﻿' + plain, 'x.c4');
+    const without = parseC4(plain, 'x.c4');
+    expect(withBom.issues).toEqual([]);
+    expect(withBom.elements).toEqual(without.elements);
+    expect(withBom.relations).toEqual(without.relations);
+    expect(withBom.relations).toHaveLength(1);
+  });
+
+  it('b719: only ONE BOM is stripped; a second one is still an unexpected word on line 1', () => {
+    expect(issuesOf("﻿﻿model {\n  a = system 'A'\n}\n")[0]).toEqual({ line: 1, message: 'unexpected word' });
+  });
+
+  it('b720: 2000 levels deep (deep-nesting-2000-probe): no stack overflow, one issue, the deep block is skipped, the rest reads', () => {
+    const N = 2000;
+    const lines = ['model {'];
+    for (let i = 0; i < N; i++) lines.push(`${' '.repeat(i)}n${i} = component 'Level ${i}' {`);
+    for (let i = N - 1; i >= 0; i--) lines.push(`${' '.repeat(i)}}`);
+    lines.push("  after = system 'After'", '  n0 -> after', '}', '');
+    const r = parseC4(lines.join('\n'), 'x.c4');
+    // model is level 1, n0 level 2, ...: n499 would open level 501, so its body is skipped (n499 itself is kept)
+    expect(r.issues.map(i => ({ line: i.line, message: i.message }))).toEqual([
+      { line: 501, message: 'nesting deeper than 500 levels (line 501)' },
+    ]);
+    expect(r.elements).toHaveLength(501);
+    expect(r.elements[499].id.endsWith('.n499')).toBe(true);
+    expect(r.elements[499].source.endLine).toBe(1 + N + (N - 499));   // the line of n499's own }
+    expect(r.elements[500].id).toBe('after');
+    expect(r.relations.map(x => [x.from, x.to])).toEqual([['n0', 'after']]);
+  });
+
+  it('b720: 499 nested elements in model (500 levels) read whole, no issue', () => {
+    const N = 499;
+    const lines = ['model {'];
+    for (let i = 0; i < N; i++) lines.push(`n${i} = component 'L' {`);
+    for (let i = 0; i < N; i++) lines.push('}');
+    lines.push('}', '');
+    const r = parseC4(lines.join('\n'), 'x.c4');
+    expect(r.issues).toEqual([]);
+    expect(r.elements).toHaveLength(N);
+  });
+});
+
+// Stress run of 3/12/2026 (Document/Test Runs/2026-12-03-Input/repros): no plan content is lost without an issue.
+describe('silent loss from the input stress run (b1103-b1105)', () => {
+  const read = (lines: string[], eol = '\n') => {
+    const r = parseC4(lines.join(eol) + eol, 'x.c4');
+    return { ids: r.elements.map(e => e.id), issues: r.issues.map(i => ({ line: i.line, message: i.message })) };
+  };
+
+  it('b1103 (r02): a stray word before a declaration and a missing = in a body give one issue each', () => {
+    const r = read([
+      'model {',
+      "  shop = system 'S' {",
+      "    api = container 'A'",
+      "    junk web = container 'Web'",
+      "    db container 'Db'",
+      "    cache = container 'Cache'",
+      '  }',
+      '}',
+    ]);
+    expect(r.ids).toEqual(['shop', 'shop.api', 'shop.cache']);
+    expect(r.issues).toEqual([
+      { line: 4, message: "stray word 'junk': expected = or -> after it" },
+      { line: 5, message: "expected = after 'db' (before 'container')" },
+    ]);
+  });
+
+  it('b1103: the same lines in a model block, and a stray word before a relation', () => {
+    const r = read(['model {', "  a = system 'A'", "  junk b = system 'B'", "  c system 'C'", '  x a -> c', '}']);
+    expect(r.ids).toEqual(['a']);
+    expect(r.issues).toEqual([
+      { line: 3, message: "stray word 'junk': expected = or -> after it" },
+      { line: 4, message: "expected = after 'c' (before 'system')" },
+      { line: 5, message: "stray word 'x': expected = or -> after it" },
+    ]);
+  });
+
+  it('b1103: other lines the reader skips stay without an issue (tolerant reading, b178)', () => {
+    const r = read(['model {', "  sys = system 'S' {", '    oops foo', '    icon tech:react', "    web = container 'Web'", '  }', '}']);
+    expect(r.ids).toEqual(['sys', 'sys.web']);
+    expect(r.issues).toEqual([]);
+  });
+
+  it('b1104 (r01): a model block inside specification gives an issue (its elements are not read)', () => {
+    const r = read(['specification {', '  element container', '  model {', "    zz = system 'ZZ'", '  }', '}']);
+    expect(r.ids).toEqual([]);
+    expect(r.issues).toEqual([
+      { line: 3, message: 'model block inside specification (opened at line 1): its elements are not read; close the specification block first' },
+    ]);
+  });
+
+  it('b1104: an extend block inside specification too; a kind named model or extend is no block', () => {
+    const r = read(['specification {', '  element model { }', '  element extend', '  extend a {', "    b = container 'B'", '  }', '}', 'model {', "  a = system 'A'", '}']);
+    expect(r.ids).toEqual(['a']);
+    expect(r.issues).toEqual([
+      { line: 4, message: 'extend block inside specification (opened at line 1): its elements are not read; close the specification block first' },
+    ]);
+  });
+
+  // b1105 (r03): a lone CR ends a line, so a // comment no longer swallows the rest of the file; lines count as with LF.
+  const R03 = ['// note', 'model {', "  shop = system 'S' {", "    api = container 'A'", '  }', '}'];
+  it.each([
+    { name: 'lone CR', eol: '\r' },
+    { name: 'CRLF', eol: '\r\n' },
+    { name: 'LF', eol: '\n' },
+  ])('b1105: $name line ends read the same (elements, lines, end lines)', ({ eol }) => {
+    const r = parseC4(R03.join(eol) + eol, 'x.c4');
+    expect(r.issues).toEqual([]);
+    expect(r.elements.map(e => [e.id, e.source.line, e.source.endLine])).toEqual([['shop', 3, 5], ['shop.api', 4, 4]]);
+  });
+
+  it('b1105: lone CR inside a block comment and a multi-line string counts lines; an issue gets the right line', () => {
+    const text = ['/* a', 'b */', 'model {', "  x = system 'X", "Y'", '  stray', '}', ''].join('\r');
+    expect(parseC4(text, 'x.c4').issues.map(i => ({ line: i.line, message: i.message }))).toEqual([
+      { line: 6, message: "stray word 'stray': expected = or -> after it" },
+    ]);
+  });
+
+  it('b1105: the edit walker reads a lone-CR file as the parser does', () => {
+    const text = R03.join('\r') + '\r';
+    expect(locateElement(text, 'shop.api')).not.toBeNull();
   });
 });

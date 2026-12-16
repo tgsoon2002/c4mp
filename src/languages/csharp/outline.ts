@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import type { ElementKind, FileOutline } from '../../types';
 import { createOutlineBuilder } from '../treesitter';
 import { csharpStubKind } from './stubs';
@@ -7,7 +7,8 @@ import { csharpStubKind } from './stubs';
 // (data plus methods); interface and enum are 'type' (like TS interface/enum). Methods and
 // constructors are 'method', named `Type.method` (constructor: `Type.Type`). A nested type is
 // listed under its plain name with its own methods. Namespaces (block and file-scoped) are not
-// elements: their types are listed flat. Properties and fields are not listed.
+// elements: their types are listed flat. b569: properties and events are listed as methods (`Type.Prop`, `Type.Changed`: they are
+// members you look up by name; their accessors and expression bodies own the calls inside them); fields are not listed.
 const TYPE_KINDS: Record<string, ElementKind> = {
   class_declaration: 'class',
   struct_declaration: 'class',
@@ -17,6 +18,7 @@ const TYPE_KINDS: Record<string, ElementKind> = {
   enum_declaration: 'type',
 };
 const METHOD_TYPES = ['method_declaration', 'constructor_declaration'];
+const PROPERTY_TYPES = ['property_declaration', 'event_declaration'];
 // #if / #elif / #else blocks (same rule as the C++ outline): they only hold more declarations or members,
 // so they are walked like the block around them and every branch is listed (a repeat gets `#2`).
 const PREPROC_BLOCKS = new Set(['preproc_if', 'preproc_elif', 'preproc_else']);
@@ -31,12 +33,12 @@ const BODYLESS_KINDS: Record<string, ElementKind> = { class: 'class', struct: 'c
 const BODYLESS_HEAD = new Set(['modifier', 'attribute_list']);
 const BODYLESS_TAIL = new Set(['type_parameter_list', 'parameter_list', 'base_list', 'type_parameter_constraints_clause']);
 
-export function extractCSharpOutline(tree: Parser.Tree, file: string, code: string): FileOutline {
+export function extractCSharpOutline(tree: Tree, file: string, code: string): FileOutline {
   const out = createOutlineBuilder('csharp-outline', tree, file, code);
 
   // Body-less types inside one ERROR node. The closing `;` is the next token in the ERROR, or, when the
   // ERROR stops at the name, the start of the next sibling (the grammar then reads `;` as an empty statement).
-  function addBodylessTypes(error: Parser.SyntaxNode): void {
+  function addBodylessTypes(error: SyntaxNode): void {
     const kids = error.children;
     for (let i = 0; i + 1 < kids.length; i++) {
       const kind = BODYLESS_KINDS[kids[i].type];
@@ -52,17 +54,23 @@ export function extractCSharpOutline(tree: Parser.Tree, file: string, code: stri
     }
   }
 
-  // The methods and constructors of a type body, also inside its #if blocks.
-  function addMethods(typeName: string, body: Parser.SyntaxNode): void {
+  // The methods, constructors, properties and events of a type body, also inside its #if blocks.
+  function addMethods(typeName: string, body: SyntaxNode): void {
     for (const member of body.namedChildren) {
       const memberName = member.childForFieldName('name')?.text;
       if (METHOD_TYPES.includes(member.type) && memberName) out.add(`${typeName}.${memberName}`, 'method', member, csharpStubKind(member));
-      else if (PREPROC_BLOCKS.has(member.type)) addMethods(typeName, member);
+      else if (PROPERTY_TYPES.includes(member.type) && memberName) out.add(`${typeName}.${memberName}`, 'method', member);
+      else if (member.type === 'event_field_declaration') {
+        for (const d of member.descendantsOfType('variable_declarator')) {
+          const name = d.childForFieldName('name')?.text;
+          if (name) out.add(`${typeName}.${name}`, 'method', member);
+        }
+      } else if (PREPROC_BLOCKS.has(member.type)) addMethods(typeName, member);
     }
   }
 
   // Namespace bodies, file-scoped namespaces, #if blocks and the compilation unit all hold declarations.
-  function walk(parent: Parser.SyntaxNode): void {
+  function walk(parent: SyntaxNode): void {
     for (const node of parent.namedChildren) {
       if (TYPE_KINDS[node.type]) {
         const name = node.childForFieldName('name')?.text;

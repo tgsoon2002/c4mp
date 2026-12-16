@@ -35,7 +35,7 @@ describe('storedSnapshots', () => {
     { name: 'commit prefix and date', refs: ['bbbbbbb', '2026-01-01'], want: [2, 1] },
     { name: 'unknown ref', refs: ['nope'], want: /Unknown snapshot ref 'nope'/ },
     { name: 'a bad ref is reported before a missing snapshot file', refs: ['oldest', 'nope'], dropOldest: true, want: /Unknown snapshot ref 'nope'/ },
-    { name: 'missing store: no entries', refs: ['latest'], noStore: true, want: /Unknown snapshot ref 'latest'. Known: <none>/ },
+    { name: 'missing store: no entries', refs: ['latest'], noStore: true, want: /^no snapshots yet: run c4mp history$/ },   // b732 (was: Known: <none>)
   ])('$name', ({ refs, want, dropOldest, noStore }) => {
     const first = saveToHistory(store, older);
     saveToHistory(store, newer);

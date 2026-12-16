@@ -1,8 +1,7 @@
-import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { runCli } from './helpers/runCli';
 import { makeRepo, writeSource } from './helpers/planEditHarness';
+import { tmpDir } from './helpers/tmp';
 
 // b252: the c-item commands live under `c4mp plan`; the old top-level names are hidden aliases that print one
 // stderr note and otherwise behave the same. Real CLI (dist/bin/cli.js) on one tmp repo; every case is read-only or a dry run.
@@ -26,11 +25,7 @@ let outDir: string;
 beforeAll(() => {
   repo = makeRepo('c4mp-plan-group-', { 'a.c4': PLAN });
   writeSource(repo.root, repo.planDir, 'src/auth/login.ts', 'export function login(): void {}\n');
-  outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-plan-group-out-'));
-});
-afterAll(() => {
-  fs.rmSync(repo.root, { recursive: true, force: true });
-  fs.rmSync(outDir, { recursive: true, force: true });
+  outDir = tmpDir('c4mp-plan-group-out-');
 });
 
 // A dry-run `add` and `ids` print freshly minted uids: compare them with the uids blanked.
@@ -83,20 +78,21 @@ describe('c4mp plan group (b252)', () => {
     expect(run(['plan', 'auth'])).toEqual(run(['plan', 'show', 'auth']));
   });
 
-  it('c4mp --help lists none of the old names; plan --help lists its 18 subcommands', () => {
+  it('c4mp --help lists none of the old names; plan --help lists its 20 subcommands', () => {
     const top = runCli(['--help']).stdout;
-    for (const old of ['element', 'add', 'set', 'link', 'relate', 'remove', 'tree', 'ids', 'unplanned', 'generate-c4', 'apply-layout', 'resolve-link', 'upgrade', 'path']) {
+    for (const old of ['element', 'add', 'set', 'link', 'relate', 'remove', 'tree', 'ids', 'unplanned', 'generate-c4', 'apply-layout', 'resolve-link', 'upgrade']) {
       expect(top).not.toMatch(new RegExp(`^  ${old}[ ]`, 'm'));
     }
     expect(top).toMatch(/^  plan[ ]/m);
     const help = runCli(['plan', '--help']).stdout;
     const listed = [...help.matchAll(/^  ([a-z][a-z-]*)[ ]/gm)].map(m => m[1]).filter(n => n !== 'help').sort();
-    expect(listed).toEqual(['add', 'apply-layout', 'generate', 'ids', 'link', 'move', 'path', 'relate', 'remove', 'rename', 'resolve-link', 'set', 'show', 'tree', 'unlink', 'unplanned', 'upgrade', 'wireframe']);
+    expect(listed).toEqual(['add', 'apply', 'apply-layout', 'generate', 'ids', 'link', 'move', 'path', 'relate', 'remove', 'rename', 'resolve-link', 'set', 'show', 'suggest', 'tree', 'unlink', 'unplanned', 'upgrade', 'wireframe']);
   });
 
-  it('b469: plan path is new, so it has no hidden top-level alias', () => {
-    const r = runCli(['path', 'a', 'b', '--repo', '.']);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/unknown command 'path'/);
+  it('b1030: top-level `path` is the shortest-path command, not an alias of `plan path` (the layer route)', () => {
+    const top = runCli(['--help']).stdout;
+    expect(top).toMatch(/^  path[ ]/m);
+    expect(runCli(['path', '--help']).stdout).toContain('shortest chain of code arrows');
+    expect(runCli(['plan', 'path', '--help']).stdout).toContain('layer-by-layer');
   });
 });

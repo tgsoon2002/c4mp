@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import type { RawImport } from '../../types';
 import { log } from '../../log';
 import { collectImports } from '../treesitter';
@@ -12,7 +12,7 @@ function cleanName(text: string): string {
 }
 
 /** The imported name of one `namespace_use_clause`: its first named child (the alias is a later field). */
-function clauseName(clause: Parser.SyntaxNode): string {
+function clauseName(clause: SyntaxNode): string {
   const first = clause.namedChild(0);
   return first ? cleanName(first.text) : '';
 }
@@ -21,7 +21,7 @@ function clauseName(clause: Parser.SyntaxNode): string {
  * Directory of the including file as a relative path: `__DIR__` and `dirname(__FILE__)` are '.',
  * `dirname(X)` is X plus '/..'. Null for anything else.
  */
-function dirExpr(node: Parser.SyntaxNode): string | null {
+function dirExpr(node: SyntaxNode): string | null {
   if (node.type === 'parenthesized_expression' && node.namedChild(0)) return dirExpr(node.namedChild(0)!);
   if (node.type === 'name' && node.text === '__DIR__') return '.';
   if (node.type === 'function_call_expression' && node.childForFieldName('function')?.text === 'dirname') {
@@ -37,7 +37,7 @@ function dirExpr(node: Parser.SyntaxNode): string | null {
 }
 
 /** The path a require/include argument builds when it is only literals and the including file's folder; else null. */
-function literalPath(node: Parser.SyntaxNode): string | null {
+function literalPath(node: SyntaxNode): string | null {
   if (node.type === 'parenthesized_expression') {
     const inner = node.namedChild(0);
     return inner ? literalPath(inner) : null;
@@ -107,6 +107,6 @@ const RULES: Record<string, ImportRule> = {
  *  - any other argument ($x, a call, a string with a variable) is given as its source text, so the
  *    resolver counts it as unresolved.
  */
-export function extractPhpImports(tree: Parser.Tree): RawImport[] {
+export function extractPhpImports(tree: Tree): RawImport[] {
   return collectImports(tree, RULES, 'php-imports');
 }

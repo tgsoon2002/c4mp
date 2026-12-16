@@ -1,48 +1,14 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import * as vm from 'vm';
 import { buildView } from '../src/page/html';
-import { CHROME, runChrome } from './helpers/chrome';
-import { loadPanelScripts } from './helpers/panelScripts';
+import { chromeInstalled, runChrome } from './helpers/chrome';
+import { runPanel } from './helpers/panelScripts';
+import { all, mk, tag, textNoHtml as text, type FakeEl } from './helpers/viewer-harness';
 
 // P14-L4-5b: panel "Plan" block for ViewNode.planned, ghost nodes show no code, tree "planned only" filter.
-// Panel: real viewer/panel.js in a vm with a minimal fake DOM (same harness style as viewer-panel-shared.test.ts).
+// Panel: real viewer/panel.js in a vm on the shared fake DOM (runPanel).
 // Tree filter: real headless Chrome on a copy of test/fixtures/level4 (skipped when Chrome is missing).
-
-interface El {
-  tag: string; children: El[]; _classes: Set<string>; _text: string; _html: string; style: Record<string, string>;
-  onclick?: (ev?: unknown) => void; nodeType?: number; textContent: string; title: string;
-  appendChild(c: El): El; addEventListener(t?: string, fn?: unknown): void; focus(): void; classList: { add(c: string): void }; className: string; innerHTML: string;
-}
-
-function el(tag: string): El {
-  const e: El = {
-    tag, children: [], _classes: new Set(), _text: '', _html: '', style: {}, title: '',
-    appendChild(c) { e.children.push(c); return c; },
-    addEventListener() {},
-    focus() {},
-    classList: { add: (c: string) => { e._classes.add(c); } },
-    get className() { return [...e._classes].join(' '); },
-    set className(v: string) { e._classes = new Set(v.split(/\s+/).filter(Boolean)); },
-    get textContent() { return e._text; },
-    set textContent(v: string) { e._text = String(v); e.children = []; },
-    get innerHTML() { return e._html; },
-    set innerHTML(v: string) { e._html = String(v); e.children = []; },
-  };
-  return e;
-}
-
-function all(root: El, pred: (e: El) => boolean, out: El[] = []): El[] {
-  for (const c of root.children) { if (pred(c)) out.push(c); all(c, pred, out); }
-  return out;
-}
-function text(e: El): string {
-  return [e._text, ...e.children.map(c => (c.nodeType === 3 ? c._text : text(c)))].join(' ').replace(/\s+/g, ' ').trim();
-}
-
-const mk = (id: string, kind: string, name: string, children: any[], extra: object = {}): any =>
-  ({ id, kind, name, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false, ...extra });
 
 const PLAN_SRC = { file: 'c4/plan.c4', line: 12 };
 
@@ -63,32 +29,8 @@ function fixture() {
 }
 
 function run() {
-  const panel = el('div');
-  const els: Record<string, El> = { panel, search: el('input'), 'search-results': el('div'), legend: el('div') };
-  let onSelect: (n: unknown) => void = () => {};
-  const data = fixture();
-  const sandbox: Record<string, any> = {
-    console: { ...console, debug: () => {}, warn: () => {}, log: () => {} },
-    Set, Map, Array, Object, String, Number, JSON, Math, RegExp, encodeURI,
-    document: {
-      getElementById: (id: string) => els[id] ?? null,
-      createElement: (t: string) => el(t),
-      createTextNode: (t: string) => { const n = el('#text'); n.nodeType = 3; n._text = t; return n; },
-      head: el('head'),
-      addEventListener: () => {},
-    },
-    getComputedStyle: () => ({ getPropertyValue: () => '#888' }),
-  };
-  sandbox.window = sandbox;
-  sandbox.C4PM_DATA = data;
-  sandbox.C4PM_MAP = {
-    onSelect: (cb: (n: unknown) => void) => { onSelect = cb; },
-    flyTo: () => {}, select: () => true, overlays: {}, setOverlay: () => {},
-  };
-  vm.createContext(sandbox);
-  // P20-T11 (b232): panel.js reads window.C4PM_SETTINGS, so the settings module runs first (as in the page)
-  loadPanelScripts(sandbox);
-  return { panel, data, select: (n: unknown) => onSelect(n) };
+  const data: any = fixture();
+  return { ...runPanel(data, { globals: { encodeURI }, map: { select: () => true } }), data };
 }
 
 describe('P14-L4-5b: panel Plan block', () => {
@@ -96,7 +38,7 @@ describe('P14-L4-5b: panel Plan block', () => {
     const h = run();
     h.select(h.data.ghost);
     expect(all(h.panel, e => e.className.includes('pn-status')).map(text)).toEqual(['planned']);
-    expect(all(h.panel, e => e.tag === 'code').map(text)).toContain('planFn(): void');
+    expect(all(h.panel, e => tag(e) === 'code').map(text)).toContain('planFn(): void');
     expect(text(h.panel)).toContain('does the planned thing');
     const links = all(h.panel, e => e.className === 'pn-vscode-link');
     expect(links.map(text)).toEqual(['c4/plan.c4:12']);
@@ -153,13 +95,13 @@ describe('P14-L4-10: no size for ghost and plan-only nodes', () => {
     h.select(h.data.billing);
     const futureRow = all(h.panel, e => e.className === 'pn-child-row').find(r => text(r).includes('Future'));
     expect(futureRow).toBeDefined();
-    expect(all(futureRow as El, e => e.className === 'pn-child-weight')).toEqual([]);
+    expect(all(futureRow as FakeEl, e => e.className === 'pn-child-weight')).toEqual([]);
   });
 });
 
 // ---- real Chrome: tree "planned only" filter on the level4 fixture copy ----
 
-const chromeIt = fs.existsSync(CHROME) ? it : it.skip;
+const chromeIt = chromeInstalled ? it : it.skip;
 
 let tmp: string;
 let html: string;

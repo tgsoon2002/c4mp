@@ -81,6 +81,7 @@ describe('withFileLock', () => {
     ['a dead pid', () => `${deadPid()} ${Date.now()}`, 0],
     ['a live pid older than maxAge', () => `${livePid()} ${Date.now() - 60 * 60_000}`, 0],
     ['an empty file older than maxAge (by mtime)', () => '', 60 * 60_000],
+    ['an empty file older than 5 s (by mtime; b733: a taker killed between create and write)', () => '', 10_000],
   ])('a stale lock (%s) is taken over', (_case, content, ageMs) => {
     fs.writeFileSync(lock, content());
     if (ageMs) {
@@ -113,6 +114,22 @@ describe('withFileLock', () => {
     if (text) expect((err as LockBusyError).holderPid).toBe(Number(text.split(' ')[0]));
     expect(fs.readFileSync(lock, 'utf8')).toBe(text);
   }, SPAWN_TIMEOUT_MS);
+
+  it.each([
+    ['an empty lock', '', '(empty lock file)'],
+    ['a lock in another form', 'not a lock', "(lock file is not in the '<pid> <time>' form)"],
+  ])('b1112: busy on %s, the message says why the holder is unknown', (_case, text, why) => {
+    fs.writeFileSync(lock, text);
+    let err: unknown;
+    try {
+      withFileLock(lock, () => undefined, { waitMs: 150, pollMs: 50 });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(LockBusyError);
+    expect((err as Error).message).toContain(`an unknown holder ${why}`);
+    expect(fs.readFileSync(lock, 'utf8')).toBe(text);
+  });
 
   it('releases only its own lock: a lock replaced during fn is left in place', () => {
     const other = `${livePid()} ${Date.now()}`;

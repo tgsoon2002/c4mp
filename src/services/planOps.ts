@@ -19,18 +19,23 @@ import { addTestText, locateElement, locateModelBlock, removeElementMetadata, re
 import { unifiedDiff } from '../c4/textDiff';
 import { starterWireframe } from '../c4/wireframeRefs';
 import { c4Id, isReservedId } from '../names';
-import { newUid, UID_KEY } from '../util/uid';
+import { loadSims } from '../sim/load';
+import { derivedUid, UID_KEY } from '../util/uid';
 import { addRuleOf, addableKinds, topLevelKinds } from '../plan/kinds';
 import type { AddRule } from '../plan/kinds';
 import { formatLink, parseLink } from '../plan/links';
 import { isClaimModePlan } from '../c4/ownership';
 import { parsePlanTexts } from '../plan/parser';
 import { isTestRef } from '../util/testIds';
-import { didYouMean } from '../util/text';
+import { didYouMean, errorText } from '../util/text';
+import { closestItems, lookupElement, pickOne } from '../util/lookup';
+import type { LookupItem } from '../util/lookup';
+import { planItems } from '../plan/planItems';
+import { planRemoval } from '../c4/removeElement';
 import type { Plan, PlanElement, PlanLink } from '../types';
 import { timed } from '../log';
 import { CLAIM_SWITCH_NOTE, cmdError, resolveTarget, scanWithPlan, targetInfoOf, withText } from './planState';
-import type { CmdError, Opts, PlanState, TargetInfo, WriteSpec } from './planState';
+import type { Candidate, CmdError, Opts, PlanState, TargetInfo, WriteSpec } from './planState';
 import { checkFieldValue, doneNeedsOwner } from './fieldRules';
 import { linkProblems } from './linkCheck';
 import { CMD_NAME } from '../constants';
@@ -58,11 +63,13 @@ export interface PlanEdit {
   lostTests?: WriteSpec['allowLostTests'];
 }
 
-export type EditResult = { ok: true; edit: PlanEdit } | { ok: false; error: CmdError; target: TargetInfo | null };
+/** `done` (b325): the refusal only says the edit is already in the plan (plan apply skips the op; single commands refuse as before). */
+export type EditResult = { ok: true; edit: PlanEdit } | { ok: false; error: CmdError; target: TargetInfo | null; done?: true };
 
 const refuse = (error: CmdError, target: TargetInfo | null = null): EditResult => ({ ok: false, error, target });
+/** b325: a refusal that means "already done" (see EditResult). */
+const already = (error: CmdError, target: TargetInfo | null = null): EditResult => ({ ok: false, error, target, done: true });
 export const isCmdError = (x: unknown): x is CmdError => typeof x === 'object' && x !== null && 'code' in x && 'message' in x;
-const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const optString = (opts: Opts, k: string): string | undefined => (typeof opts[k] === 'string' ? (opts[k] as string) : undefined);
 
 /** `a, b or c`. */
@@ -90,7 +97,7 @@ export function linkCheckError(state: PlanState, edit: PlanEdit): CmdError | nul
     const problems = timed('link check', () => edit.linkChecks.flatMap(c => linkProblems(state, edit.after, c.fqn, c.only)));
     if (problems.length > 0) return cmdError('invalid', problems.join('\n'));
   } catch (err) {
-    return cmdError('invalid', `the link check could not run, nothing written: ${errText(err)}`);
+    return cmdError('invalid', `the link check could not run, nothing written: ${errorText(err)}`);
   }
   return null;
 }
@@ -132,7 +139,7 @@ export function linkEdit(state: PlanState, target: string, args: LinkArgs): Edit
   try {
     edited = addLinkText(oldText, el.id, linkText, args.title);
   } catch (err) {
-    return refuse(cmdError('invalid', errText(err)), info);
+    return refuse(cmdError('invalid', errorText(err)), info);
   }
   if (!edited.changed) return refuse(cmdError('invalid', `could not edit ${el.id} in ${file} (text not editable)`), info);
   const newTexts = withText(state, file, edited.text);
@@ -143,7 +150,7 @@ export function linkEdit(state: PlanState, target: string, args: LinkArgs): Edit
     return refuse(cmdError('invalid', `the new link was not read back from the edited text (${linkText})`), info);
   }
   if (afterEl.links.every(l => el.links.some(b => sameLink(b, l)))) {
-    return refuse(cmdError('invalid', `${el.id} already links ${args.linkArg}; nothing added`), info);
+    return already(cmdError('invalid', `${el.id} already links ${args.linkArg}; nothing added`), info);
   }
 
   const notes: string[] = [];
@@ -163,7 +170,53 @@ export function linkEdit(state: PlanState, target: string, args: LinkArgs): Edit
   };
 }
 
-/** b899: give the element `fqn` (any kind, planned code too) a new uid. Sims store uids only and mint one when the element has none. */
+/** A uid written as UID_RE, found inside a line (the anchors of UID_RE would only match a whole string). */
+const UID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+function addUidsInText(text: string, into: Set<string>): void {
+  const found = text.match(UID_IN_TEXT);
+  UID_IN_TEXT.lastIndex = 0;
+  if (found) for (const uid of found) into.add(uid.toLowerCase());
+}
+
+/**
+ * b1098: the next free uid derived from `base`. The same base gives the same uid. When that uid is already taken,
+ * the next candidate is derived from `base #2`, `base #3`, ... and never from a random source.
+ */
+export function firstFreeDerivedUid(taken: ReadonlySet<string>, base: string): string {
+  let uid = derivedUid(base);
+  for (let n = 2; taken.has(uid); n++) {
+    if (n > taken.size + 2) throw new Error(`no free derived uid for ${base}`);
+    uid = derivedUid(`${base} #${n}`);
+  }
+  return uid;
+}
+
+/**
+ * b1098: uids still referenced: every plan element's uid, every uid written in a plan file, and every uid a sim
+ * file of this project still names. An add right after a remove must not reuse one of these.
+ */
+export function referencedUids(state: PlanState): Set<string> {
+  const taken = new Set<string>();
+  for (const el of state.plan.elements) {
+    const uid = el.metadata[UID_KEY];
+    if (typeof uid === 'string' && uid !== '') taken.add(uid);
+  }
+  for (const text of state.texts.values()) addUidsInText(text, taken);
+  if (state.project) for (const text of loadSims(state.project).texts.values()) addUidsInText(text, taken);
+  return taken;
+}
+
+/**
+ * b1098: the uid a dry run prints and `--yes` writes. Derived from the plan as read (`planShape`), the kind of edit
+ * and the fqn or target, the same idea as plan apply. The same request on an unchanged plan gives the same uid; a
+ * changed plan gives another. A hit on a uid still referenced takes the next derived candidate.
+ */
+export function mintPlanUid(state: PlanState, kind: string, target: string): string {
+  return firstFreeDerivedUid(referencedUids(state), `${kind} ${derivedUid(planShape(state.plan))} ${target}`);
+}
+
+/** b899: give the element `fqn` (any kind, planned code too) a new uid. Sims store uids only and mint one when the element has none. b1098: derived from the plan and the fqn, so a dry run and --yes agree. */
 export function uidEdit(state: PlanState, fqn: string): EditResult {
   const el = state.plan.elements.find(e => e.id === fqn);
   if (!el) return refuse(cmdError('not-found', `no element ${fqn}`));
@@ -172,7 +225,7 @@ export function uidEdit(state: PlanState, fqn: string): EditResult {
   const file = el.source.file;
   const oldText = state.texts.get(file);
   if (oldText === undefined) return refuse(cmdError('invalid', `the file of the element is not a plan file read by this command: ${file}`), info);
-  const uid = newUid();
+  const uid = mintPlanUid(state, 'plan uid', fqn);
   const edited = setElementMetadata(oldText, fqn, UID_KEY, uid);
   if (!edited.changed) return refuse(cmdError('invalid', `could not add a uid to ${fqn} in ${file} (text not editable)`), info);
   const newTexts = withText(state, file, edited.text);
@@ -214,7 +267,7 @@ export function unlinkEdit(state: PlanState, target: string, args: LinkArgs): Ed
   const removeHint = `to delete the whole element use c4mp plan remove ${el.id}`;
   if (hits.length === 0) {
     const have = el.links.length === 0 ? 'it has no links' : `links: ${el.links.map(linkLabel).join(', ')}`;
-    return refuse(cmdError('invalid', `${el.id} has no link '${args.linkArg}' (${have}); ${removeHint}`), info);
+    return already(cmdError('invalid', `${el.id} has no link '${args.linkArg}' (${have}); ${removeHint}`), info);
   }
   if (hits.length > 1) {
     return refuse(cmdError('invalid', `${el.id} has ${hits.length} link lines for '${args.linkArg}': a hand edit made duplicates (plan link refuses a second identical link); remove the extra line from the .c4 file by hand and run ${CMD_NAME} plan unlink again`), info);
@@ -315,7 +368,7 @@ export function setEdit(state: PlanState, target: string, fields: SetField[], un
     edited = setFieldsText(oldText, el.id, fields);
     for (const key of unset) edited = { ...edited, text: removeElementMetadata(edited.text, el.id, key).text };   // b908
   } catch (err) {
-    return refuse(cmdError('invalid', errText(err)), info);
+    return refuse(cmdError('invalid', errorText(err)), info);
   }
   if (edited.text === oldText && (fields.some(f => !isCurrent(el, f)) || unset.some(k => el.metadata[k] !== undefined))) {
     return refuse(cmdError('invalid', `could not edit ${el.id} in ${file} (text not editable)`), info);
@@ -360,7 +413,8 @@ export function relateEdit(state: PlanState, fromArg: string, toArg: string, arg
   if (from.el.id === to.el.id) return refuse(cmdError('invalid', `${from.el.id} cannot relate to itself`), info);
   const dup = state.plan.relations.find(r => r.from === from.el.id && r.to === to.el.id);
   if (dup) {
-    return refuse(cmdError('invalid', `${from.el.id} -> ${to.el.id} already exists${dup.label ? ` ('${dup.label}')` : ''}; nothing added`), info);
+    const same = dup.label === (args.label ?? dup.label);   // b325: a different label is not "already done"
+    return (same ? already : refuse)(cmdError('invalid', `${from.el.id} -> ${to.el.id} already exists${dup.label ? ` ('${dup.label}')` : ''}; nothing added`), info);
   }
 
   const file = from.el.source.file;
@@ -370,7 +424,7 @@ export function relateEdit(state: PlanState, fromArg: string, toArg: string, arg
   try {
     edited = addRelationText(oldText, from.el.id, to.el.id, args.label);
   } catch (err) {
-    return refuse(cmdError('invalid', errText(err)), info);
+    return refuse(cmdError('invalid', errorText(err)), info);
   }
   if (!edited.changed) return refuse(cmdError('invalid', `could not edit ${from.el.id} in ${file} (text not editable)`), info);
   const newTexts = withText(state, file, edited.text);
@@ -485,7 +539,8 @@ export function parseAddArgs(kindWordArg: string, name: string, opts: Opts): Add
   };
 }
 
-export function addEdit(state: PlanState, args: AddArgs): EditResult {
+/** `mintUid` makes the uid of the new element from its fqn: derived from the plan for plan add (b1098); plan apply passes its own (b1169). */
+export function addEdit(state: PlanState, args: AddArgs, mintUid: (fqn: string) => string = (fqn) => mintPlanUid(state, 'plan add', fqn)): EditResult {
   if (args.kind.accessory) return addTestEdit(state, args);
   const { kindWord, kind, name, meta, status } = args;
   const isCode = kind.code;
@@ -528,7 +583,7 @@ export function addEdit(state: PlanState, args: AddArgs): EditResult {
   }
   const fqn = parentId === null ? id : `${parentId}.${id}`;
   const existing = state.plan.elements.find(e => e.id === fqn);
-  if (existing) return refuse(cmdError('invalid', `${fqn} already exists (${existing.kind} '${existing.title}'); nothing added`, { hint: 'use --id to pick another id' }));
+  if (existing) return (existing.kind === kind.plan ? already : refuse)(cmdError('invalid', `${fqn} already exists (${existing.kind} '${existing.title}'); nothing added`, { hint: 'use --id to pick another id' }));
 
   const oldText = state.texts.get(file);
   if (oldText === undefined) return refuse(cmdError('invalid', `the file of the parent is not a plan file read by this command: ${file}`));
@@ -542,7 +597,7 @@ export function addEdit(state: PlanState, args: AddArgs): EditResult {
     linkSpec = formatLink(linkTarget, path.posix.dirname(file), frag, state.repoRoot);
   }
 
-  const uid = isCode ? undefined : newUid();
+  const uid = isCode ? undefined : mintUid(fqn);
   const spec: AddElementSpec = {
     id,
     kind: kind.plan,
@@ -556,7 +611,7 @@ export function addEdit(state: PlanState, args: AddArgs): EditResult {
   try {
     edited = addElementText(oldText, parentId, spec, at);
   } catch (err) {
-    return refuse(cmdError('invalid', errText(err)));
+    return refuse(cmdError('invalid', errorText(err)));
   }
   if (!edited.changed) return refuse(cmdError('invalid', `could not insert under ${parentId ?? 'model'} in ${file} (text not editable)`));
   const newTexts = withText(state, file, edited.text);
@@ -605,14 +660,14 @@ export function addTestEdit(state: PlanState, args: AddArgs): EditResult {
   if (!kind.parents.includes(el.kind)) {
     return refuse(cmdError('invalid', `a ${kindWord} goes under a ${orList(kind.parents)}, but '${args.parent}' is a ${el.kind}`), info);
   }
-  if (testsNamed(el, name) > 0) return refuse(cmdError('invalid', `${el.id} already has test '${name}'; nothing added`), info);
+  if (testsNamed(el, name) > 0) return already(cmdError('invalid', `${el.id} already has test '${name}'; nothing added`), info);
   const caseId = args.case ?? null;
   if (caseId !== null) {
     let known: boolean;
     try {
       known = isTestRef(scanWithPlan(state, state.plan), caseId);
     } catch (err) {
-      return refuse(cmdError('invalid', `the case check could not run, nothing written: ${errText(err)}`), info);
+      return refuse(cmdError('invalid', `the case check could not run, nothing written: ${errorText(err)}`), info);
     }
     if (!known) {
       return refuse(cmdError('invalid', `--case '${caseId}' is neither a test case id (file#describe › name) nor a test file of the scan`, {
@@ -627,7 +682,7 @@ export function addTestEdit(state: PlanState, args: AddArgs): EditResult {
   try {
     edited = addTestText(oldText, el.id, { name, case: caseId });
   } catch (err) {
-    return refuse(cmdError('invalid', errText(err)), info);
+    return refuse(cmdError('invalid', errorText(err)), info);
   }
   if (!edited.changed) return refuse(cmdError('invalid', `could not insert under ${el.id} in ${file} (text not editable)`), info);
   const newTexts = withText(state, file, edited.text);
@@ -655,7 +710,7 @@ export function removeTestEdit(state: PlanState, target: string, name: string): 
   const had = testsNamed(el, name);
   if (had === 0) {
     const names = (el.tests ?? []).map(t => `'${t.name}'`);
-    return refuse(cmdError('invalid', `${el.id} has no test '${name}'${names.length > 0 ? ` (tests: ${names.join(', ')})` : ' (it has no test blocks)'}`), info);
+    return already(cmdError('invalid', `${el.id} has no test '${name}'${names.length > 0 ? ` (tests: ${names.join(', ')})` : ' (it has no test blocks)'}`), info);
   }
   const file = el.source.file;
   const oldText = state.texts.get(file);
@@ -712,5 +767,271 @@ export function wireframeStarterEdit(state: PlanState, screenFqn: string): EditR
       wireframes: [{ from: file, to: file, oldText: '', newText, diff: unifiedDiff(file, '', newText), create: true }],
       post: plan => (ids(plan) === before ? null : 'the plan changed while the wireframe was written'),
     },
+  };
+}
+
+// --- remove (b325: the plan apply op; plan remove itself still prints through removeElement) -------------------
+
+export interface RemoveArgs { relations?: boolean }
+
+const candidateOf = (m: LookupItem): Candidate => ({ uid: m.uid ?? null, fqn: m.fqn ?? m.id, title: m.title });
+
+/**
+ * b325: `plan remove <target> [--relations]` as a plan edit: the same element lookup (every tier, planned code too) and
+ * the same lines as plan remove (planRemoval); `lost` = every removed element, so the gate lets exactly these go.
+ * No element matching is "already done" (a re-run of a batch skips it). Children in other files refuse the edit.
+ */
+export function removeEdit(state: PlanState, target: string, args: RemoveArgs = {}): EditResult {
+  const entries = planItems(state.plan, { code: true });
+  const items = entries.map(e => e.item);
+  const picked = pickOne(lookupElement(target, items, { all: true }));
+  if (!picked.ok) {
+    if (picked.reason === 'none') return already(cmdError('not-found', `no plan element matches '${target}'`, { candidates: closestItems(target, items, 5).map(candidateOf) }));
+    return refuse(cmdError('ambiguous', `'${target}' matches ${picked.matches.length} elements, use a uid:`, { candidates: picked.matches.map(candidateOf) }));
+  }
+  const el = entries.find(e => e.item === picked.item)!.el;
+  const info = targetInfoOf(el);
+  const result = planRemoval(state.texts, state.plan, el.id, { relations: args.relations === true });
+  if (!result.ok) return refuse(cmdError('invalid', result.reason), info);
+  if (result.blocked) {
+    return refuse(cmdError('invalid', `children of ${el.id} live in other files; remove them first: ${result.otherFileChildren.join(', ')}`), info);
+  }
+  const newTexts = new Map(state.texts);
+  for (const f of result.files) newTexts.set(f.file, f.newText);
+  const removed = result.removedElements;
+  return {
+    ok: true,
+    edit: {
+      target: info, newTexts, after: parsePlanTexts(state.repoRoot, newTexts), notes: [], needsScan: false, lost: removed, linkChecks: [],
+      post: plan => {
+        const left = plan.elements.filter(e => removed.includes(e.id)).map(e => e.id);
+        return left.length === 0 ? null : `${left.join(', ')} should be gone after the edit`;
+      },
+    },
+  };
+}
+
+// --- plan apply (b325, PLANOPS-2b): many ops, one fold, one gate run ------------------------------------------
+
+export const APPLY_OP_KINDS = ['link', 'unlink', 'set', 'add', 'relate', 'remove'] as const;
+export type ApplyOpKind = typeof APPLY_OP_KINDS[number];
+
+/** One checked op of an ops file; `label` is how the report names it (`link auth src/auth/`). */
+export type ApplyOp = { label: string } & (
+  | { op: 'link' | 'unlink'; target: string; args: LinkArgs }
+  | { op: 'set'; target: string; fields: SetField[]; unset: string[] }
+  | { op: 'add'; args: AddArgs }
+  | { op: 'relate'; from: string; to: string; args: RelateArgs }
+  | { op: 'remove'; target: string; relations: boolean; test?: string }
+);
+
+/** The fields of each op: the positional arguments (required) and the options of the single command, CLI names. */
+const OP_FIELDS: Record<ApplyOpKind, { required: string[]; optional: string[] }> = {
+  link: { required: ['target', 'path'], optional: ['title'] },
+  unlink: { required: ['target', 'path'], optional: [] },
+  set: { required: ['target'], optional: ['pairs', 'unset'] },
+  add: {
+    required: ['kind', 'name'],
+    optional: ['parent', 'as', 'title', 'id', 'description', 'tech', 'link', 'status', 'owner', 'sprint', 'priority', 'meta', 'signature', 'purpose', 'case'],
+  },
+  relate: { required: ['from', 'to'], optional: ['label'] },
+  remove: { required: ['target'], optional: ['relations', 'test'] },
+};
+/** Repeatable options (and set's pairs): a string or a list of strings. */
+const LIST_FIELDS = ['pairs', 'unset', 'meta'];
+const BOOL_FIELDS = ['relations'];
+/** Options of `plan apply` itself: never per op. */
+const APPLY_OPTIONS = ['yes', 'force', 'check', 'json', 'repo', 'lang', 'ignore', 'tests'];
+
+/** One op object to checked op arguments (the checks the single command makes before it loads the plan). */
+function parseApplyOp(raw: unknown): ApplyOp | CmdError {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return cmdError('invalid', 'an op must be an object like { "op": "link", "target": "auth", "path": "src/auth/" }');
+  }
+  const o = raw as Record<string, unknown>;
+  const kind = o.op;
+  if (typeof kind !== 'string' || !(APPLY_OP_KINDS as readonly string[]).includes(kind)) {
+    const m = typeof kind === 'string' ? didYouMean(kind, [...APPLY_OP_KINDS]) : null;
+    return cmdError('invalid', `op must be ${orList([...APPLY_OP_KINDS])}${typeof kind === 'string' ? `, got '${kind}'${m ? `; did you mean '${m}'?` : ''}` : ''}`);
+  }
+  const op = kind as ApplyOpKind;
+  const allowed = [...OP_FIELDS[op].required, ...OP_FIELDS[op].optional];
+  for (const [k, v] of Object.entries(o)) {
+    if (k === 'op') continue;
+    if (APPLY_OPTIONS.includes(k)) return cmdError('invalid', `'${k}' is an option of plan apply itself, not of one op`);
+    if (!allowed.includes(k)) {
+      const m = didYouMean(k, allowed);
+      return cmdError('invalid', `${op} has no field '${k}'${m ? `; did you mean '${m}'?` : ''} (fields: ${allowed.join(', ')})`);
+    }
+    if (BOOL_FIELDS.includes(k) ? typeof v !== 'boolean'
+      : LIST_FIELDS.includes(k) ? !(typeof v === 'string' || (Array.isArray(v) && v.every(x => typeof x === 'string')))
+        : typeof v !== 'string') {
+      return cmdError('invalid', `${k} must be ${BOOL_FIELDS.includes(k) ? 'true or false' : LIST_FIELDS.includes(k) ? 'a string or a list of strings' : 'a string'}`);
+    }
+  }
+  const missing = OP_FIELDS[op].required.filter(k => o[k] === undefined);
+  if (missing.length > 0) return cmdError('invalid', `${op} needs ${missing.map(k => `'${k}'`).join(' and ')}`);
+  const str = (k: string): string | undefined => o[k] as string | undefined;
+  const list = (k: string): string[] => (o[k] === undefined ? [] : typeof o[k] === 'string' ? [o[k] as string] : (o[k] as string[]));
+
+  switch (op) {
+    case 'link':
+    case 'unlink': {
+      const args = parseLinkArgs(str('path')!, op === 'link' ? str('title') : undefined);
+      if (isCmdError(args)) return args;
+      return { op, target: str('target')!, args, label: `${op} ${str('target')} ${str('path')}` };
+    }
+    case 'set': {
+      const fields = parseSetArgs(list('pairs'));
+      if (isCmdError(fields)) return fields;
+      const unset = parseUnsetArgs(list('unset'), fields);
+      if (isCmdError(unset)) return unset;
+      if (fields.length === 0 && unset.length === 0) return cmdError('invalid', 'set needs "pairs": ["key=value", ...] or "unset": ["key"]');
+      return { op, target: str('target')!, fields, unset, label: `set ${str('target')} ${[...list('pairs'), ...unset.map(k => `--unset ${k}`)].join(' ')}` };
+    }
+    case 'add': {
+      const opts: Opts = { ...o, meta: list('meta') };
+      const args = parseAddArgs(str('kind')!, str('name')!, opts);
+      if (isCmdError(args)) return args;
+      return { op, args, label: `add ${str('kind')} ${str('name')}${str('parent') !== undefined ? ` --parent ${str('parent')}` : ''}` };
+    }
+    case 'relate': {
+      const args = parseRelateArgs(str('label'));
+      if (isCmdError(args)) return args;
+      return { op, from: str('from')!, to: str('to')!, args, label: `relate ${str('from')} ${str('to')}` };
+    }
+    case 'remove': {
+      if (o.relations === true && o.test !== undefined) return cmdError('invalid', 'relations does not go with test');
+      return {
+        op, target: str('target')!, relations: o.relations === true, ...(str('test') !== undefined ? { test: str('test') } : {}),
+        label: `remove ${str('target')}${str('test') !== undefined ? ` --test '${str('test')}'` : ''}`,
+      };
+    }
+  }
+}
+
+/** `ops[i]: <message>`: the error of op i of the file. */
+const atOp = (i: number, err: CmdError): CmdError => ({ ...err, message: `ops[${i}]: ${err.message}` });
+
+/**
+ * b325: the ops file `{ "schemaVersion": 1, "ops": [{ "op": "link" | "unlink" | "set" | "add" | "relate" | "remove", ... }] }`
+ * (S5; the fields are the single commands' argument and option names) to checked ops. The first bad op i is refused
+ * as `ops[i]: ...`; nothing needs the plan yet.
+ */
+export function parseApplyOps(text: string): ApplyOp[] | CmdError {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    return cmdError('invalid', `the ops file is not JSON: ${errorText(err)}`);
+  }
+  const shape = 'the ops file must be { "schemaVersion": 1, "ops": [ ... ] }';
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return cmdError('invalid', shape);
+  const file = raw as Record<string, unknown>;
+  const extra = Object.keys(file).filter(k => k !== 'schemaVersion' && k !== 'ops');
+  if (extra.length > 0) return cmdError('invalid', `${shape}; unknown field ${extra.map(k => `'${k}'`).join(', ')}`);
+  if (file.schemaVersion !== 1) return cmdError('invalid', `schemaVersion must be 1, got ${JSON.stringify(file.schemaVersion ?? null)}`);
+  if (!Array.isArray(file.ops)) return cmdError('invalid', `${shape}; ops is not a list`);
+  const ops: ApplyOp[] = [];
+  for (const [i, o] of file.ops.entries()) {
+    const op = parseApplyOp(o);
+    if (isCmdError(op)) return atOp(i, op);
+    ops.push(op);
+  }
+  return ops;
+}
+
+/** The folded batch: the gate input of plan apply, or the first bad op as `ops[i]: ...`. */
+export type ApplyFold =
+  | {
+      ok: true;
+      /** The target of the one applied op; null for several (or none). */
+      target: TargetInfo | null;
+      newTexts: Map<string, string>;
+      after: Plan;
+      notes: string[];
+      needsScan: boolean;
+      /** Only from remove ops (the gate's allowLost / allowLostTests). */
+      lost: string[];
+      lostTests: NonNullable<WriteSpec['allowLostTests']>;
+      post: (plan: Plan) => string | null;
+      applied: number;
+      skipped: number;
+    }
+  | { ok: false; error: CmdError; target: TargetInfo | null };
+
+function opEdit(state: PlanState, op: ApplyOp, mintUid: (fqn: string) => string): EditResult {
+  switch (op.op) {
+    case 'link': return linkEdit(state, op.target, op.args);
+    case 'unlink': return unlinkEdit(state, op.target, op.args);
+    case 'set': return setEdit(state, op.target, op.fields, op.unset);
+    case 'add': return addEdit(state, op.args, mintUid);
+    case 'relate': return relateEdit(state, op.from, op.to, op.args);
+    case 'remove': return op.test !== undefined ? removeTestEdit(state, op.target, op.test) : removeEdit(state, op.target, { relations: op.relations });
+  }
+}
+
+/** b325: the plan without source positions, as one string (two plans with the same content give the same string). */
+export function planShape(plan: Plan): string {
+  return JSON.stringify(
+    { elements: plan.elements, relations: plan.relations, extends: plan.extends ?? [] },
+    (key, value) => (key === 'source' ? undefined : value),
+  );
+}
+
+/**
+ * b325: fold the ops through the pure builders on one plan state. Each op sees the plan as the ops before it left it
+ * (the texts and the parsed plan move on; the scan session stays: one scan core for the whole batch); its link check
+ * runs as in the single command. An op already done (link there, unlink gone, add/test there, same relation, element
+ * removed, set to the same values) is skipped with a note, so a re-run of the file changes nothing. The first refused
+ * op ends the fold as `ops[i]: ...`. The result goes through the write gate once (runWrite): one validation, one write.
+ * So a later op can name an element an earlier op added (by fqn or short name). b1169: an added element's uid is
+ * derived from (plan as read, op index, fqn), not random: the dry run and --yes on the same plan write the same uid.
+ */
+export function applyOpsEdit(state: PlanState, ops: ApplyOp[]): ApplyFold {
+  let cur = state;
+  const edits: PlanEdit[] = [];
+  const notes: string[] = [];
+  let skipped = 0;
+  // b1169: the uid of an added element comes from (the plan as read, op index, fqn), so the dry run shows the uid --yes writes
+  let seed: string | undefined;
+  const mintFor = (i: number) => (fqn: string) => derivedUid(`plan apply ${(seed ??= derivedUid(planShape(state.plan)))} ops[${i}] ${fqn}`);
+  for (const [i, op] of ops.entries()) {
+    const built = opEdit(cur, op, mintFor(i));
+    if (!built.ok) {
+      if (built.done) {
+        skipped++;
+        notes.push(`ops[${i}] ${op.label}: already done, skipped (${built.error.message})`);
+        continue;
+      }
+      return { ok: false, error: atOp(i, built.error), target: built.target };
+    }
+    const edit = built.edit;
+    if ([...edit.newTexts].every(([f, t]) => cur.texts.get(f) === t)) {
+      skipped++;
+      notes.push(`ops[${i}] ${op.label}: already done, skipped (no change)`);
+      continue;
+    }
+    const bad = linkCheckError(cur, edit);
+    if (bad) return { ok: false, error: atOp(i, bad), target: edit.target };
+    edits.push(edit);
+    for (const n of edit.notes) if (!notes.includes(n)) notes.push(n);
+    cur = { ...cur, texts: edit.newTexts, plan: edit.after };
+  }
+  const shape = planShape(cur.plan);
+  const only = edits.length === 1 ? edits[0] : null;
+  return {
+    ok: true,
+    target: only?.target ?? null,
+    newTexts: cur.texts,
+    after: cur.plan,
+    notes,
+    needsScan: edits.some(e => e.needsScan),
+    lost: edits.flatMap(e => e.lost),
+    lostTests: edits.flatMap(e => e.lostTests ?? []),
+    // one op: its own postcondition; always: the plan read back equals the folded plan
+    post: plan => (only ? only.post(plan) : null) ?? (planShape(plan) === shape ? null : 'the plan after the write is not the plan the ops built'),
+    applied: edits.length,
+    skipped,
   };
 }

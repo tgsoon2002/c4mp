@@ -1,5 +1,4 @@
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { fakeLocation, type HarnessResult, runViewerScripts, win } from './helpers/viewer-harness';
 import { CLASSES } from './helpers/storage-view';
 import { simHtml } from './helpers/sim-view';
 
@@ -21,10 +20,9 @@ function load(): HarnessResult {
   const getComputedStyle = () => ({ getPropertyValue: (k: string) => COLORS[k] ?? '#888888' });
   return runViewerScripts(simHtml(), {
     extraIds: ['btn-gear', 'settings-pop'],
-    globals: { getComputedStyle, location: { href: 'file:///x.html#storage', hash: '#storage' } },
+    globals: { getComputedStyle, location: fakeLocation('#storage') },
   });
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const SIM = (h: HarnessResult) => win(h).C4PM_SIM;
 const V = (h: HarnessResult) => win(h).C4PM_STORAGEVIEW;
 type Rect = { x: number; y: number; w: number; h: number };

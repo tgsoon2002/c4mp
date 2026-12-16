@@ -1,48 +1,14 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import * as vm from 'vm';
 import { buildView } from '../src/page/html';
-import { CHROME, runChrome } from './helpers/chrome';
-import { loadPanelScripts } from './helpers/panelScripts';
+import { chromeInstalled, runChrome } from './helpers/chrome';
+import { runPanel } from './helpers/panelScripts';
+import { all, mk, textNoHtml as text } from './helpers/viewer-harness';
 
 // P14-T44b: a plan-only node (ViewNode.planOnly, set by T44a) says "planned (no code yet)" in the
-// panel header and in the tree row, and shows no size bar. Panel: real viewer/panel.js in a vm with a
-// minimal fake DOM (harness copied from viewer-panel-plan.test.ts). Tree: real headless Chrome.
-
-interface El {
-  tag: string; children: El[]; _classes: Set<string>; _text: string; _html: string; style: Record<string, string>;
-  onclick?: (ev?: unknown) => void; nodeType?: number; textContent: string;
-  appendChild(c: El): El; addEventListener(t?: string, fn?: unknown): void; focus(): void; classList: { add(c: string): void }; className: string; innerHTML: string;
-}
-
-function el(tag: string): El {
-  const e: El = {
-    tag, children: [], _classes: new Set(), _text: '', _html: '', style: {},
-    appendChild(c) { e.children.push(c); return c; },
-    addEventListener() {},
-    focus() {},
-    classList: { add: (c: string) => { e._classes.add(c); } },
-    get className() { return [...e._classes].join(' '); },
-    set className(v: string) { e._classes = new Set(v.split(/\s+/).filter(Boolean)); },
-    get textContent() { return e._text; },
-    set textContent(v: string) { e._text = String(v); e.children = []; },
-    get innerHTML() { return e._html; },
-    set innerHTML(v: string) { e._html = String(v); e.children = []; },
-  };
-  return e;
-}
-
-function all(root: El, pred: (e: El) => boolean, out: El[] = []): El[] {
-  for (const c of root.children) { if (pred(c)) out.push(c); all(c, pred, out); }
-  return out;
-}
-function text(e: El): string {
-  return [e._text, ...e.children.map(c => (c.nodeType === 3 ? c._text : text(c)))].join(' ').replace(/\s+/g, ' ').trim();
-}
-
-const mk = (id: string, kind: string, name: string, children: any[], extra: object = {}): any =>
-  ({ id, kind, name, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false, ...extra });
+// panel header and in the tree row, and shows no size bar. Panel: real viewer/panel.js in a vm on the
+// shared fake DOM (runPanel). Tree: real headless Chrome.
 
 const LABEL = 'planned (no code yet)';
 
@@ -62,31 +28,8 @@ function fixture() {
 }
 
 function run() {
-  const panel = el('div');
-  const els: Record<string, El> = { panel, search: el('input'), 'search-results': el('div'), legend: el('div') };
-  let onSelect: (n: unknown) => void = () => {};
-  const sandbox: Record<string, any> = {
-    console: { ...console, debug: () => {}, warn: () => {}, log: () => {} },
-    Set, Map, Array, Object, String, Number, JSON, Math, RegExp,
-    document: {
-      getElementById: (id: string) => els[id] ?? null,
-      createElement: (t: string) => el(t),
-      createTextNode: (t: string) => { const n = el('#text'); n.nodeType = 3; n._text = t; return n; },
-      head: el('head'),
-      addEventListener: () => {},
-    },
-    getComputedStyle: () => ({ getPropertyValue: () => '#888' }),
-  };
-  sandbox.window = sandbox;
-  sandbox.C4PM_DATA = fixture();
-  sandbox.C4PM_MAP = {
-    onSelect: (cb: (n: unknown) => void) => { onSelect = cb; },
-    flyTo: () => {}, select: () => {}, overlays: {}, setOverlay: () => {},
-  };
-  vm.createContext(sandbox);
-  // P20-T11 (b232): panel.js reads window.C4PM_SETTINGS, so the settings module runs first (as in the page)
-  loadPanelScripts(sandbox);
-  return { panel, data: sandbox.C4PM_DATA, select: (n: unknown) => onSelect(n) };
+  const data: any = fixture();
+  return { ...runPanel(data), data };
 }
 
 describe('P14-T44b: "planned (no code yet)" label in the panel', () => {
@@ -118,7 +61,7 @@ describe('P14-T44b: "planned (no code yet)" label in the panel', () => {
 
 // ---- tree row label (real browser) ----
 
-const chromeIt = fs.existsSync(CHROME) ? it : it.skip;
+const chromeIt = chromeInstalled ? it : it.skip;
 
 // Folder-mode greenfield: one plan file, no code, so every container/component is planOnly (T44a).
 const GREENFIELD = [

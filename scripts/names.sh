@@ -35,3 +35,6 @@ c4mp_binary_name() { printf '%s-%s-%s' "$C4MP_NAME" "$1" "$2"; }
 
 # c4mp_zip_name <version> <stamp>: the release zip file name, e.g. c4mp_0.11.0_20261201-1200.zip.
 c4mp_zip_name() { printf '%s_%s_%s.zip' "$C4MP_NAME" "$1" "$2"; }
+
+# c4mp_vsix_name <version>: the VS Code extension file name, e.g. c4mp-vscode-0.11.0.vsix.
+c4mp_vsix_name() { printf '%s-vscode-%s.vsix' "$C4MP_NAME" "$1"; }

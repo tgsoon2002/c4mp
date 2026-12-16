@@ -96,22 +96,18 @@ works even when `c4mp` is not on your `PATH`. Turn the page refresh off with
 
 ## Platform support
 
-`c4mp` parses code with `tree-sitter`, which ships pre-built native binaries
-(`.node` files) per platform instead of compiling from source. This bundle's
-`node_modules` carries prebuilds for:
+`c4mp` parses code with `web-tree-sitter` and WebAssembly grammars: there is no
+native module, so this bundle runs on every platform Node 20+ runs on (macOS,
+Linux and Windows, x64 and ARM64) without a rebuild.
 
-- **macOS, Apple Silicon** (`darwin-arm64`)
-- **macOS, Intel** (`darwin-x64`)
-- **Linux, x64** (`linux-x64`)
-- **Windows, x64** (`win32-x64`)
+## Languages
 
-**Not covered:** Linux ARM64 (e.g. AWS Graviton, Raspberry Pi 64-bit) and
-Windows ARM64. On an unsupported platform, `tree-sitter`'s native module will
-fail to load — rebuild from source on that machine instead of using this
-portable bundle (see the main repo's `Project/README.md`, "Install from source").
-
-This list was confirmed by inspecting `node_modules/tree-sitter*/prebuilds/`
-after a real `npm install --omit=dev` into this bundle — it is not assumed.
+This bundle reads TypeScript/JavaScript, Python, Rust, C#, PHP, C++ and Swift
+(`grammars/`). TypeScript/JavaScript is read by default; name the others with
+`--lang typescript,python` or in `.c4mp/config.json` `languages`. Any other
+language needs a language pack: a folder or npm package with its own grammar,
+named in the same places (for example `"path:./tools/my-pack"`).
+`node dist/bin/cli.js languages` checks the grammars on this machine.
 
 ## Node version
 
@@ -121,6 +117,7 @@ Requires Node 20+ (developed on Node 25).
 
 ```
 dist/            compiled CLI + library code
+grammars/        WebAssembly grammars of the built-in languages
 viewer/          viewer HTML/JS/CSS assets
 node_modules/    production dependencies only (npm install --omit=dev)
 package.json

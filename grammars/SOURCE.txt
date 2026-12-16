@@ -1,0 +1,16 @@
+# Project/grammars: WebAssembly tree-sitter grammars (b799). Written by scripts/build-grammars.sh; do not edit.
+# built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+# built-on: Darwin arm64, 2026-12-01
+# source: the grammar's npm package at the version below (scripts/build-grammars.sh), its committed src/parser.c, not regenerated
+# patched: swift.wasm: src/scanner.c tree_sitter_swift_external_scanner_create: calloc(0, sizeof(struct ScannerState)) -> calloc(1, ...) (b1071)
+# columns: file  package@version  folder  abi  bytes  shipped (the wasm the npm package ships, if any:
+#          none | same | differs:<sha256>:<bytes>)
+typescript.wasm  tree-sitter-typescript@0.21.2  typescript  abi=14  bytes=1438323  shipped=none
+tsx.wasm  tree-sitter-typescript@0.21.2  tsx  abi=14  bytes=1503834  shipped=none
+python.wasm  tree-sitter-python@0.21.0  .  abi=14  bytes=482218  shipped=none
+rust.wasm  tree-sitter-rust@0.23.1  .  abi=14  bytes=1032875  shipped=differs:feff3b232b016fe538f17899758701a8f51bc6d3f10116b93291965a376054dd:1028560
+csharp.wasm  tree-sitter-c-sharp@0.23.1  .  abi=14  bytes=5949919  shipped=differs:d7fe0bf8e8b8d26b2b253f375e3c43386b332d23f7b7b3e15d49fff180fe46e3:5926763
+php.wasm  tree-sitter-php@0.23.12  php  abi=14  bytes=811364  shipped=differs:8d8b317908c04064204afc1d3b0ff6e90be4360bb30dd421b2e5aa683da49684:804081
+php_only.wasm  tree-sitter-php@0.23.12  php_only  abi=14  bytes=764439  shipped=differs:83becd3933b9c35941a1d70f879b4282800e05b57a3802d6928d17f59b2fc537:757278
+cpp.wasm  tree-sitter-cpp@0.23.4  .  abi=14  bytes=3470627  shipped=differs:174eb0deb75b2ec7881bcacda9f995648d8e683956e5c2267e69ab6dc503fcbf:3434931
+swift.wasm  tree-sitter-swift@0.7.1  .  abi=14  bytes=3424601  shipped=none

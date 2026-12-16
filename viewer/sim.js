@@ -419,7 +419,7 @@
     if (mode === MODE.get()) { fn(); return; }
     if (!MODE.has(mode)) return;
     pending = { mode, then: fn };
-    if (window.location) window.location.hash = '#' + mode + (MODE.bare() ? '&bare' : '');
+    if (window.location) window.location.hash = MODE.keepHash('#' + mode + (MODE.bare() ? '&bare' : ''));
     else MODE.set(mode);
   }
   MODE.onChange(mode => {

@@ -1,6 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { type HarnessResult, loadViewer, serializeText, SETTINGS_IDS, settle, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { NavCall, ViewModel, ViewNode } from '../src/types';
 
@@ -27,16 +25,12 @@ function model(): ViewModel {
   return m;
 }
 
-const loc = (hash: string) => ({ href: 'file:///x.html' + hash, hash });
 function load(hash = '#io', store: Record<string, string> = {}) {
   const ls = { getItem: (k: string) => (k in store ? store[k] : null), setItem: (k: string, v: string) => { store[k] = String(v); }, removeItem: () => {} };
-  const location = loc(hash);
-  const h = runViewerScripts(renderViewHtml(model()), { extraIds: ['btn-gear', 'settings-pop'], globals: { location, localStorage: ls } });
-  return { h, location };
+  const h = loadViewer(model(), { extraIds: SETTINGS_IDS, hash, globals: { localStorage: ls } });
+  return { h, location: h.loc! };
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const calls = (h: HarnessResult) => h.panel.querySelectorAll('.pn-section').find(s => serializeText(s).startsWith('Calls'))!;
-const settle = (h: HarnessResult) => { h.frames.runToCompletion(); for (let i = 0; i < 60; i++) h.frames.flush(); };
 
 describe('b130 screen panel: Calls', () => {
   it('rows for accepted kinds only, with label and via; unresolved target is plain text; none when empty', () => {
@@ -90,7 +84,7 @@ describe('b130 board item on a screen (IO view)', () => {
     const link = { uid: 'u-cart', nodeId: 'shop.web.cart', name: 'Cart', kind: 'screen', state: 'has-code', findingCount: 0 };
     m.board = { statuses: ['planned'], kinds: ['task'], findings: [], boards: [{ id: 'sprint', name: 'S', groups: g, items: [
       { id: 'b1', title: 'Cart UI', kind: 'task', status: 'planned', dependsOn: [], links: ['u-cart'], tags: [], linked: [link], deadLinks: [] }] }] } as any;
-    const h = runViewerScripts(renderViewHtml(m), { extraIds: ['board-drawer', 'center', 'btn-board'], globals: { location: loc('#io') } });
+    const h = loadViewer(m, { extraIds: ['board-drawer', 'center', 'btn-board'], hash: '#io' });
     settle(h);
     win(h).C4PM_BOARD.select('b1');
     expect(win(h).C4PM_MAP.highlightInfo().lit).toBe(1);

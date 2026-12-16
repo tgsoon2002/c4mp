@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { loadWireframes, inlineSheets, WIREFRAME_MAX_BYTES } from '../src/c4/wireframeFiles';
+import { loadWireframes, loadWireframesFrom, textWireframeSource, inlineSheets, WIREFRAME_MAX_BYTES } from '../src/c4/wireframeFiles';
 
 // W3 (b299): file loader + sheet inlining. Every case runs on a throw-away repo/plan folder built here.
 
@@ -224,5 +224,79 @@ describe('sheet inlining (H11)', () => {
     const r = inlineSheets(p.io, '<LINK data-x="a>b" rel=stylesheet href=site.css media=all>');
     expect(r.inlined).toEqual(['site.css']);
     expect(r.html).toBe('<style>/* site.css */\na{}\n</style>');
+  });
+});
+
+describe('loadWireframesFrom on a text source (web tier 1, A3, b1264)', () => {
+  const textsOf = (dir: string, io: string): Map<string, string> => {
+    const m = new Map<string, string>();
+    for (const n of fs.readdirSync(path.join(dir, 'io'))) if (fs.statSync(path.join(dir, 'io', n)).isFile()) m.set(`${io}/${n}`, fs.readFileSync(path.join(dir, 'io', n), 'utf8'));
+    return m;
+  };
+  const SCREENS = ['shop.web.home', 'shop.web.nothing', 'bad name'];
+
+  it('the same files as disk and as texts give the same result (sheets, a bad link, an orphan, a missing screen, a bad name)', () => {
+    const p = plan({
+      'io/shop.web.home.html': '<link rel="stylesheet" href="site.css"><link rel="stylesheet" href="../x.css"><link rel="stylesheet" href="gone.css"><p style="a:b">x</p>',
+      'io/site.css': 'a{}',
+      'io/other.html': '<p>orphan</p>',
+    });
+    const disk = ok(loadWireframes(p.repo, p.dir, SCREENS));
+    const texts = ok(loadWireframesFrom(textWireframeSource(textsOf(p.dir, 'c4/io'), 'c4/io'), 'c4/io', SCREENS));
+    expect(texts).toEqual(disk);
+    expect(texts.files.get('shop.web.home')?.inlined).toEqual(['site.css']);
+    expect(texts.files.get('shop.web.home')?.badLinks).toHaveLength(2);
+    expect(texts.orphans).toEqual(['c4/io/other.html']);
+  });
+
+  it('a "./site.css" or "././site.css" link is inlined from texts as from disk; "sub/site.css" is inlined from disk only, with a reason from texts', () => {
+    const p = plan({
+      'io/shop.web.home.html': '<link rel="stylesheet" href="./site.css"><link rel="stylesheet" href="././site.css"><link rel="stylesheet" href="sub/site.css">',
+      'io/site.css': 'a{}',
+      'io/sub/site.css': 'b{}',
+    });
+    const disk = ok(loadWireframes(p.repo, p.dir, ['shop.web.home'])).files.get('shop.web.home');
+    const texts = ok(loadWireframesFrom(textWireframeSource(textsOf(p.dir, 'c4/io'), 'c4/io'), 'c4/io', ['shop.web.home'])).files.get('shop.web.home');
+    expect(disk?.inlined).toEqual(['./site.css', '././site.css', 'sub/site.css']);
+    expect(texts?.inlined).toEqual(['./site.css', '././site.css']);
+    expect(texts?.badLinks).toEqual([{ href: 'sub/site.css', reason: expect.stringContaining('sub-folder') }]);
+    expect(texts?.html).toContain('<style>/* ./site.css */\na{}\n</style>');
+  });
+
+  it("this repo's fixture plan with wireframes gives the same result as disk", () => {
+    const dir = path.join(__dirname, 'fixtures', 'sim-demo-shop', '.c4pm', 'projects', 'shop', 'plan');
+    const io = '.c4pm/projects/shop/plan/io';
+    const screens = fs.readdirSync(path.join(dir, 'io')).filter((n) => n.endsWith('.html')).map((n) => n.slice(0, -5));
+    const root = path.join(__dirname, 'fixtures', 'sim-demo-shop');
+    const disk = ok(loadWireframes(root, dir, screens));
+    expect(disk.files.size).toBeGreaterThan(0);
+    expect(ok(loadWireframesFrom(textWireframeSource(textsOf(dir, io), io), io, screens))).toEqual(disk);
+  });
+
+  it('no names = no io folder; a name outside io/ is refused, never looked up; the size cap holds', () => {
+    expect(ok(loadWireframesFrom(textWireframeSource(new Map(), 'c4/io'), 'c4/io', ['a.b']))).toMatchObject({ hasIo: false, files: new Map(), orphans: [] });
+    const big = 'x'.repeat(WIREFRAME_MAX_BYTES + 1);
+    const src = textWireframeSource(new Map([['c4/io/a.b.html', big], ['c4/io/ok.html', 'fine'], ['c4/io/sub/deep.css', 'a{}'], ['c4/other.css', 'a{}']]), 'c4/io');
+    expect(src.names().sort()).toEqual(['a.b.html', 'ok.html']);
+    for (const bad of ['../other.css', 'sub/deep.css', '/etc/passwd', 'a\\b.css', '..', '']) expect(src.read(bad)).toEqual({ error: expect.any(String) });
+    expect(src.read('a.b.html')).toEqual({ error: expect.stringContaining('over the 512 KB cap') });
+    expect(src.read('missing.html')).toBeNull();
+    for (const name of ['__proto__', 'constructor', 'toString']) expect(src.read(name)).toBeNull();
+    const r = ok(loadWireframesFrom(src, 'c4/io', ['a.b']));
+    expect(r.files.get('a.b')?.error).toContain('over the 512 KB cap');
+  });
+
+  it('never reaches fs (the web bundle stands a throwing stub in for it)', () => {
+    const texts = new Map([['c4/io/a.b.html', '<link rel="stylesheet" href="s.css"><p>x</p>'], ['c4/io/s.css', 'a{}']]);
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const m = require('fs') as Record<string, unknown>;
+    const spies = Object.keys(m).filter((k) => typeof m[k] === 'function' && !/^[A-Z_]/.test(k))
+      .map((k) => jest.spyOn(m as Record<string, () => unknown>, k).mockImplementation(() => { throw new Error(`${k} called`); }));
+    try {
+      const r = ok(loadWireframesFrom(textWireframeSource(texts, 'c4/io'), 'c4/io', ['a.b']));
+      expect(r.files.get('a.b')?.html).toBe('<style>/* s.css */\na{}\n</style><p>x</p>');
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
   });
 });

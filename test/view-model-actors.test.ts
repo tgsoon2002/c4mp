@@ -1,6 +1,7 @@
 import { buildViewModel } from '../src/view/model';
 import { layoutView } from '../src/view/layout';
 import type { Plan, PlanElement, Snapshot, ViewNode } from '../src/types';
+import { allNodes } from './helpers/viewModelBuild';
 
 // P20-T3: person and external are plan-only nodes on the architecture map, in folder and claim mode,
 // and relations to and from them survive. Screens and other frontend kinds are not drawn here.
@@ -24,10 +25,9 @@ const snapshotOf = (over: Partial<Snapshot>): Snapshot => ({
   ...over,
 });
 
-const all = (n: ViewNode, out: ViewNode[] = []): ViewNode[] => { out.push(n); n.children.forEach(c => all(c, out)); return out; };
 
 function expectActors(model: ReturnType<typeof buildViewModel>, target: string): void {
-  const nodes = all(model.root);
+  const nodes = allNodes(model.root);
   const buyer = nodes.find(n => n.id === 'buyer')!;
   const mail = nodes.find(n => n.id === 'mail')!;
   expect(buyer).toMatchObject({ kind: 'person', name: 'Buyer', planOnly: true, meta: { status: 'planned' } });
@@ -86,7 +86,7 @@ describe('plan-only person and external nodes', () => {
   it('a plan without actors is unchanged', () => {
     const plan: Plan = { files: ['arch.c4'], elements: [el('signin', 'screen')], relations: [], issues: [] };
     const model = buildViewModel(snapshotOf({}), 's', plan);
-    expect(all(model.root).map(n => n.kind)).toEqual(['system']);
+    expect(allNodes(model.root).map(n => n.kind)).toEqual(['system']);
   });
 });
 
@@ -128,8 +128,8 @@ describe('C1 system context root', () => {
     expect(system.id).toBe('app');
     expect(cloud.children.map(n => n.id).sort()).toEqual(['cloud.db', 'cloud.web']);
     expect(cloud.children.every(n => n.kind === 'container')).toBe(true);
-    expect(all(system).some(n => n.id.startsWith('cloud'))).toBe(false);
-    expect(all(system).some(n => n.id === ours)).toBe(true);
+    expect(allNodes(system).some(n => n.id.startsWith('cloud'))).toBe(false);
+    expect(allNodes(system).some(n => n.id === ours)).toBe(true);
     expect(model.root.weight).toBe(model.root.children.reduce((s, n) => s + n.weight, 0));
     const pairs = model.relations!.map(r => `${r.from}>${r.to}`);
     expect(pairs).toEqual(kept);
@@ -156,7 +156,7 @@ describe('C1 system context root', () => {
     const plan: Plan = { files: ['arch.c4'], elements: [el('app', 'system'), el('app.web', 'container', { parent: 'app' })], relations: [rel('app.web>app.web')], issues: [] };
     const model = buildViewModel(snapshotOf(scannedWeb), 's', plan);
     expect(model.root).toMatchObject({ id: 'app', kind: 'system' });
-    expect(all(model.root).map(n => `${n.kind}:${n.id}`)).toEqual(['system:app', 'container:web']);
+    expect(allNodes(model.root).map(n => `${n.kind}:${n.id}`)).toEqual(['system:app', 'container:web']);
   });
 
   it.each(['folder', 'claim'])('(c) %s mode: an external container with the local id of a scanned container is not merged', (mode) => {
@@ -233,14 +233,14 @@ describe('C1 A1 (b828): the context holder', () => {
     const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
     // every node of the subtree in the system's frame: offset and size divided by the system's size. The system's own bubble
     // is left out: it is its closed shape among its siblings (the root has none to be among), so it belongs to the C1 layout (B1).
-    const shape = (sys: ViewNode) => all(sys).map(n => {
+    const shape = (sys: ViewNode) => allNodes(sys).map(n => {
       const rel = (r: { x: number; y: number; w: number; h: number }) => [r6((r.x - sys.x) / sys.w), r6((r.y - sys.y) / sys.h), r6(r.w / sys.w), r6(r.h / sys.h)];
       return { id: n.id, kind: n.kind, region: rel(n), bubble: n !== sys && n.bubble ? rel(n.bubble) : null, children: n.children.map(c => c.id) };
     });
     expect(shape(sysWith)).toEqual(shape(alone.root));
-    expect(all(alone.root).filter(n => n.kind === 'component')).toHaveLength(3);   // C3 boxes are in the comparison
+    expect(allNodes(alone.root).filter(n => n.kind === 'component')).toHaveLength(3);   // C3 boxes are in the comparison
     const inside = (m: ReturnType<typeof buildViewModel>, sys: ViewNode) => {
-      const ids = new Set(all(sys).map(n => n.id));
+      const ids = new Set(allNodes(sys).map(n => n.id));
       return m.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => `${e.from}>${e.to}:${e.weight}`).sort();
     };
     expect(inside(withActors, sysWith)).toEqual(inside(alone, alone.root));
@@ -389,7 +389,7 @@ describe('b837: another plan system is drawn beside ours at C1', () => {
     expect(shop.planOnly).toBeUndefined();
     expect(kids(bank)).toEqual(['container:bank.ledger']);
     expect(bank.children[0]).toMatchObject({ kind: 'container', name: 'Ledger' });
-    expect(all(shop).some(n => n.id.startsWith('bank'))).toBe(false);
+    expect(allNodes(shop).some(n => n.id.startsWith('bank'))).toBe(false);
     expect(edge(m, api, 'bank')).toMatchObject({ weight: 1, label: 'posts', labelled: true });
     expect(edge(m, web, 'bank.ledger')).toMatchObject({ weight: 1, label: 'reads', labelled: true });
     expect(m.relations!.map(r => `${r.from}>${r.to}:${r.label}`)).toEqual([`${api}>bank:posts`, `${web}>bank.ledger:reads`]);
@@ -444,7 +444,7 @@ describe('b837: another plan system is drawn beside ours at C1', () => {
   it('unchanged: one plan system and no actor returns the system; one system with actors keeps persons, system, externals', () => {
     const alone = buildViewModel(shopSnap(), 's', planOf(SHOP, []));
     expect(alone.root).toMatchObject({ id: 'shop', kind: 'system' });
-    expect(all(alone.root).filter(n => n.kind === 'system')).toHaveLength(1);
+    expect(allNodes(alone.root).filter(n => n.kind === 'system')).toHaveLength(1);
     const actors = buildViewModel(shopSnap(), 's', planOf([...ACTORS, ...SHOP], []));
     expect(kids(actors.root)).toEqual(['person:buyer', 'system:shop', 'external:mail']);
   });
@@ -452,6 +452,6 @@ describe('b837: another plan system is drawn beside ours at C1', () => {
   it('no plan system maps to ours (repo app, systems shop and bank): no system is outside, the map as before b837', () => {
     const m = buildViewModel(snapshotOf({}), 's', planOf([...BANK, ...SHOP]));
     expect(m.root).toMatchObject({ id: 'app', kind: 'system' });
-    expect(all(m.root).filter(n => n.kind === 'system').map(n => n.id)).toEqual(['app']);
+    expect(allNodes(m.root).filter(n => n.kind === 'system').map(n => n.id)).toEqual(['app']);
   });
 });

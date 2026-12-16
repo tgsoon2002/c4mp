@@ -46,7 +46,7 @@
 
   function row(it, depth) {
     const sel = B.selectedId() === it.id;
-    const tr = el('tr', 'r' + (sel ? ' sel' : ''));
+    const tr = el('tr', 'r' + (sel ? ' sel ui-sel' : ''));
     tr.tabIndex = 0;
     tr.setAttribute('aria-selected', sel ? 'true' : 'false');
     tr.setAttribute('aria-label', it.id + ' ' + it.title);   // textContent-like: attributes are not parsed as markup
@@ -56,13 +56,13 @@
     k.title = it.kind;
     tr.appendChild(k);
     tr.appendChild(el('td', 'bd-id', it.id));
-    const t = el('td', 'bd-ttl', it.title);
-    t.style.paddingLeft = (10 + depth * 18) + 'px';
+    const t = el('td', 'bd-ttl ui-ellipsis', it.title);
+    t.style.paddingLeft = (10 + depth * 18) + 'px';   // tree depth; css-guard: dynamic
     t.title = it.title;   // the cell is cut with an ellipsis when long
-    if (it.size) t.appendChild(el('span', 'bd-size', it.size));
+    if (it.size) t.appendChild(el('span', 'bd-size ui-pill', it.size));
     tr.appendChild(t);
     const st = el('td');
-    st.appendChild(el('span', 'bd-dot' + (STATUS_CLASS[it.status] ? ' st-' + it.status : '')));
+    st.appendChild(el('span', 'bd-dot st-dot' + (STATUS_CLASS[it.status] ? ' st-' + it.status : '')));
     st.appendChild(document.createTextNode(it.status));
     tr.appendChild(st);
     const ownTd = el('td', null, it.owner || '');

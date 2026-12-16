@@ -1,0 +1,23 @@
+// b663: the external-cloud fixture in claim mode (function links). The cloud's db container holds a component, so the
+// snapshot has a container that the external holds; the test tree hangs it under the external, not under the shop.
+model {
+  shop = system 'Shop' {
+    web = container 'Web' {
+      ui = component 'UI' {
+        link ../src/web/app.ts#start
+      }
+    }
+    api = container 'API' {
+      orders = component 'Orders' {
+        link ../src/api/orders/orders.ts#placeOrder
+      }
+    }
+  }
+  cloud = external 'Cloud provider' {
+    db = container 'Managed database' {
+      replica = component 'Read replica'
+    }
+    storage = container 'Object storage'
+  }
+  shop.api -> cloud.db 'reads and writes'
+}

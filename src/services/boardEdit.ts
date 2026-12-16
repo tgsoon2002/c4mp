@@ -1,6 +1,7 @@
 /**
  * b473 (ARR-CL-B, rows B1-B3): the Board editing service. Every board write of the Command Line (`board add`, `set`,
- * `link`, `unlink`, `remove`, `move`, `rename`, `archive`, `unarchive`, `delete`, `group add|remove|order`, `add --from-file`) goes through here instead of the
+ * `link`, `unlink`, `remove`, `move`, `create`, `rename`, `archive`, `unarchive`, `delete`, `group add|remove|order`, `add --from-file`;
+ * `board apply` folds them in boardBatch.ts, b442) goes through here instead of the
  * Boards file engine, Workspace and Plan files directly. Each write is the same steps as before: open the board for
  * editing (openBoard: loadBoardForEdit), build the new file, and pass it through the write gate (planBoardWrite, the re-parse
  * check, applyBoardWrite only on --yes). The functions return what to print; the commands print it and set the exit
@@ -9,7 +10,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Board, BoardDoc, BoardFile, BoardItem, ProjectPaths, UnresolvedTarget } from '../types';
+import type { Board, BoardDoc, BoardFile, BoardItem, Plan, ProjectPaths, UnresolvedTarget } from '../types';
 import { planItems, resolvePlanTarget } from '../plan/planItems';
 import { splitTags, isValidTag } from '../tags';
 import {
@@ -23,7 +24,7 @@ import { optionFlag } from '../util/text';
 import { loadBoardForEdit, planBoardWrite, applyBoardWrite } from '../board/write';
 import type { BoardWritePlan } from '../board/write';
 import {
-  addGroup, deleteBoard, expandBulk, findBoardGroup, isOpError, mintItemIds, moveItem, orderGroups, pickAddBoard, removeGroup, removeItem, renameBoard,
+  addGroup, cleanDocPath, createBoard, deleteBoard, expandBulk, findBoardGroup, isOpError, mintItemIds, moveItem, orderGroups, pickAddBoard, removeGroup, removeItem, renameBoard, renameDocPaths,
   setBoardArchived,
 } from '../board/ops';
 import type { BulkOk, OpError, OpOk } from '../board/ops';
@@ -34,6 +35,7 @@ import { guardedWriteJson, thrownOutcome } from '../query/guardedWrite';
 import type { GuardedOutcome, GuardedWriteJson } from '../query/guardedWrite';
 import { textStamp } from '../util/stamp';
 import { CMD_NAME } from '../constants';
+import { itemIdByTitle, refName, singleAddRefProblem, titleQuery } from '../board/refs';
 
 export type { BulkOk, OpOk } from '../board/ops';
 
@@ -64,6 +66,8 @@ export interface BoardChange {
   done: string;
   project: ProjectPaths;
   write: BoardWritePlan;
+  /** The whole file after the change (b442: board apply folds the next op on it). */
+  next: BoardFile;
 }
 
 /** A board opened for one edit: the project, the file as read and its exact text (null = no file yet; the write gate's `before`). */
@@ -82,6 +86,23 @@ export interface OpenedBoard {
 export function openBoard(repoRoot: string): OpenedBoard {
   const project = requireProject(repoRoot);
   return { project, ...loadBoardForEdit(project) };
+}
+
+/**
+ * b442: what an item write (add, set, link, unlink) works on: the board as opened (in board apply: as the ops before it
+ * left it) and the plan, loaded at most once (planNoScan, only when a link is named). `batch`: inside board apply, where
+ * unlinking a link that is not there is "already done", not a refusal.
+ */
+export interface BoardEditBase {
+  opened: OpenedBoard;
+  plan: () => Plan | null;
+  batch?: boolean;
+}
+
+/** The base of one single command: the board opened now, the plan loaded on first use. */
+export function editBase(repoRoot: string, opened: OpenedBoard = openBoard(repoRoot)): BoardEditBase {
+  let plan: Plan | null | undefined;
+  return { opened, plan: () => (plan === undefined ? (plan = planNoScan(repoRoot)) : plan) };
 }
 
 /** The --yes step of every board write: make `.c4pm/` ready when the file changes, then the guarded write. */
@@ -268,8 +289,22 @@ function docNotes(repoRoot: string, item: BoardItem): string[] {
   return (item.docs ?? []).filter((d) => d.path !== undefined && !fs.existsSync(path.join(repoRoot, d.path))).map((d) => `  note: docs path '${d.path}' does not exist in the repo yet`);
 }
 
+/**
+ * b442: cycle findings per file object. In board apply the file one op builds is the file the next op starts from, so its
+ * findings are reused, not checked again. A file is never changed after commit() checked it (every write clones first).
+ */
+const cycleCache = new WeakMap<BoardFile, Set<string>>();
+
 /** Cycle findings of a file as "rule: message" strings; a result may add cycles that the file did not have. */
 function cycleKeys(data: BoardFile): Set<string> {
+  const hit = cycleCache.get(data);
+  if (hit) return hit;
+  const keys = cycleKeysOf(data);
+  cycleCache.set(data, keys);
+  return keys;
+}
+
+function cycleKeysOf(data: BoardFile): Set<string> {
   return new Set(
     checkBoard(data, null, { today: todayIso() })
       .filter((f) => f.rule === 'board-nest-cycle' || f.rule === 'board-depends-cycle')
@@ -282,16 +317,20 @@ function cycleKeys(data: BoardFile): Set<string> {
  * The command prints `lines` and writes only with --yes (applyBoardChange: through the guarded writer, only
  * `.c4pm/`, re-parsed after the write, rolled back on error).
  */
-function commit(project: ProjectPaths, current: BoardFile, next: BoardFile, lines: string[], done: string, loadedText: string | null): BoardChange {
+function commit(project: ProjectPaths, current: BoardFile, next: BoardFile, lines: string[], done: string, loadedText: string | null, batch = false): BoardChange {
   const before = cycleKeys(current);
   const added = [...cycleKeys(next)].filter((k) => !before.has(k));
   if (added.length > 0) refuse(`this would create a cycle (${added.map((k) => k.slice(k.indexOf(': ') + 2)).join('; ')})`);
+  if (batch) {
+    // b442: inside board apply the file text and its re-parse check are made ONCE, for the whole batch (runBoardOp)
+    return { kind: 'change', lines, done, project, next, get write(): BoardWritePlan { return planBoardWrite(project, next, loadedText); } };
+  }
   const write = planBoardWrite(project, next, loadedText);
   const parsed = parseBoard(write.after);
   if (parsed.data === null || parsed.issues.length > 0) {
     refuse(`the result would not be a valid board file:\n${parsed.issues.map((i) => `  ${i.message}`).join('\n')}`);
   }
-  return { kind: 'change', lines, done, project, write };
+  return { kind: 'change', lines, done, project, write, next };
 }
 
 /** Write a checked change (the --yes step). */
@@ -306,12 +345,27 @@ export function nextItemId(data: BoardFile): string {
   return mintItemIds(data, 1)[0];   // one rule for the single add and the bulk add (ops.ts)
 }
 
+/**
+ * b1162: an item named on a single `board add` (--parent, --depends): `title:<text>` = the ONE item with that title
+ * (none or several refused, the candidates listed); `@x` / `@prev` refused (one item per call: no earlier item of the
+ * same call; board/refs.ts says where refs work); anything else is the id as given.
+ */
+function itemIdOf(data: BoardFile, flag: string, token: string): string {
+  const ref = refName(token);
+  if (ref !== undefined) refuse(singleAddRefProblem(flag, ref));
+  const title = titleQuery(token);
+  if (title === undefined) return token;
+  const m = itemIdByTitle(data, title);
+  if ('error' in m) refuse([`${flag} ${m.error}`, ...m.candidates.map((c) => `  ${c}`)].join('\n'));
+  return m.id;
+}
+
 /** A single add: the checked change plus the new item and the whole next file (b445 builds its JSON from them). */
-export interface AddedItem extends BoardChange { item: BoardItem; next: BoardFile }
+export interface AddedItem extends BoardChange { item: BoardItem }
 
 /** `board add`: one new item (dry-run lines, minted id, created date). Refuses on the first bad flag. */
-export function addBoardItem(repoRoot: string, opts: BoardFlags): AddedItem {
-  const { project, data: current, text } = openBoard(repoRoot);
+export function addBoardItem(repoRoot: string, opts: BoardFlags, base: BoardEditBase = editBase(repoRoot)): AddedItem {
+  const { project, data: current, text } = base.opened;
   const next = cloneFile(current);
 
   if (opts.title === undefined) refuse(`required option '--title <text>' not specified (or use --from-file)`);
@@ -335,21 +389,23 @@ export function addBoardItem(repoRoot: string, opts: BoardFlags): AddedItem {
 
   const owner = str(opts.owner)?.trim();
   if (owner) item.owner = owner;
-  const parent = str(opts.parent)?.trim();
-  if (parent) {
+  const parentArg = str(opts.parent)?.trim();
+  if (parentArg) {
+    const parent = itemIdOf(current, '--parent', parentArg);
     const home = all.get(parent);
-    if (!home) refuse(`--parent '${parent}' is not an item`);
-    if (home.board.id !== board.id) refuse(`--parent '${parent}' is in board '${home.board.id}', not in board '${board.id}'`);
+    if (!home) refuse(`--parent '${parentArg}' is not an item`);
+    if (home.board.id !== board.id) refuse(`--parent '${parentArg}'${parent !== parentArg ? ` (${parent})` : ''} is in board '${home.board.id}', not in board '${board.id}'`);
     item.parent = parent;
   }
-  for (const dep of csv(opts.depends)) {
+  for (const depArg of csv(opts.depends)) {
+    const dep = itemIdOf(current, '--depends', depArg);
     if (!all.has(dep)) refuse(`--depends '${dep}' is not an item`);
     if (!item.dependsOn.includes(dep)) item.dependsOn.push(dep);
   }
   if (typeof opts.tags === 'string') item.tags = checkedTags(opts.tags);
   const uids = csv(opts.link);
   if (uids.length > 0) {
-    const plan = planNoScan(repoRoot);
+    const plan = base.plan();
     if (plan === null) refuse(`--link needs the plan, and no plan found (${CMD_NAME} plan generate starts one)`);
     const known = new Set(planItems(plan).map((e) => e.item.uid));
     for (const uid of uids) {
@@ -378,7 +434,7 @@ export function addBoardItem(repoRoot: string, opts: BoardFlags): AddedItem {
     if (v !== undefined && !(Array.isArray(v) && v.length === 0)) lines.push(`  ${f}: ${showValue(v)}`);
   }
   lines.push(...docNotes(repoRoot, item));
-  return { ...commit(project, current, next, lines, `added ${item.id} to board '${board.id}'`, text), item, next };
+  return Object.assign(commit(project, current, next, lines, `added ${item.id} to board '${board.id}'`, text, base.batch), { item });
 }
 
 /**
@@ -399,8 +455,8 @@ const NONE = 'none';
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** `board set`: change the named fields of one item; `nothing` when no field changes. Refuses on the first bad flag. */
-export function setBoardItem(repoRoot: string, id: string, opts: BoardFlags): BoardChange | { kind: 'nothing'; notes: string[] } {
-  const { project, data: current, text } = openBoard(repoRoot);
+export function setBoardItem(repoRoot: string, id: string, opts: BoardFlags, base: BoardEditBase = editBase(repoRoot)): BoardChange | { kind: 'nothing'; notes: string[] } {
+  const { project, data: current, text } = base.opened;
   const next = cloneFile(current);
   const all = indexItems(next);
   const found = all.get(id);
@@ -481,7 +537,7 @@ export function setBoardItem(repoRoot: string, id: string, opts: BoardFlags): Bo
     if (!same(original[f as ItemField], item[f as ItemField])) lines.push(`  ${f}: ${showValue(original[f as ItemField])} -> ${showValue(item[f as ItemField])}`);
   }
   lines.push(...listNotes, ...docNotes(repoRoot, item));
-  return commit(project, current, next, lines, `updated ${item.id}`, text);
+  return commit(project, current, next, lines, `updated ${item.id}`, text, base.batch);
 }
 
 // ---------- link / unlink ----------
@@ -493,8 +549,7 @@ export type { UnresolvedTarget };
  * Resolve `target` to the uid of exactly one plan element, the way `c4pm plan show` does (uid, fqn, local id or
  * name); otherwise why not (no plan, no match with the closest 5, several matches, or a match without a uid).
  */
-function resolveUid(repoRoot: string, target: string): { uid: string } | UnresolvedTarget {
-  const plan = planNoScan(repoRoot);
+function resolveUid(plan: Plan | null, target: string): { uid: string } | UnresolvedTarget {
   if (plan === null) return { kind: 'unresolved', reason: 'no-plan' };
   const resolved = resolvePlanTarget(plan, target);
   if ('kind' in resolved) return resolved;
@@ -504,21 +559,24 @@ function resolveUid(repoRoot: string, target: string): { uid: string } | Unresol
 }
 
 /** `board link` / `board unlink`: add or remove a link from an item to a plan element; `nothing` when already linked. */
-export function linkBoardItem(repoRoot: string, id: string, target: string, unlink: boolean): BoardChange | { kind: 'nothing' } | UnresolvedTarget {
-  const { project, data: current, text } = openBoard(repoRoot);
+export function linkBoardItem(repoRoot: string, id: string, target: string, unlink: boolean, base: BoardEditBase = editBase(repoRoot)): BoardChange | { kind: 'nothing' } | UnresolvedTarget {
+  const { project, data: current, text } = base.opened;
   const next = cloneFile(current);
   const found = indexItems(next).get(id);
   if (!found) refuse(`no item '${id}'`);
   const item = found.item;
 
   // unlink may name a uid that is already stored (also one the plan no longer has, a dead link)
-  const resolved = unlink && item.links.includes(target) ? { uid: target } : resolveUid(repoRoot, target);
+  const resolved = unlink && item.links.includes(target) ? { uid: target } : resolveUid(base.plan(), target);
   if ('kind' in resolved) return resolved;
   const uid = resolved.uid;
 
   const before = [...item.links];
   if (unlink) {
-    if (!item.links.includes(uid)) refuse(`${id} is not linked to ${uid}`);
+    if (!item.links.includes(uid)) {
+      if (base.batch) return { kind: 'nothing' };   // b442: in board apply an unlink already done is skipped
+      refuse(`${id} is not linked to ${uid}`);
+    }
     item.links = item.links.filter((u) => u !== uid);
   } else {
     if (item.links.includes(uid)) return { kind: 'nothing' };
@@ -531,7 +589,7 @@ export function linkBoardItem(repoRoot: string, id: string, target: string, unli
     `  links: ${showValue(before)} -> ${showValue(item.links)}`,
   ];
   if (oldUpdated !== item.updated) lines.push(`  updated: ${showValue(oldUpdated)} -> ${item.updated}`);
-  return commit(project, current, next, lines, `${unlink ? 'unlinked' : 'linked'} ${id} ${unlink ? 'from' : 'to'} ${uid}`, text);
+  return commit(project, current, next, lines, `${unlink ? 'unlinked' : 'linked'} ${id} ${unlink ? 'from' : 'to'} ${uid}`, text, base.batch);
 }
 
 // ---------- remove, move, group, add --from-file (the operations of ops.ts) ----------
@@ -541,14 +599,14 @@ export type BoardOpOutcome =
   | { error: string; reasons: string[] }
   | { result: OpOk; file: string; changed: boolean; written: boolean };
 
-type BoardOp = (data: BoardFile, today: string) => OpOk | OpError;
+export type BoardOp = (data: BoardFile, today: string) => OpOk | OpError;
 
 /**
  * Load the board for editing, run `op` on it, check the result parses, and write it only with `yes` (and only when
  * it changed). `file` is the board file relative to the repo. A load, concurrent-change or rollback error is thrown.
  */
-function runBoardOp(repoRoot: string, yes: boolean, op: BoardOp): BoardOpOutcome {
-  const { project, data, text } = openBoard(repoRoot);
+export function runBoardOp(repoRoot: string, yes: boolean, op: BoardOp, opened: OpenedBoard = openBoard(repoRoot)): BoardOpOutcome {
+  const { project, data, text } = opened;
   const result = op(data, todayIso());
   if (isOpError(result)) return { error: result.error, reasons: result.reasons };
 
@@ -563,11 +621,11 @@ function runBoardOp(repoRoot: string, yes: boolean, op: BoardOp): BoardOpOutcome
 }
 
 /** `--board` given, else the only non-archived board, else an error naming the choices. */
-function boardIdFor(data: BoardFile, wanted: string | undefined): string | OpError {
+export function boardIdFor(data: BoardFile, wanted: string | undefined): string | OpError {
   if (typeof wanted === 'string' && wanted.trim() !== '') return wanted.trim();
   const open = data.boards.filter((b) => !b.archived);
   if (open.length === 1) return open[0].id;
-  return { error: open.length === 0 ? `the file has no open board (${CMD_NAME} board add starts one)` : `the file has ${open.length} open boards; say which with --board <id> (${open.map((b) => b.id).join(', ')})`, reasons: [] };
+  return { error: open.length === 0 ? `the file has no open board (${CMD_NAME} board create <id> starts one)` : `the file has ${open.length} open boards; say which with --board <id> (${open.map((b) => b.id).join(', ')})`, reasons: [] };
 }
 
 /** `board remove`: one item (refused while another item depends on it or nests under it). */
@@ -593,6 +651,34 @@ export function archiveRepoBoard(repoRoot: string, boardId: string, archived: bo
 /** b443: `board delete`: an empty board (archived or not). */
 export function deleteRepoBoard(repoRoot: string, boardId: string, yes: boolean): BoardOpOutcome {
   return runBoardOp(repoRoot, yes, (d, today) => deleteBoard(d, boardId, { today }));
+}
+
+/**
+ * b446: `board docs rename <old> <new>`: every docs entry with path `old` (or under the folder `old`) renamed to `new`
+ * (renameDocPaths, ops.ts), ONE guarded write. When `new` is not on disk (yet) a note says so; not a refusal, the
+ * board may be fixed before the file is moved.
+ */
+export function renameRepoDocs(repoRoot: string, oldPath: string, newPath: string, yes: boolean): BoardOpOutcome {
+  return runBoardOp(repoRoot, yes, (d, today) => {
+    const r = renameDocPaths(d, oldPath, newPath, { today });
+    if (isOpError(r) || r.file === d) return r;
+    const to = cleanDocPath(newPath);
+    return fs.existsSync(path.join(repoRoot, to)) ? r : { ...r, lines: [...r.lines, `  note: '${to}' does not exist in the repo yet (fine if the file is moved after this)`] };
+  });
+}
+
+/**
+ * b220: `board create`: an empty board (the default groups), named `name` or its id. In a repo with no `.c4mp/` yet the
+ * dry run says so; --yes makes it (ensureInternalDir, as the first `board add` does) with the board file in it.
+ */
+export function createRepoBoard(repoRoot: string, boardId: string, name: string | undefined, yes: boolean): BoardOpOutcome {
+  const internalDir = requireProject(repoRoot).internalDir;
+  const fresh = !fs.existsSync(internalDir);
+  return runBoardOp(repoRoot, yes, (d, today) => {
+    const r = createBoard(d, boardId, name, { today });
+    if (isOpError(r) || !fresh) return r;
+    return { ...r, lines: [...r.lines, `  no ${path.basename(internalDir)}/ folder in this repo yet: --yes makes it (as ${CMD_NAME} init does) and writes the board file there`] };
+  });
 }
 
 /** `board group add`: a custom group on `board` (undefined = the only open board). */

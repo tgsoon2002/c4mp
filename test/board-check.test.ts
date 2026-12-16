@@ -1,13 +1,11 @@
 import { checkBoard, isOverdue } from '../src/board/check';
 import { parseBoard } from '../src/board/parse';
 import type { Board, BoardFile, BoardItem, Plan, PlanElement } from '../src/types';
+import { boardItem as item } from './helpers/boardItems';
 
 const TODAY = '2026-10-21';
 const UID = '00000000-0000-4000-8000-000000000001';
 
-function item(id: string, extra: Partial<BoardItem> = {}): BoardItem {
-  return { id, title: `T ${id}`, kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [], ...extra };
-}
 function board(id: string, items: BoardItem[], extra: Partial<Board> = {}): Board {
   return { id, name: id, items, ...extra };
 }

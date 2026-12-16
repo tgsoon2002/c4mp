@@ -1,4 +1,4 @@
-import Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import { CodeElement, FileCalls, FileOutline, ImportBinding, ImportMock, ImportUse, InstanceBinding, PathLiteral, PathParam, RawCall } from '../../types';
 import { log } from '../../log';
 import { MODULE_CALLER } from '../../constants';
@@ -10,7 +10,7 @@ import { shadowedRanges } from './scope';
 export { MODULE_CALLER };
 
 /** `a`, `a.b`, `this.b`, `a.b.c` as written; null when the callee is anything else (call result, computed access, ...). */
-function calleeName(fn: Parser.SyntaxNode | null): string | null {
+function calleeName(fn: SyntaxNode | null): string | null {
   if (!fn) return null;
   if (fn.type === 'identifier') return fn.text;
   if (fn.type !== 'member_expression') return null;
@@ -23,19 +23,19 @@ function calleeName(fn: Parser.SyntaxNode | null): string | null {
 }
 
 /** b682: the node of the called name, the last segment of `calleeName` (`old` in `a.b.old`); null when that is null. */
-function calleeNameNode(fn: Parser.SyntaxNode | null): Parser.SyntaxNode | null {
+function calleeNameNode(fn: SyntaxNode | null): SyntaxNode | null {
   if (!fn || calleeName(fn) === null) return null;
   return fn.type === 'identifier' ? fn : fn.childForFieldName('property');
 }
 
-function stringValue(node: Parser.SyntaxNode | null): string | null {
+function stringValue(node: SyntaxNode | null): string | null {
   return node?.type === 'string' ? node.text.slice(1, -1) : null;
 }
 
-const hasTypeKeyword = (n: Parser.SyntaxNode): boolean => n.children.some((c) => c.type === 'type');
+const hasTypeKeyword = (n: SyntaxNode): boolean => n.children.some((c) => c.type === 'type');
 
 /** `require('spec')` with one string argument: the spec; else null. */
-function requireSpec(value: Parser.SyntaxNode | null): string | null {
+function requireSpec(value: SyntaxNode | null): string | null {
   if (value?.type !== 'call_expression') return null;
   const fn = value.childForFieldName('function');
   const args = value.childForFieldName('arguments')?.namedChildren ?? [];
@@ -43,7 +43,7 @@ function requireSpec(value: Parser.SyntaxNode | null): string | null {
 }
 
 /** Top-level `const x = require('s')` / `const { a, b: c } = require('s')`: like `import * as x` / `import { a, b as c }`. */
-function requireBindings(stmt: Parser.SyntaxNode, out: ImportBinding[]): void {
+function requireBindings(stmt: SyntaxNode, out: ImportBinding[]): void {
   if (stmt.type !== 'lexical_declaration' && stmt.type !== 'variable_declaration') return;
   for (const d of stmt.namedChildren) {
     const spec = d.type === 'variable_declarator' ? requireSpec(d.childForFieldName('value')) : null;
@@ -61,7 +61,7 @@ function requireBindings(stmt: Parser.SyntaxNode, out: ImportBinding[]): void {
 }
 
 /** Names bound by the top-level `import` statements and `require` declarations (nothing deeper is walked). */
-function importBindings(root: Parser.SyntaxNode): ImportBinding[] {
+function importBindings(root: SyntaxNode): ImportBinding[] {
   const out: ImportBinding[] = [];
   for (const stmt of root.children) {
     requireBindings(stmt, out);
@@ -70,7 +70,7 @@ function importBindings(root: Parser.SyntaxNode): ImportBinding[] {
     const clause = stmt.children.find((c) => c.type === 'import_clause');
     if (!spec || !clause) continue;
     const allTypes = hasTypeKeyword(stmt);   // `import type { A } from ...`
-    const add = (local: string, imported: string, typeOnly: boolean, name?: Parser.SyntaxNode): void => {
+    const add = (local: string, imported: string, typeOnly: boolean, name?: SyntaxNode): void => {
       out.push({ local, imported, spec, ...(typeOnly && { typeOnly: true as const }), ...(name && { at: nodePosition(name) }) });
     };
     for (const part of clause.children) {
@@ -99,8 +99,8 @@ const FUNCTION_TYPES = new Set(['arrow_function', 'function_expression', 'functi
 /** An identifier under one of these is a type or the import itself, never a value use. */
 const NOT_VALUE_CONTEXT = new Set(['type_query', 'nested_type_identifier', 'import_statement']);
 
-const startLineOf = (n: Parser.SyntaxNode): number => n.startPosition.row + 1;
-const spansElement = (n: Parser.SyntaxNode, el: CodeElement): boolean =>
+const startLineOf = (n: SyntaxNode): number => n.startPosition.row + 1;
+const spansElement = (n: SyntaxNode, el: CodeElement): boolean =>
   startLineOf(n) === el.startLine && n.endPosition.row + 1 === el.endLine;
 
 /**
@@ -108,20 +108,20 @@ const spansElement = (n: Parser.SyntaxNode, el: CodeElement): boolean =>
  * function spanning the case (itself, or as the callee of `it.each(t)('x', fn)`) and sits in no such function.
  * The declaring call is not inside the case; the calls in its callback are.
  */
-function declaresCase(n: Parser.SyntaxNode, el: CodeElement): boolean {
+function declaresCase(n: SyntaxNode, el: CodeElement): boolean {
   if (startLineOf(n) !== el.startLine) return false;
   for (let p = n.parent; p; p = p.parent) if (FUNCTION_TYPES.has(p.type) && spansElement(p, el)) return false;
-  for (let c: Parser.SyntaxNode | null = n; c?.type === 'call_expression'; ) {
+  for (let c: SyntaxNode | null = n; c?.type === 'call_expression'; ) {
     const args = c.childForFieldName('arguments')?.namedChildren ?? [];
     if (args.some((a) => FUNCTION_TYPES.has(a.type) && spansElement(a, el))) return true;
-    const outer: Parser.SyntaxNode | null = c.parent;
+    const outer: SyntaxNode | null = c.parent;
     c = outer?.type === 'call_expression' && outer.childForFieldName('function')?.startIndex === c.startIndex ? outer : null;
   }
   return false;
 }
 
 /** The name a `require` declaration binds (`x` or a pattern name of `const { a: x } = require(...)`): not a use. */
-function bindsRequire(id: Parser.SyntaxNode): boolean {
+function bindsRequire(id: SyntaxNode): boolean {
   let n = id;
   while (n.parent && (n.parent.type === 'object_pattern' || n.parent.type === 'pair_pattern')) n = n.parent;
   const d = n.parent;
@@ -134,7 +134,7 @@ const DECLARING_FIELD = new Map([
   ['function_expression', 'name'], ['class_declaration', 'name'], ['class', 'name'], ['variable_declarator', 'name'],
   ['export_specifier', 'alias'],
 ]);
-const declaresName = (id: Parser.SyntaxNode): boolean => {
+const declaresName = (id: SyntaxNode): boolean => {
   const field = id.parent ? DECLARING_FIELD.get(id.parent.type) : undefined;
   return field !== undefined && id.parent!.childForFieldName(field)?.startIndex === id.startIndex;
 };
@@ -163,7 +163,7 @@ const TS_USE_RULES: UseRules = {
  * passed on. A callee is a call site (RawCall), not a use; type positions and declarations are never uses; a name
  * declared again in an inner scope is the local one there.
  */
-function nameUses(root: Parser.SyntaxNode, names: Set<string>): ImportUse[] {
+function nameUses(root: SyntaxNode, names: Set<string>): ImportUse[] {
   return collectNameUses(root, names, TS_USE_RULES);
 }
 
@@ -173,7 +173,7 @@ const PATH_LIKE = (v: string): boolean => v.length > 0 && v.length <= 260 && !v.
 const SPEC_PARENTS = new Set(['import_statement', 'export_statement', 'import_require_clause', 'literal_type']);
 
 /** True when string `n` is a module specifier: an import/export source, or the argument of `require`, `import()` or a mock. */
-function isModuleSpec(n: Parser.SyntaxNode): boolean {
+function isModuleSpec(n: SyntaxNode): boolean {
   const p = n.parent;
   if (!p) return false;
   if (SPEC_PARENTS.has(p.type)) return true;
@@ -216,10 +216,10 @@ function fileCallOf(callee: string | null, bindings: Map<string, ImportBinding>)
   return takesPath ? `${mod}.${chain.join('.')}` : null;
 }
 
-type Destination = { call: Parser.SyntaxNode; index: number } | { variable: Parser.SyntaxNode } | null;
+type Destination = { call: SyntaxNode; index: number } | { variable: SyntaxNode } | null;
 
 /** Where expression `n` goes: argument `index` of a call, or the value of a `const x = ...` it initialises, else null. */
-function destinationOf(n: Parser.SyntaxNode): Destination {
+function destinationOf(n: SyntaxNode): Destination {
   let c = n;
   while (c.parent && PASS_THROUGH.has(c.parent.type)) c = c.parent;
   const p = c.parent;
@@ -230,17 +230,36 @@ function destinationOf(n: Parser.SyntaxNode): Destination {
   return name?.type === 'identifier' ? { variable: name } : null;
 }
 
+/** b1176: the identifiers of a block by name, built once per block: a bundle has thousands of path-like strings in one
+ *  huge block, and reading the whole block once per string was quadratic (a minified typescript.js took over a minute). */
+type ScopeIdentifiers = Map<string, Map<string, SyntaxNode[]>>;
+
+function identifiersNamed(scope: SyntaxNode, name: string, memo: ScopeIdentifiers): SyntaxNode[] {
+  const key = `${scope.startIndex}:${scope.endIndex}`;
+  let byName = memo.get(key);
+  if (!byName) {
+    byName = new Map();
+    for (const id of scope.descendantsOfType('identifier')) {
+      const list = byName.get(id.text);
+      if (list) list.push(id);
+      else byName.set(id.text, [id]);
+    }
+    memo.set(key, byName);
+  }
+  return byName.get(name) ?? [];
+}
+
 /** The calls expression `n` is an argument of, directly or through the one variable it initialises (read in the
- *  variable's block; a redeclared name is not told apart). */
-function sinkCalls(n: Parser.SyntaxNode): { call: Parser.SyntaxNode; index: number }[] {
+ *  variable's block; a redeclared name is not told apart). `memo` (b1176) keeps each block's identifiers for the next call. */
+function sinkCalls(n: SyntaxNode, memo: ScopeIdentifiers = new Map()): { call: SyntaxNode; index: number }[] {
   const d = destinationOf(n);
   if (!d) return [];
   if ('call' in d) return [d];
   let scope = d.variable.parent;
   while (scope && scope.type !== 'statement_block' && scope.type !== 'program') scope = scope.parent;
-  const out: { call: Parser.SyntaxNode; index: number }[] = [];
-  for (const id of scope?.descendantsOfType('identifier') ?? []) {
-    if (id.text !== d.variable.text || id.startIndex === d.variable.startIndex) continue;
+  const out: { call: SyntaxNode; index: number }[] = [];
+  for (const id of scope ? identifiersNamed(scope, d.variable.text, memo) : []) {
+    if (id.startIndex === d.variable.startIndex) continue;
     const u = destinationOf(id);
     if (u && 'call' in u) out.push(u);
   }
@@ -248,7 +267,7 @@ function sinkCalls(n: Parser.SyntaxNode): { call: Parser.SyntaxNode; index: numb
 }
 
 /** The first file/path/process call among `sinks`, else null. */
-function fileSink(sinks: { call: Parser.SyntaxNode }[], bindings: Map<string, ImportBinding>): string | null {
+function fileSink(sinks: { call: SyntaxNode }[], bindings: Map<string, ImportBinding>): string | null {
   for (const s of sinks) {
     const call = fileCallOf(calleeName(s.call.childForFieldName('function')), bindings);
     if (call) return call;
@@ -263,13 +282,14 @@ function fileSink(sinks: { call: Parser.SyntaxNode }[], bindings: Map<string, Im
  * T26-8b (D22): each carries where it goes: the file/path/process call (`call`), else the other calls it is passed to
  * (`args`, candidate test helpers). A literal with neither is a data string.
  */
-function pathLiterals(root: Parser.SyntaxNode, bindings: Map<string, ImportBinding>): PathLiteral[] {
+function pathLiterals(root: SyntaxNode, bindings: Map<string, ImportBinding>): PathLiteral[] {
   const out: PathLiteral[] = [];
+  const memo: ScopeIdentifiers = new Map();
   for (const n of root.descendantsOfType(['string', 'template_string'])) {
     if (n.type === 'template_string' && n.namedChildren.some((c) => c.type === 'template_substitution')) continue;
     const value = n.text.slice(1, -1);
     if (!PATH_LIKE(value) || isModuleSpec(n)) continue;
-    const sinks = sinkCalls(n);
+    const sinks = sinkCalls(n, memo);
     const call = fileSink(sinks, bindings);
     const args = call ? [] : sinks.flatMap(({ call: c, index }) => {
       const callee = calleeName(c.childForFieldName('function'));
@@ -281,7 +301,7 @@ function pathLiterals(root: Parser.SyntaxNode, bindings: Map<string, ImportBindi
 }
 
 /** Simple parameter names of function node `fn` by position (null for a destructured or `this` parameter). */
-function paramNames(fn: Parser.SyntaxNode): (Parser.SyntaxNode | null)[] {
+function paramNames(fn: SyntaxNode): (SyntaxNode | null)[] {
   const single = fn.childForFieldName('parameter');
   if (single) return [single.type === 'identifier' ? single : null];
   return (fn.childForFieldName('parameters')?.namedChildren ?? []).filter((p) => p.type !== 'comment').map((p) => {
@@ -296,12 +316,13 @@ function paramNames(fn: Parser.SyntaxNode): (Parser.SyntaxNode | null)[] {
  * body, directly or through one local variable (`const full = path.join(root, rel)`). A test helper `read(rel)` then
  * makes `read('src/x.ts')` file reach. One level: a parameter passed on to another helper is not followed.
  */
-function pathParams(root: Parser.SyntaxNode, outline: FileOutline, bindings: Map<string, ImportBinding>): PathParam[] {
+function pathParams(root: SyntaxNode, outline: FileOutline, bindings: Map<string, ImportBinding>): PathParam[] {
   const fileCallLines = root.descendantsOfType('call_expression')
     .filter((c) => fileCallOf(calleeName(c.childForFieldName('function')), bindings) !== null).map(startLineOf);
   if (fileCallLines.length === 0) return [];
   const fns = root.descendantsOfType(FUNCTION_NODES);
   const out: PathParam[] = [];
+  const memo: ScopeIdentifiers = new Map();
   for (const el of outline.elements) {
     if ((el.kind !== 'function' && el.kind !== 'method') || !fileCallLines.some((l) => l >= el.startLine && l <= el.endLine)) continue;
     const fn = fns.find((n) => startLineOf(n) >= el.startLine && n.endPosition.row + 1 === el.endLine);
@@ -310,7 +331,7 @@ function pathParams(root: Parser.SyntaxNode, outline: FileOutline, bindings: Map
     paramNames(fn).forEach((param, index) => {
       if (!param) return;
       for (const id of body.descendantsOfType('identifier')) {
-        const call = id.text === param.text ? fileSink(sinkCalls(id), bindings) : null;
+        const call = id.text === param.text ? fileSink(sinkCalls(id, memo), bindings) : null;
         if (call) { out.push({ fn: el.name, index, call }); return; }
       }
     });
@@ -327,7 +348,7 @@ function pathParams(root: Parser.SyntaxNode, outline: FileOutline, bindings: Map
  * Also the value uses of imported names (`uses`), the mocked module specifiers (`mocks`) and the string literals that
  * may name a file (`pathLiterals`), each set when there are some.
  */
-export function extractCalls(tree: Parser.Tree, outline: FileOutline): FileCalls {
+export function extractCalls(tree: Tree, outline: FileOutline): FileCalls {
   const root = tree.rootNode;
   const sweep = createOwnerSweep(outline);
 

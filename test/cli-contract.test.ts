@@ -92,6 +92,7 @@ describe('b707: an unknown --format, --min-severity or --fail-on is refused', ()
     ['check --fail-on critcal', ['check', '--fail-on', 'critcal'], '--fail-on'],
     ['diff --format xml', ['diff', '--format', 'xml'], '--format'],
     ['diff --min-severity high', ['diff', '--min-severity', 'high'], '--min-severity'],
+    ['lsp --min-severity critcal', ['lsp', '--min-severity', 'critcal'], '--min-severity'],
   ])('%s: exit 1, the allowed values named, nothing on stdout', (_name, args, flag) => {
     const r = runCli([...args, '--repo', repo]);
     expect(r.status).toBe(1);
@@ -117,6 +118,7 @@ describe('b708: a bad number or date option is refused', () => {
     ['serve --port abc', ['serve', '--port', 'abc'], "--port must be a whole number of 0 or more, got 'abc'"],
     ['serve --port 70000', ['serve', '--port', '70000'], "--port must be 65535 or less, got '70000'"],
     ['serve --debounce soon', ['serve', '--debounce', 'soon'], "--debounce must be a whole number of 0 or more, got 'soon'"],
+    ['lsp --debounce soon', ['lsp', '--debounce', 'soon'], "--debounce must be a whole number of 0 or more, got 'soon'"],
   ])('%s: exit 1 with the reason, nothing written', (_name, args, message) => {
     const r = runCli([...args, '--repo', repo]);
     expect(r.stderr).toContain(message);
@@ -166,6 +168,78 @@ describe('b710: diff --a/--b with a file that is not a snapshot says so', () => 
     const r = runCli(['diff', '--a', good, '--b', good, '--format', 'json']);
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout).changes).toEqual([]);
+  }, SPAWN_TIMEOUT_MS);
+});
+
+describe('b1129: diff --a/--b says what --repo and an explicit --from/--to do', () => {
+  let good = '';
+  let repo = '';
+  beforeAll(() => {
+    const dir = tempDir('c4mp-b1129-');
+    repo = makeRepo('c4mp-b1129-repo-', { 'src/a.ts': 'export const a = 1;\n' });
+    expect(runCli(['snapshot', '--repo', repo, '--out', path.join(dir, 'good')]).status).toBe(0);
+    good = path.join(dir, 'good', 'snapshot.json');
+  }, SPAWN_TIMEOUT_MS);
+
+  const fileDiff = (extra: string[]) =>
+    runCli(['diff', '--a', good, '--b', good, '--format', 'json', ...extra]);
+
+  it('--a/--b alone: no note, stdout is the diff JSON', () => {
+    const r = fileDiff([]);
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe('');
+    expect(JSON.parse(r.stdout).changes).toEqual([]);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('--a/--b with --repo: one stderr note, stdout JSON still parses, exit unchanged', () => {
+    const r = fileDiff(['--repo', repo]);
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe(
+      'note: --a and --b compare the two files; --repo only gives the config (its stored snapshots are not read)\n',
+    );
+    expect(JSON.parse(r.stdout).changes).toEqual([]);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('--a/--b with an explicit --from: the note says it is ignored, and the ref is not resolved', () => {
+    const r = fileDiff(['--from', 'deadbeef']);
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe('note: --a and --b compare the two files; --from is ignored\n');
+    expect(JSON.parse(r.stdout).changes).toEqual([]);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('--a/--b with an explicit --to: the note says it is ignored', () => {
+    const r = fileDiff(['--to', 'oldest']);
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe('note: --a and --b compare the two files; --to is ignored\n');
+    expect(JSON.parse(r.stdout).changes).toEqual([]);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('--a/--b with both --from and --to: one note names both', () => {
+    const r = fileDiff(['--from', 'deadbeef', '--to', 'latest']);
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe('note: --a and --b compare the two files; --from and --to are ignored\n');
+    expect(JSON.parse(r.stdout).changes).toEqual([]);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('--a/--b with --repo and --from: one note says both what --repo does and that --from is ignored', () => {
+    const r = fileDiff(['--repo', repo, '--from', 'deadbeef']);
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe(
+      'note: --a and --b compare the two files; --repo only gives the config (its stored snapshots are not read); --from is ignored\n',
+    );
+    expect(JSON.parse(r.stdout).changes).toEqual([]);
+  }, SPAWN_TIMEOUT_MS);
+
+  it.each([
+    ['only --a', '--a'],
+    ['only --b', '--b'],
+  ])('%s with --repo is an error instead of a stored-snapshot diff', (_name, flag) => {
+    const r = runCli(['diff', flag, good, '--repo', repo]);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toBe(
+      'error: invalid: Give both --a and --b to compare snapshot files; with only one, --repo compares stored snapshots and the file is ignored\n',
+    );
   }, SPAWN_TIMEOUT_MS);
 });
 
@@ -300,6 +374,22 @@ describeNotRoot('b723: a write into a read-only .c4mp names the file, through th
     }
   }, SPAWN_TIMEOUT_MS);
 
+  // b1115: a read-only FILE in a writable folder is the user's lock; the atomic write used to rename over it (exit 0).
+  it('b1115: board add with board.json chmod 0444 (folder writable): exit 1, permission denied, the board is unchanged', () => {
+    const boardFile = path.join(c4mp, 'projects', 'rofix', 'board', 'board.json');
+    const before = fs.readFileSync(boardFile, 'utf8');
+    fs.chmodSync(boardFile, 0o444);
+    try {
+      const r = runCli(['board', 'add', '--repo', repo, '--title', 'T3', '--kind', 'task', '--board', 'main', '--yes']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(new RegExp(`^error: cannot write ${escape(boardFile)}: permission denied\\n$`));
+      expect(fs.readFileSync(boardFile, 'utf8')).toBe(before);
+      expect(fs.statSync(boardFile).mode & 0o777).toBe(0o444);
+    } finally {
+      fs.chmodSync(boardFile, 0o644);
+    }
+  }, SPAWN_TIMEOUT_MS);
+
   // SV2 (b678): apply-layout goes through the plan write gate, so its read-only text is the gate's (like `plan set`).
   it('plan apply-layout: exit 1, `error: rolled-back: ` with permission denied, no temp file named, plan unchanged', () => {
     const planFile = path.join(c4mp, 'projects', 'rofix', 'plan', 'architecture.c4');
@@ -315,5 +405,103 @@ describeNotRoot('b723: a write into a read-only .c4mp names the file, through th
     } finally {
       setWritable(c4mp, true);
     }
+  }, SPAWN_TIMEOUT_MS);
+});
+
+// Stress run 3 (b540 env_debug_with_json): log() wrote debug lines with console.log, so they broke JSON on stdout.
+describe('b745: with the debug variable set, debug lines go to stderr and stdout stays byte-identical', () => {
+  let repo = '';
+  const noDebug = (): NodeJS.ProcessEnv => {
+    const env = { ...process.env };
+    delete env.C4MP_DEBUG;
+    delete env.C4PM_DEBUG;
+    return env;
+  };
+  beforeAll(() => {
+    repo = makeRepo('c4mp-b745-', missingCodePlan(1));
+  });
+
+  it.each([
+    ['check --format json', ['check', '--format', 'json'], 'C4MP_DEBUG'],
+    ['check --format json', ['check', '--format', 'json'], 'C4PM_DEBUG'],
+    ['config show', ['config', 'show'], 'C4MP_DEBUG'],
+    ['config show', ['config', 'show'], 'C4PM_DEBUG'],
+  ])('%s with %s=*: valid JSON on stdout, the same as without it; debug lines on stderr', (_name, args, name) => {
+    const plain = runCli([...args, '--repo', repo], { env: noDebug() });
+    const debug = runCli([...args, '--repo', repo], { env: { ...noDebug(), [name]: '*' } });
+    expect(() => JSON.parse(plain.stdout)).not.toThrow();
+    expect(debug.stdout).toBe(plain.stdout);
+    expect(debug.status).toBe(plain.status);
+    expect(plain.stderr).not.toMatch(/^\[\w[\w-]*\] /m);
+    expect(debug.stderr).toMatch(/^\[\w[\w-]*\] /m);
+  }, SPAWN_TIMEOUT_MS);
+});
+
+// Stress4 failing/b531: no-error-prefix (b732) and raw-fs-errors (b736), the repro cases through the built CLI
+describe('b732: diff, history and the other snapshot commands print `error: <code>: <message>`', () => {
+  let repo = '';
+  let store = '';
+  beforeAll(() => {
+    repo = makeRepo('c4mp-b732-', { 'src/a.ts': 'export const a = 1;\n' });
+    store = tempDir('c4mp-b732-store-');
+    expect(runCli(['snapshot', '--repo', repo, '--out', tempDir('c4mp-b732-out-'), '--save', '--store', store]).status).toBe(0);
+  }, SPAWN_TIMEOUT_MS);
+
+  it.each([
+    ['a hash with no snapshot', ['--from', 'deadbeef'], 'error: not-found: no snapshot for commit deadbeef: run c4mp history\n'],
+    ['an uppercase hash with no snapshot', ['--from', 'ABCDEF0'], 'error: not-found: no snapshot for commit ABCDEF0: run c4mp history\n'],
+    ['a date that does not exist', ['--from', '2026-02-30'], 'error: invalid: not a real date: 2026-02-30\n'],
+    ['a month that does not exist', ['--from', '2026-13-45'], 'error: invalid: not a real date: 2026-13-45\n'],
+    ['a date before the oldest snapshot', ['--from', '2000-01-01'], /^error: not-found: no snapshot on or before 2000-01-01: the oldest is \S+\n$/],
+    ['a branch name', ['--from', 'main'], /^error: invalid: Unknown snapshot ref 'main': use prev, latest, oldest, a snapshot id, a commit hash prefix \(4-40 hex digits\) or a date YYYY-MM-DD; branch and tag names \(and HEAD\) are not refs\n {2}- newest snapshots: \S+\n$/],
+    ['HEAD', ['--from', 'HEAD'], /^error: invalid: Unknown snapshot ref 'HEAD': use prev/],
+  ])('diff --from: %s', (_name, args, want) => {
+    const r = runCli(['diff', '--repo', repo, '--store', store, ...args]);
+    expect([r.status, r.stdout]).toEqual([1, '']);
+    if (typeof want === 'string') expect(r.stderr).toBe(want);
+    else expect(r.stderr).toMatch(want);
+  }, SPAWN_TIMEOUT_MS);
+
+  it.each([
+    ['diff, empty store', ['diff', '--repo', '<repo>', '--store', '<empty>'], 'error: not-found: no snapshots yet: run c4mp history\n'],
+    ['diff without --b or --repo', ['diff', '--a', '/nonexistent.json'], 'error: invalid: Either --a and --b, or --repo must be specified\n'],
+    ['history --max abc', ['history', '--repo', '<repo>', '--max', 'abc'], "error: invalid: --max must be a whole number of 1 or more, got 'abc'\n"],
+  ])('%s', (_name, args, want) => {
+    const empty = tempDir('c4mp-b732-empty-');
+    const r = runCli(args.map((a) => (a === '<repo>' ? repo : a === '<empty>' ? empty : a)));
+    expect([r.status, r.stdout, r.stderr]).toEqual([1, '', want]);
+  }, SPAWN_TIMEOUT_MS);
+});
+
+describe('b736: diff names the file and a plain reason instead of raw fs text', () => {
+  let dir = '';
+  let good = '';
+  beforeAll(() => {
+    dir = tempDir('c4mp-b736-');
+    const repo = makeRepo('c4mp-b736-repo-', { 'src/a.ts': 'export const a = 1;\n' });
+    expect(runCli(['snapshot', '--repo', repo, '--out', path.join(dir, 'good')]).status).toBe(0);
+    good = path.join(dir, 'good', 'snapshot.json');
+  }, SPAWN_TIMEOUT_MS);
+
+  it.each([
+    ['--a is a folder', () => path.join(dir, 'good'), (a: string) => `cannot read ${a}: it is a folder`],
+    ['--a does not exist', () => path.join(dir, 'nope.json'), (a: string) => `cannot read ${a}: no such file`],
+  ])('diff %s: exit 1, `error: invalid: cannot read <file>: <reason>`', (_name, fileA, reason) => {
+    const a = fileA();
+    const r = runCli(['diff', '--a', a, '--b', good]);
+    expect([r.status, r.stdout, r.stderr]).toEqual([1, '', `error: invalid: ${reason(a)}\n`]);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('diff --write into a missing folder: writeError text, nothing written; into a real folder: the file', () => {
+    const out = tempDir('c4mp-b736-write-');
+    const missing = path.join(out, 'no', 'such', 'out.txt');
+    const bad = runCli(['diff', '--a', good, '--b', good, '--write', missing]);
+    expect([bad.status, bad.stdout, bad.stderr]).toEqual([1, '', `error: invalid: cannot write ${missing}: folder does not exist\n`]);
+    expect(fs.existsSync(path.join(out, 'no'))).toBe(false);
+    const ok = path.join(out, 'out.json');
+    const r = runCli(['diff', '--a', good, '--b', good, '--format', 'json', '--write', ok]);
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, '', '']);
+    expect(JSON.parse(fs.readFileSync(ok, 'utf8')).changes).toEqual([]);
+    expect(fs.readdirSync(out)).toEqual(['out.json']);
   }, SPAWN_TIMEOUT_MS);
 });

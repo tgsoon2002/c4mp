@@ -105,12 +105,18 @@ export interface StoreText { text: string; fqn: string; records: number; fields:
  * (e.g. a metadata key that is not a c4 ident); nothing is half-applied because the caller keeps the old text.
  * `at` (W5, b301; from addTargetOf): the store goes into the container's `extend` block number `at.extendIndex` of this
  * text; its records and fields go under the store's fqn as always.
+ * `mintUid` (b1098): the uid of each new element from its fqn. The default is random. `plan generate --view storage`
+ * passes a derived minter so the dry run and `--yes` write the same uids. Callers that are not a dry-run command keep
+ * the default.
  */
-export function addStoreText(fileText: string, containerFqn: string, store: NewStore, at?: { extendIndex: number }): StoreText {
+export function addStoreText(
+  fileText: string, containerFqn: string, store: NewStore, at?: { extendIndex: number }, mintUid: (fqn: string) => string = () => newUid(),
+): StoreText {
   let text = fileText;
   let fields = 0;
   const add = (parentFqn: string, spec: AddElementSpec, where?: { extendIndex: number }): string => {
-    const r = addElementText(text, parentFqn, { ...spec, metadata: [[UID_KEY, newUid()], ...(spec.metadata ?? [])] }, where);
+    const fqn = `${parentFqn}.${spec.id}`;
+    const r = addElementText(text, parentFqn, { ...spec, metadata: [[UID_KEY, mintUid(fqn)], ...(spec.metadata ?? [])] }, where);
     if (!r.changed) throw new Error(`could not insert ${spec.id} under ${parentFqn} (text not editable)`);
     text = r.text;
     return r.fqn;

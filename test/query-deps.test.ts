@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import * as vm from 'vm';
 import { loadQueryContext } from '../src/query/context';
@@ -8,8 +7,10 @@ import { depsOf } from '../src/query/deps';
 import { getModel } from '../src/query/elements';
 import { QueryError } from '../src/query/errors';
 import { loadPanelScripts } from './helpers/panelScripts';
+import { folderClaimRepo } from './helpers/folderClaimRepo';
+import { el, all, text, panelDocument, type FakeEl } from './helpers/viewer-harness';
+import { fixture, copyFixture } from './helpers/fixtures';
 
-const FIX = path.join(__dirname, 'fixtures');
 const PLAN = `specification {
   element system
   element container
@@ -30,53 +31,23 @@ model {
 
 /** sample (folder mode) + a cross-container import (web -> api/lib) + a plan with three relations: the second ends at a plan-only container (placed since EXT-1), the third at an element that does not exist (not placed). */
 function sampleWithPlan(): QueryContext {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-qdeps-'));
-  fs.cpSync(path.join(FIX, 'sample'), repo, { recursive: true });
+  const repo = copyFixture('sample', 'c4pm-qdeps-');
   fs.writeFileSync(path.join(repo, 'web/src/components/Api.ts'), "import { log } from '../../../api/src/lib/log';\nexport const x = log;\n");
   fs.writeFileSync(path.join(repo, 'architecture.c4'), PLAN);
   return loadQueryContext(repo);
 }
 
-// ---- the viewer's own numbers: real viewer/panel.js in a vm with a minimal fake DOM (as test/viewer-panel-deps.test.ts) ----
-interface El { children: El[]; _classes: Set<string>; _text: string; nodeType?: number; [k: string]: any }
-function el(): El {
-  const e: El = {
-    children: [], _classes: new Set(), _text: '', style: {}, title: '',
-    appendChild(c: El) { e.children.push(c); return c; },
-    addEventListener() {}, focus() {},
-    classList: { add: (c: string) => { e._classes.add(c); } },
-    get className() { return [...e._classes].join(' '); },
-    set className(v: string) { e._classes = new Set(v.split(/\s+/).filter(Boolean)); },
-    get textContent() { return e._text; },
-    set textContent(v: string) { e._text = String(v); e.children = []; },
-    get innerHTML() { return ''; },
-    set innerHTML(_v: string) { e.children = []; },
-  };
-  return e;
-}
-const findAll = (root: El, pred: (e: El) => boolean, out: El[] = []): El[] => {
-  for (const c of root.children) { if (pred(c)) out.push(c); findAll(c, pred, out); }
-  return out;
-};
-const textOf = (e: El): string =>
-  [e._text, ...e.children.map((c) => (c.nodeType === 3 ? c._text : textOf(c)))].join(' ').replace(/\s+/g, ' ').trim();
-
+// ---- the viewer's own numbers: real viewer/panel.js in a vm with the shared fake DOM (as test/viewer-panel-deps.test.ts) ----
 /** What the panel shows for node `id`: chips of "Depends on" / "Used by" as sorted "Name ×N" lists. */
 function panelChips(ctx: QueryContext, id: string): { out: string[]; in: string[] } {
   const data = JSON.parse(JSON.stringify(getModel(ctx)));
-  const panel = el();
-  const els: Record<string, El> = { panel, search: el(), 'search-results': el(), legend: el() };
+  const panel = el('div');
+  const els: Record<string, FakeEl> = { panel, search: el('input'), 'search-results': el('div'), legend: el('div') };
   let onSelect: (n: unknown) => void = () => {};
   const sandbox: Record<string, any> = {
     console: { ...console, debug: () => {}, warn: () => {}, log: () => {} },
     Set, Map, Array, Object, String, Number, JSON, Math, RegExp,
-    document: {
-      getElementById: (i: string) => els[i] ?? null,
-      createElement: () => el(),
-      createTextNode: (t: string) => { const n = el(); n.nodeType = 3; n._text = t; return n; },
-      head: el(),
-      addEventListener: () => {},
-    },
+    document: panelDocument(els),
     getComputedStyle: () => ({ getPropertyValue: () => '#888' }),
   };
   sandbox.window = sandbox;
@@ -91,8 +62,8 @@ function panelChips(ctx: QueryContext, id: string): { out: string[]; in: string[
   const find = (n: any): any => (n.id === id ? n : [...(n.subregions ?? []), ...n.children].map(find).find(Boolean));
   onSelect(find(data.root));
   const chips = (label: string): string[] => {
-    const sec = findAll(panel, (e) => e.className === 'pn-section').find((s) => s.children[0] && textOf(s.children[0]) === label);
-    return sec ? findAll(sec, (e) => e.className.includes('pn-dep-chip')).map(textOf).sort() : [];
+    const sec = all(panel, (e) => e.className === 'pn-section').find((s) => s.children[0] && text(s.children[0]) === label);
+    return sec ? all(sec, (e) => e.className.includes('pn-dep-chip')).map(text).sort() : [];
   };
   return { out: chips('Depends on'), in: chips('Used by') };
 }
@@ -141,7 +112,7 @@ describe('depsOf', () => {
   });
 
   // Phase 28 LK-D: layers-claim has a container with two layers (logic, data) and a container without layers (web).
-  const layered = loadQueryContext(path.join(FIX, 'layers-claim'));
+  const layered = loadQueryContext(fixture('layers-claim'));
 
   it.each([
     ['sample + plan', ctx, 8, 'api/routes', ['Lib ×1', 'Services ×1']],
@@ -169,7 +140,7 @@ describe('depsOf', () => {
   });
 
   it('phofast (plan with links absent): relations the map cannot place are reported, not dropped', () => {
-    const pho = loadQueryContext(path.join(FIX, 'phofast'));
+    const pho = loadQueryContext(fixture('phofast'));
     const r = depsOf(pho, 'phofast.web');
     expect(r.level).toBe('container');
     // EXT-1: these three end at plan-only nodes, so the map places them (declared); nothing is left unplaced
@@ -182,12 +153,12 @@ describe('depsOf', () => {
   });
 
   it('level4 component without any edge', () => {
-    const r = depsOf(loadQueryContext(path.join(FIX, 'level4')), 'billing');
+    const r = depsOf(loadQueryContext(fixture('level4')), 'billing');
     expect(r).toMatchObject({ level: 'component', uses: [], usedBy: [], declared: [], unresolvedDeclared: [] });
   });
 
   it('errors: not-found (with candidates), ambiguous (with candidates), invalid (system)', () => {
-    const pho = loadQueryContext(path.join(FIX, 'phofast'));
+    const pho = loadQueryContext(fixture('phofast'));
     const err = (fn: () => unknown): QueryError => {
       try { fn(); } catch (e) { return e as QueryError; }
       throw new Error('expected a QueryError');
@@ -203,5 +174,30 @@ describe('depsOf', () => {
     expect(amb.candidates!.every((c) => c.split(' | ').length === 3)).toBe(true);
     const sys = err(() => depsOf(ctx, 'sample-shop'));
     expect(sys.code).toBe('invalid');
+  });
+
+  describe('a folder path (b902b)', () => {
+    const made = folderClaimRepo();
+    const ctx = loadQueryContext(made.repo);
+
+    it('a claimed folder works like its element and says so', () => {
+      const viaFolder = depsOf(ctx, 'api/src/');
+      expect(viaFolder).toEqual({ ...depsOf(ctx, 'shop.api.orders'), resolvedFrom: 'fqn', viaFolder: 'api/src' });
+      expect(depsOf(ctx, 'api/src/deep/more').id).toBe('shop.api.orders');
+      expect(depsOf(ctx, 'api/src/data').id).toBe('shop.api.store');
+    });
+
+    it('a folder that nothing claims is still not-found with candidates', () => {
+      let err: QueryError | undefined;
+      try { depsOf(ctx, 'docs'); } catch (e) { err = e as QueryError; }
+      expect(err).toBeInstanceOf(QueryError);
+      expect(err!.code).toBe('not-found');
+      expect(err!.candidates!.length).toBeGreaterThan(0);
+      expect(err!.candidates!.length).toBeLessThanOrEqual(5);
+    });
+
+    it('without a folder input the result has no viaFolder key', () => {
+      expect(Object.keys(depsOf(ctx, 'shop.api.orders'))).not.toContain('viaFolder');
+    });
   });
 });

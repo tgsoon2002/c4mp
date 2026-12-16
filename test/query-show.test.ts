@@ -1,18 +1,12 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { loadQueryContext, openQueryBase } from '../src/query/context';
 import { QueryError } from '../src/query/errors';
 import { showTarget } from '../src/query/show';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { copyFixture } from './helpers/fixtures';
 
-const FIX = path.join(__dirname, 'fixtures');
 const SERVICE = 'api/src/services/orderService.ts';
-
-function copyFixture(name: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-show-'));
-  fs.cpSync(path.join(FIX, name), dir, { recursive: true });
-  return fs.realpathSync(dir);
-}
 
 function catchQueryError(fn: () => unknown): QueryError {
   try {
@@ -36,9 +30,8 @@ describe('showTarget', () => {
   const file = (rel: string): string => path.join(repo, rel);
 
   beforeAll(() => {
-    repo = copyFixture('sample');
-    outside = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-show-out-'));
-    fs.writeFileSync(path.join(outside, 'secret.ts'), 'export const SECRET = 1;\n');
+    repo = copyFixture('sample', 'c4pm-show-');
+    outside = makeTree(tmpDir('c4pm-show-out-'), { 'secret.ts': 'export const SECRET = 1;\n' });
     // 500-line file for truncation, CRLF file for line-ending handling.
     fs.writeFileSync(file('api/src/big.ts'), Array.from({ length: 500 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n');
     fs.writeFileSync(file('api/src/crlf.ts'), 'export function a() {\r\n  return 1;\r\n}\r\n');
@@ -214,14 +207,44 @@ describe('showTarget', () => {
   });
 });
 
+describe('showTarget: values (b681)', () => {
+  const V_TS = ['export const TOOLS = [', "  'a',", '];', 'export const h = defineLanguage({', '  id: 1,', '});', 'export type Same = string;', 'export const Same = 1;', 'export function f() {}', ''].join('\n');
+
+  const repoWith = (files: Record<string, string>): string => makeTree(tmpDir('c4pm-show-v-'), files);
+
+  it('show file#TOOLS prints the whole statement lines, elementKind value, owner = file owner, no tests, no how', () => {
+    const c = loadQueryContext(repoWith({ 'src/v.ts': V_TS }));
+    const r = showTarget(c, 'src/v.ts#TOOLS');
+    expect(r).toMatchObject({ targetKind: 'element', name: 'TOOLS', elementKind: 'value', startLine: 1, endLine: 3, code: ["export const TOOLS = [", "  'a',", '];'] });
+    expect(r.owner).toEqual(showTarget(c, 'src/v.ts').owner);
+    expect(r.how).toBeUndefined();
+    expect(r.tests).toBeUndefined();
+  });
+
+  it('show of an exported call value (multi-line) starts at the export line', () => {
+    const r = showTarget(loadQueryContext(repoWith({ 'src/v.ts': V_TS })), 'src/v.ts#h');
+    expect(r).toMatchObject({ elementKind: 'value', startLine: 4, endLine: 6 });
+  });
+
+  it('claim mode: a value shows with the file owner and nothing throws', () => {
+    const plan = "specification {\n  element component\n}\nmodel {\n  core = component 'Core' {\n    link ../src/v.ts#f\n  }\n}\n";
+    const c = loadQueryContext(repoWith({ 'src/v.ts': V_TS, 'c4/plan.c4': plan }));
+    expect(c.claimMode).toBe(true);
+    expect(showTarget(c, 'src/v.ts#TOOLS').owner).toEqual(showTarget(c, 'src/v.ts').owner);
+  });
+
+  it('a name that is both a type and a value shows the type; name#2 shows the value', () => {
+    const c = loadQueryContext(repoWith({ 'src/v.ts': V_TS }));
+    expect(showTarget(c, 'src/v.ts#Same')).toMatchObject({ elementKind: 'type', startLine: 7 });
+    expect(showTarget(c, 'src/v.ts#Same#2')).toMatchObject({ elementKind: 'value', startLine: 8 });
+  });
+});
+
 describe('showTarget: nested function (b782)', () => {
   it('shows outer.inner; the bare name is not-found', () => {
-    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-show-n-')));
-    fs.mkdirSync(path.join(dir, 'src'));
-    fs.writeFileSync(
-      path.join(dir, 'src/n.ts'),
-      'export function outer(): number {\n  function inner(b: number): number {\n    return b * 2;\n  }\n  return inner(1);\n}\n',
-    );
+    const dir = makeTree(tmpDir('c4pm-show-n-'), {
+      'src/n.ts': 'export function outer(): number {\n  function inner(b: number): number {\n    return b * 2;\n  }\n  return inner(1);\n}\n',
+    });
     const nctx = loadQueryContext(dir);
     expect(showTarget(nctx, 'src/n.ts#outer.inner')).toMatchObject({
       path: 'src/n.ts', targetKind: 'element', name: 'outer.inner', elementKind: 'function', startLine: 2, endLine: 4,

@@ -1,8 +1,7 @@
-import { parseC4 } from '../src/plan/parser';
 import { buildViewModel } from '../src/view/model';
-import { buildSnapshot } from '../src/snapshot/build';
 import { mapNodeToElement } from '../src/c4/applyLayout';
-import type { Plan, BuildInput, FileOutline, SnapshotMeta, ViewNode } from '../src/types';
+import type { ViewNode } from '../src/types';
+import { planFrom, snapshotFor, container, fn, outline, allNodes } from './helpers/viewModelBuild';
 
 // b27: the system fqn equals the container's scan id ('files-demo'), so a node id lookup matches the system first.
 const SYSTEM_UID = '2035e9a9-0000-4000-8000-000000000001';
@@ -27,23 +26,10 @@ const C4_TEXT = [
   '}',
 ].join('\n');
 
-const OUTLINES: FileOutline[] = [
-  { file: 'src/util.ts', lineCount: 10, parseError: false, elements: [{ name: 'formatDate', kind: 'function', startLine: 1, endLine: 5, lineCount: 5 }] },
-];
-const meta = { tool: 'c4pm@0.1.0', repoPath: '/test/repo', repoName: 'files-demo', createdAt: '2026-01-01T00:00:00.000Z', git: null } as SnapshotMeta;
-
-function findKind(n: ViewNode, kind: string): ViewNode | undefined {
-  if (n.kind === kind) return n;
-  for (const c of n.children) {
-    const f = findKind(c, kind);
-    if (f) return f;
-  }
-  return undefined;
-}
+const findKind = (root: ViewNode, kind: string) => allNodes(root).find((n) => n.kind === kind);
 
 describe('container node keeps its own plan element when the system shares its id (b27)', () => {
-  const r = parseC4(C4_TEXT, 'arch.c4');
-  const plan: Plan = { files: ['arch.c4'], elements: r.elements, relations: r.relations, issues: r.issues };
+  const plan = planFrom(C4_TEXT, 'arch.c4');
 
   it('mapNodeToElement with a kind picks the element of that kind', () => {
     const idOf = (kind?: string) => {
@@ -56,12 +42,11 @@ describe('container node keeps its own plan element when the system shares its i
   });
 
   it('claim-mode view model: container and system get their own uid and meta', () => {
-    const input: BuildInput = {
-      meta,
-      containers: [{ id: 'files-demo', name: 'files-demo', path: '.', tech: 'Node.js', manifest: 'package.json' }],
-      components: [], outlines: OUTLINES, imports: [], componentEdges: [], fileEdges: [],
-    };
-    const model = buildViewModel(buildSnapshot(input, plan), 's', plan);
+    const snap = snapshotFor(plan, {
+      meta: { repoName: 'files-demo' }, containers: [container('files-demo', 'files-demo')],
+      outlines: [outline('src/util.ts', [fn('formatDate', 1, 5)], 10)],
+    });
+    const model = buildViewModel(snap, 's', plan);
     const sys = findKind(model.root, 'system')!;
     const con = findKind(model.root, 'container')!;
     expect(sys.uid).toBe(SYSTEM_UID);

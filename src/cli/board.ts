@@ -17,8 +17,12 @@ import { addBoardItem, addBoardItemOutcome, applyBoardChange, linkBoardItem, set
 import type { BoardChange, UnresolvedTarget } from '../services/boardEdit';
 import { registerBoardRead } from './boardRead';
 import { registerBoardWrite } from './boardWrite';
+import { registerBoardApply } from './boardApply';
+import { registerBoardQuickAdd } from './boardQuickAdd';
 import { runBulkAdd } from './boardBulk';
 import { NO_BOARD_MESSAGE, NO_PLAN_MESSAGE, formatBoardItemLine, runGuardedWrite } from './common';
+import { COMMIT_FLAGS, COMMIT_TEXT, commitAsked, commitBoardFile, commitMessage, commitNeedsYes, printCommitReport } from './boardCommit';
+import { errorText } from '../util/text';
 
 type Opts = Record<string, unknown>;
 
@@ -81,32 +85,49 @@ function guarded(body: () => void): void {
   try {
     body();
   } catch (err) {
-    fail(err instanceof Error ? err.message : String(err));
+    fail(errorText(err));
   }
 }
 
-/** Print what would change, and write only with --yes (Board editing: the guarded writer). */
-function commit(change: BoardChange, yes: boolean): void {
+/**
+ * Print what would change, and write only with --yes (Board editing: the guarded writer). b1166: with --commit the
+ * written board file is then git-committed alone (boardCommit.ts); a failed commit keeps the write and sets exit 1.
+ */
+function commit(change: BoardChange, opts: Opts, command: string, subject: string, minted?: unknown[]): void {
   for (const l of change.lines) console.log(l);
-  if (!yes) {
+  if (opts.yes !== true) {
     console.log('dry run: nothing written. Add --yes to apply.');
     return;
   }
   applyBoardChange(change);
   console.log(change.done);
+  if (!commitAsked(opts)) return;
+  const c = commitBoardFile(change.write.path, change.write.changed, commitMessage(opts, command, subject, minted));
+  printCommitReport(c.report);
+  if (c.code !== 0) process.exitCode = c.code;
+}
+
+/** b1166: --commit without --yes is refused before anything is read. True = refused (printed, exit 1). */
+function refusedCommit(opts: Opts): boolean {
+  const message = commitNeedsYes(opts);
+  if (message) fail(message);
+  return message !== null;
 }
 
 
 // ---------- add ----------
 
 function runAdd(opts: Opts): void {
+  if (refusedCommit(opts)) return;
   const repoRoot = path.resolve(opts.repo as string);
-  commit(addBoardItem(repoRoot, { ...opts, tags: tagsOf(opts) }), !!opts.yes);
+  const change = addBoardItem(repoRoot, { ...opts, tags: tagsOf(opts) });
+  commit(change, opts, 'board add', JSON.stringify(change.item.title), [{ id: change.item.id }]);
 }
 
 // ---------- set ----------
 
 function runSet(id: string, opts: Opts): void {
+  if (refusedCommit(opts)) return;
   const repoRoot = path.resolve(opts.repo as string);
   const change = setBoardItem(repoRoot, id, { ...opts, tags: tagsOf(opts) });
   if (change.kind === 'nothing') {
@@ -114,7 +135,7 @@ function runSet(id: string, opts: Opts): void {
     console.log('nothing to change');
     return;
   }
-  commit(change, !!opts.yes);
+  commit(change, opts, 'board set', id);
 }
 
 // ---------- link / unlink ----------
@@ -138,6 +159,7 @@ export function printUnresolved(target: string, u: UnresolvedTarget): void {
 }
 
 function runLink(id: string, target: string, opts: Opts, unlink: boolean): void {
+  if (refusedCommit(opts)) return;
   const repoRoot = path.resolve(opts.repo as string);
   const change = linkBoardItem(repoRoot, id, target, unlink);
   if (change.kind === 'unresolved') return printUnresolved(target, change);
@@ -145,7 +167,7 @@ function runLink(id: string, target: string, opts: Opts, unlink: boolean): void 
     console.log('nothing to change');
     return;
   }
-  commit(change, !!opts.yes);
+  commit(change, opts, unlink ? 'board unlink' : 'board link', `${id} ${target}`);
 }
 
 /** Register `c4mp board` and its subcommands. Call before the summary loop in bin/cli.ts. */
@@ -174,7 +196,7 @@ export function registerBoardCommands(program: Command): void {
       try {
         runList(opts);
       } catch (err) {
-        fail(err instanceof Error ? err.message : String(err));
+        fail(errorText(err));
       }
     });
   addExamples(listCmd, [
@@ -193,14 +215,14 @@ export function registerBoardCommands(program: Command): void {
     )
     .option('--title <text>', 'item title (required without --from-file)')
     .option('--kind <kind>', `${BOARD_KINDS.join(', ')} (required without --from-file)`)
-    .option('--from-file <path>', 'create many items from a JSON file {"items": [...]}; other item options are not allowed')
+    .option('--from-file <path>', 'create many items from a JSON file {"items": [...]}; an item may carry "ref": "x" and later items name it "@x" ("@prev": the item before) in parent and dependsOn; other item options are not allowed')
     .option('--json', 'print one JSON object instead of text (the new ids are under "minted")')
     .option('--board <id>', 'board to add to (required when the file has more than one; a new id creates the board)')
     .option('--board-name <name>', 'display name for a board created by --board (default: the id)')
     .option('--status <status>', 'planned, in-progress, done or abandoned', 'planned')
     .option('--owner <owner>', 'who owns the item')
-    .option('--parent <id>', 'nest under this item of the same board')
-    .option('--depends <ids>', 'comma separated ids of items this one waits for')
+    .option('--parent <id>', 'nest under this item of the same board (an id, or title:<text> for the one item with that title)')
+    .option('--depends <ids>', 'comma separated items this one waits for: ids, or title:<text> for the one item with that title (b1162). @x/@prev need --from-file or board apply')
     .option('--tags <tags>', 'comma separated tags: lower-case letters, digits and dashes')
     .addOption(new Option('--tag <tags>', 'old spelling of --tags (hidden)').hideHelp())   // b219: the old spelling of --tags
     .option('--link <uids>', 'comma separated uids of plan elements (see c4mp plan show)')
@@ -215,9 +237,10 @@ export function registerBoardCommands(program: Command): void {
     .option('--sprint <sprint>', 'sprint label such as S15')
     .option('--priority <priority>', PLAN_PRIORITIES.join(', '))
     .option('--yes', 'write the change; without it only the item is printed')
+    .option(COMMIT_FLAGS, COMMIT_TEXT)   // b1166
     .action((opts: Opts) => {
       if (opts.fromFile !== undefined) process.exitCode = runBulkAdd(opts);   // P18-PB5
-      else if (opts.json) process.exitCode = runGuardedWrite(opts, 'board add', (repo, yes) => addBoardItemOutcome(repo, { ...opts, tags: tagsOf(opts) }, yes));   // b445
+      else if (opts.json) process.exitCode = runGuardedWrite(opts, 'board add', (repo, yes) => addBoardItemOutcome(repo, { ...opts, tags: tagsOf(opts) }, yes), JSON.stringify(String(opts.title)));   // b445
       else guarded(() => runAdd(opts));
     });
   addExamples(addCmd, [
@@ -225,6 +248,7 @@ export function registerBoardCommands(program: Command): void {
     'c4mp board add --repo . --title "Fix header" --kind bug --yes        write it',
     'c4mp board add --repo . --title Quiz --kind feature --board sprint-s12 --due 2026-10-30 --yes',
     'c4mp board add --repo . --from-file items.json --board sprint-s12',
+    'c4mp board add --repo . --title "Login page" --kind task --depends "title:Login API" --yes',
     'c4mp board add --repo . --title "Pick a database" --kind decision --description-file notes.txt --doc path:docs/db.md --size M --yes',
   ]);
 
@@ -263,6 +287,7 @@ export function registerBoardCommands(program: Command): void {
     .option('--sprint <sprint>', 'sprint label such as S15, or none')
     .option('--priority <priority>', `${PLAN_PRIORITIES.join(', ')}, or none`)
     .option('--yes', 'write the change; without it only the change is printed')
+    .option(COMMIT_FLAGS, COMMIT_TEXT)   // b1166
     .action((id: string, opts: Opts) => guarded(() => runSet(id, opts)));
   addExamples(setCmd, [
     'c4mp board set b3 --repo . --status done              show the change',
@@ -283,6 +308,7 @@ export function registerBoardCommands(program: Command): void {
           : 'Link an item to a plan element. Target is a uid, fqn, local id or name (one match needed); stores its uid; prints the change (dry run) and writes only with --yes. Never edits the plan',
       )
       .option('--yes', 'write the change; without it only the change is printed')
+    .option(COMMIT_FLAGS, COMMIT_TEXT)   // b1166
       .action((id: string, target: string, opts: Opts) => guarded(() => runLink(id, target, opts, unlink)));
     addExamples(cmd, [
       `c4mp board ${name} b3 app.api --repo .          show the change`,
@@ -292,4 +318,6 @@ export function registerBoardCommands(program: Command): void {
 
   registerBoardRead(board);   // show, tree, for (P18-PB3)
   registerBoardWrite(board);  // remove, move, group (P18-PB4)
+  registerBoardApply(board);  // apply <file> (alias batch), b442
+  registerBoardQuickAdd(board);  // quick-add <file>, b1163
 }

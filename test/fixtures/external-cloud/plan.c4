@@ -1,0 +1,59 @@
+// b329 EXT-2b fixture: an app (Shop) plus an outside cloud provider (an external) with five services of its own.
+// The shop's own containers and components get the needs-code, planned and unmatched findings; the cloud's get none.
+model {
+  shop = system 'Shop' {
+    web = container 'Web' {
+      link ./src/web/
+      metadata { status 'done' owner 'K' }
+    }
+    api = container 'API' {
+      orders = component 'Orders' {
+        link ./src/api/orders/
+        refund = function 'refund' {
+          metadata { status 'planned' signature 'refund(id: string): void' }
+        }
+      }
+      reports = component 'Reports' {
+        metadata { status 'done' owner 'K' }
+        test 'reports add up' {}
+      }
+    }
+    mailer = container 'Mailer' {
+      metadata { status 'in-progress' }
+    }
+  }
+  cloud = external 'Cloud provider' {
+    storage = container 'Object storage' {
+      metadata { status 'done' owner 'K' }
+    }
+    cdn = container 'CDN' {
+      metadata { status 'in-progress' }
+    }
+    db = container 'Managed database' {
+      metadata { status 'done' owner 'K' }
+      replica = component 'Read replica' {
+        metadata { status 'done' owner 'K' }
+        failover = function 'failover' {
+          metadata { status 'planned' signature 'failover(): void' }
+        }
+      }
+    }
+    dns = container 'DNS' {
+      metadata { status 'planned' }
+    }
+    mail = container 'Mail API' {
+      metadata { status 'in-progress' }
+      test 'sends mail' {}
+    }
+  }
+  shop.web -> shop.api 'orders'
+  shop.api -> cloud.db 'reads and writes'
+  shop.api -> cloud.storage 'stores receipts'
+  shop.web -> cloud.cdn 'serves assets'
+  shop.mailer -> cloud.mail 'sends'
+  shop.web -> cloud.dns 'resolves'
+  // b330 EXT-3: three more, so the map shows eight arrows crossing from the shop's box to the cloud's
+  shop.api -> cloud.mail 'sends receipts'
+  shop.web -> cloud.storage 'uploads images'
+  shop.mailer -> cloud.storage 'reads templates'
+}

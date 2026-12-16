@@ -1,4 +1,7 @@
-/* board-panel.css: board items in the right panel (P16-B23, B31). panel.js injects the pn-* classes; these are the board-only ones. */
+/* board-panel.css: board items in the right panel (P16-B23, B31). panel.js injects the pn-* classes; these are the board-only ones.
+   b349 CSS-3b (plan section 2 rule 7): colours are tokens (--danger, --on-accent, --on-fill, --kind-*); the markup
+   (board-panel.js, board-list.js) carries the shared classes from style.css: .ui-pill (size chip), .ui-ellipsis
+   (linked-item title). The rules below keep only what differs from those classes. */
 .bd-time {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -16,7 +19,7 @@
 }
 
 .bd-time .over {
-  color: #D0473B;
+  color: var(--danger);
   font-weight: 600;
 }
 
@@ -24,7 +27,7 @@
   align-self: flex-start;
   margin-top: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border: 0;
   border-radius: 6px;
   padding: 5px 10px;
@@ -75,7 +78,7 @@
 .bd-edit-open[hidden] { display: none; }
 
 .bd-dead {
-  color: #D0473B;
+  color: var(--danger);
   border-style: dashed;
   cursor: default;
 }
@@ -93,24 +96,20 @@
   border-radius: 4px;
   font: 700 10px/16px ui-monospace, monospace;
   text-align: center;
-  color: #fff;
-  background: #438DD5;
+  color: var(--on-fill);
+  background: var(--kind-task);
 }
 
-.bd-kind.bk-feature { background: #5B4FC9; }
-.bd-kind.bk-issue { background: #C98A12; }
-.bd-kind.bk-bug { background: #D0473B; }
-.bd-kind.bk-decision { background: #12806E; }   /* teal: distinct from blue/violet/amber/red; white text stays readable on light and dark pages */
-.bd-kind.bk-question { background: #B5307A; }   /* magenta */
+.bd-kind.bk-feature { background: var(--kind-feature); }
+.bd-kind.bk-issue { background: var(--kind-issue); }
+.bd-kind.bk-bug { background: var(--kind-bug); }
+.bd-kind.bk-decision { background: var(--kind-decision); }   /* teal: distinct from blue/violet/amber/red; white text stays readable on light and dark pages */
+.bd-kind.bk-question { background: var(--kind-question); }   /* magenta */
 
-/* size chip (S, M, L, XL) next to a title */
+/* size chip (S, M, L, XL) next to a title; .ui-pill in the markup */
 .bd-size {
-  flex-shrink: 0;
   margin-left: 6px;
   padding: 0 5px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--muted);
   font: 600 10px/15px ui-monospace, monospace;
   vertical-align: middle;
 }
@@ -201,10 +200,6 @@
 
 .bd-row .bd-t {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .bd-row .bd-st {

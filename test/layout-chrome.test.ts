@@ -1,9 +1,8 @@
-import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
 import { C4pmConfig } from '../src/types';
 import { chromeInstalled, runChrome } from './helpers/chrome';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 // P14-I10: real-Chrome gate for bean size and deep zoom. Beans are measured in the browser at the
 // parent camera (fitCam of the parent), so the check is about what the user sees, not the model.
@@ -87,20 +86,14 @@ setTimeout(function(){
 })();`;
 
 function measure(html: string): Measure {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-layout-chrome-'));
-  try {
-    const file = path.join(dir, 'page.html');
-    fs.writeFileSync(file, html.replace('</body>', () => `<script>${SCRIPT}</script></body>`));
-    const dom = runChrome([
-      '--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=8000',
-      '--window-size=1400,900', `file://${file}`,
-    ]);
-    const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
-    if (!m) throw new Error('measurement element not found in dumped DOM');
-    return JSON.parse(decodeURIComponent(m[1]));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const file = path.join(makeTree(tmpDir('c4pm-layout-chrome-'), { 'page.html': html.replace('</body>', () => `<script>${SCRIPT}</script></body>`) }), 'page.html');
+  const dom = runChrome([
+    '--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=8000',
+    '--window-size=1400,900', `file://${file}`,
+  ]);
+  const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
+  if (!m) throw new Error('measurement element not found in dumped DOM');
+  return JSON.parse(decodeURIComponent(m[1]));
 }
 
 // Chrome timeout is inconclusive (warned, not failed); every other error fails the test.

@@ -1,4 +1,17 @@
-import { toId, toDisplayName } from '../src/names';
+import { localId, toId, toDisplayName } from '../src/names';
+
+describe('localId (b1015)', () => {
+  it.each([
+    ['a.b.c', 'c'],
+    ['c4mp.c4mp.foundation.helpers', 'helpers'],
+    ['single', 'single'],
+    ['', ''],
+    ['Cls.method', 'method'],
+    ['a.b.', 'a.b.'],
+  ])('%j -> %j (the name after the last dot; a trailing-dot name stays whole)', (fqn, want) => {
+    expect(localId(fqn)).toBe(want);
+  });
+});
 
 describe('toId', () => {
   it('should transform names according to the spec', () => {

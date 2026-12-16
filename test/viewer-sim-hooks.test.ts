@@ -1,8 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { fakeLocation, type HarnessResult, loadViewer, settle, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 
 // Phase 25 UI4 (b754): the map hooks the simulation scripts build on. C4PM_STATE.post (post-draw functions), the pulse
@@ -12,13 +11,8 @@ import { loadSample } from './helpers/nav-view';
 const MARK = '#5EA1F0';   // the fill a test post fn paints, to find it in the opLog
 
 function load(hash: string): HarnessResult {
-  const loc = { href: 'file:///x.html' + hash, hash };
-  return runViewerScripts(renderViewHtml(loadSample()), { extraIds: ['btn-gear', 'settings-pop'], globals: { location: loc } });
-}
-const win = (h: HarnessResult) => h.sandbox.window as any;
-function settle(h: HarnessResult) {
-  h.frames.runToCompletion();
-  for (let i = 0; i < 60; i++) h.frames.flush();
+  const loc = fakeLocation(hash);
+  return loadViewer(loadSample(), { extraIds: ['btn-gear', 'settings-pop'], globals: { location: loc } });
 }
 // Pushes a post fn that paints MARK and records each call; returns the calls.
 function pushMark(h: HarnessResult): Array<{ opsBefore: number; args: number }> {

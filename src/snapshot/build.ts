@@ -11,8 +11,8 @@ import {
   Claim,
 } from '../types';
 import { log } from '../log';
-import { toId, localId } from '../names';
-import { actorHolding, containerFqnOf } from '../plan/standIn';
+import { toId } from '../names';
+import { actorHolding, containerFqnOf, scannedContainerFor } from '../plan/standIn';
 import { extractClaims, resolveOwnership, isClaimModePlan } from '../c4/ownership';
 import { dominantOwnerPerFile, rollupEdges, edgesWithoutTestImporters } from '../grouper/rollup';
 
@@ -23,7 +23,8 @@ import { dominantOwnerPerFile, rollupEdges, edgesWithoutTestImporters } from '..
  * as the folder name -- not guaranteed by the grammar. We try, in order: an exact id match (covers
  * a plan with no system/container nesting at all, where the component's parent IS already bare),
  * then a match on the parent fqn's last dot-segment (names.ts's `localId`, covers the common nested
- * case). If neither matches -- e.g. a plan-only repo whose containers don't exist on disk yet, or
+ * case), then (b1174) the generated id `plan generate` writes (c4Id of the folder id): scannedContainerFor.
+ * If none matches -- e.g. a plan-only repo whose containers don't exist on disk yet, or
  * zero files at all -- we fall back to the parent fqn itself as a synthetic containerId; T9's
  * view/model.ts uses the identical matching order so a component with a synthetic containerId still
  * gets a container node to render under (sourced purely from the plan).
@@ -34,23 +35,18 @@ function resolveContainerId(parentFqn: string | null, containers: Container[], h
   if (!parentFqn) {
     return containers[0]?.id ?? 'unassigned-container';
   }
-  const lid = localId(parentFqn);
-  const match = containers.find((c) => c.id === parentFqn || c.id === lid);
-  return match ? match.id : parentFqn;
+  return scannedContainerFor(parentFqn, containers.map((c) => c.id)) ?? parentFqn;   // b1174: the one container rule
 }
 
 function buildClaimComponent(
   plan: Plan,
   el: PlanElement,
-  claims: Claim[],
-  fileOwnerMap: Record<string, string>,
+  owned: ClaimLookups,
   containers: Container[]
 ): Component {
-  const files = Object.entries(fileOwnerMap)
-    .filter(([, owner]) => owner === el.id)
-    .map(([file]) => file)
-    .sort();
-  const elementClaims = claims.filter((c) => c.elementId === el.id);
+  // b1187: the element's files and claims from lookups built once per snapshot (were a scan of every file and claim per component)
+  const files = (owned.filesOf.get(el.id) ?? []).slice().sort();
+  const elementClaims = (owned.claimsOf.get(el.id) ?? []).slice();
 
   const meta: Component['meta'] = {};
   if (el.metadata.status) meta.status = el.metadata.status;
@@ -80,6 +76,23 @@ function buildClaimComponent(
   return component;
 }
 
+/** b1187: owner element id -> its files (fileOwnerMap order) and -> its claims (claims order), for buildClaimComponent. */
+interface ClaimLookups { filesOf: Map<string, string[]>; claimsOf: Map<string, Claim[]> }
+
+function claimLookups(claims: Claim[], fileOwnerMap: Record<string, string>): ClaimLookups {
+  const filesOf = new Map<string, string[]>();
+  for (const [file, owner] of Object.entries(fileOwnerMap)) {
+    const list = filesOf.get(owner);
+    if (list) list.push(file); else filesOf.set(owner, [file]);
+  }
+  const claimsOf = new Map<string, Claim[]>();
+  for (const c of claims) {
+    const list = claimsOf.get(c.elementId);
+    if (list) list.push(c); else claimsOf.set(c.elementId, [c]);
+  }
+  return { filesOf, claimsOf };
+}
+
 export function buildSnapshot(input: BuildInput, plan?: Plan): Snapshot {
   const { meta, containers, outlines, imports, fileEdges } = input;
   const testFiles = new Set(input.testFiles ?? []);
@@ -102,9 +115,10 @@ export function buildSnapshot(input: BuildInput, plan?: Plan): Snapshot {
     const ownership = resolveOwnership(claims, prelimFiles, fileEdges);
     fileOwnerMap = dominantOwnerPerFile(ownership, prelimFiles);
 
+    const owned = claimLookups(claims, fileOwnerMap);
     components = plan.elements
       .filter((el) => el.kind === 'component')
-      .map((el) => buildClaimComponent(plan, el, claims, fileOwnerMap, containers));
+      .map((el) => buildClaimComponent(plan, el, owned, containers));
 
     // The componentEdges passed in on `input` were rolled up against folder-mode component ids
     // (computed by the caller before buildSnapshot ever saw the plan) -- stale now that claim-mode

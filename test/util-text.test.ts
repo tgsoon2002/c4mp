@@ -1,4 +1,4 @@
-import { cmp, didYouMean, levenshtein, optionFlag, splitLines } from '../src/util/text';
+import { cmp, didYouMean, errorText, levenshtein, normalizeLoneCr, optionFlag, splitLines } from '../src/util/text';
 import { SET_ALLOWED_KEYS } from '../src/services/planOps';
 import { unifiedDiff, renderUnified } from '../src/c4/textDiff';
 import { unifiedDeleteDiff } from '../src/c4/removeElement';
@@ -13,6 +13,18 @@ describe('cmp', () => {
   });
 });
 
+describe('errorText (b826)', () => {
+  it('is the message of an Error (and of a subclass), String() of anything else', () => {
+    expect(errorText(new Error('boom'))).toBe('boom');
+    expect(errorText(new TypeError('bad type'))).toBe('bad type');
+    expect(errorText('plain')).toBe('plain');
+    expect(errorText(42)).toBe('42');
+    expect(errorText(undefined)).toBe('undefined');
+    expect(errorText(null)).toBe('null');
+    expect(errorText({ message: 'not an Error' })).toBe('[object Object]');
+  });
+});
+
 describe('splitLines', () => {
   it.each([
     ['', [], []],
@@ -22,10 +34,28 @@ describe('splitLines', () => {
     ['a\r\nb\r\n', ['a\r\n', 'b\r\n'], ['a', 'b']],
     ['\n', ['\n'], ['']],
     ['a\n\n', ['a\n', '\n'], ['a', '']],
+    // b742: a lone \r ends a line for readers (keepEol false); writers (keepEol true) split on \n only, text kept
+    ['a\rb\r', ['a\rb\r'], ['a', 'b']],
+    ['a\r\rb', ['a\r\rb'], ['a', '', 'b']],
+    ['a\r\r\nb\n', ['a\r\r\n', 'b\n'], ['a', '', 'b']],
+    ['\r', ['\r'], ['']],
   ])('%j', (text, keep, strip) => {
     expect(splitLines(text)).toEqual(keep);
     expect(splitLines(text, { keepEol: true }).join('')).toBe(text);
     expect(splitLines(text, { keepEol: false })).toEqual(strip);
+  });
+});
+
+describe('normalizeLoneCr (b742)', () => {
+  it.each([
+    ['', ''],
+    ['a\nb', 'a\nb'],
+    ['a\r\nb\r\n', 'a\r\nb\r\n'],
+    ['a\rb\r', 'a\nb\n'],
+    ['a\r\r\nb\r', 'a\n\r\nb\n'],
+  ])('%j -> %j, same length', (text, out) => {
+    expect(normalizeLoneCr(text)).toBe(out);
+    expect(normalizeLoneCr(text).length).toBe(text.length);
   });
 });
 

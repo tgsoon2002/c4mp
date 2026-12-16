@@ -143,6 +143,7 @@
     bar.appendChild(seg);
     bar.appendChild(el('span', 'sub sq-pos', cur ? 'Step ' + cur.n + '/' + steps.length : 'whole path · ' + steps.length + ' steps'));
     if (ONLY) return;   // the sequence's own window: no Own window, no ✕ (the drawer is the whole window)
+    if (window.C4PM_HOST && window.C4PM_HOST.canOpenWindows === false) { btn(bar, '✕', 'Close the sequence', () => setSeq(false), 'tbb'); return; }   // E9 S3: no own window in a VS Code host
     btn(bar, '⧉ Own window', 'Open the sequence in its own window (#…&seqonly)', ownWindow, 'tbb');
     btn(bar, '✕', 'Close the sequence', () => setSeq(false), 'tbb');
   }
@@ -154,10 +155,10 @@
     if (!id) return;
     const i = SIM.step(), view = window.C4PM_MODE.get();
     const tail = '&seqonly&sim=' + encodeURIComponent(id);
-    const url = String(window.location.href).split('#')[0] + '#' + view + tail + (i !== null ? '&step=' + (i + 1) : '') +
-      '&depth=' + SIM.depth();   // b853 S5: the own window opens at this window's depth (read once there, not saved)
+    const url = String(window.location.href).split('#')[0] + window.C4PM_MODE.keepHash('#' + view + tail + (i !== null ? '&step=' + (i + 1) : '') +
+      '&depth=' + SIM.depth());   // b853 S5: the own window opens at this window's depth (read once there, not saved)
     let w = null;
-    try { w = window.open(url, 'c4pm-seq', 'popup,width=1100,height=520'); }
+    try { w = window.open(url, window.C4PM_MODE.windowName('c4pm-seq'),'popup,width=1100,height=520'); }
     catch (e) { w = null; }   // a throwing open is a blocked one (as openView.js)
     if (!w) {
       if (window.C4PM_OPEN && window.C4PM_OPEN.toast) window.C4PM_OPEN.toast('The browser blocked the new window. The sequence window is this page with #' + view + tail + '.');

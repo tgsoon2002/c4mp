@@ -1,11 +1,10 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { runCli } from './helpers/runCli';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { copyFixtureInto } from './helpers/fixtures';
 
 // P14-T21: `c4mp plan show`. Real CLI on a tmp repo with a hand-written claim-mode plan that has uids.
-const projectRoot = path.resolve(__dirname, '..');
 const UID_AUTH = '00000000-0000-4000-8000-000000000003';
 const UID_ORDERS = '00000000-0000-4000-8000-000000000004';
 const UID_AUTH2 = '00000000-0000-4000-8000-000000000006';
@@ -40,33 +39,21 @@ const PLAN = [
   '',
 ].join('\n');
 
-let tmp: string;
 let repo: string;
 
-function write(rel: string, text: string): void {
-  const f = path.join(repo, rel);
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, text);
-}
-
 beforeAll(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-element-'));
-  repo = path.join(tmp, 'repo');
-  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
-  write('package.json', JSON.stringify({ name: 'claim-app' }));
-  write('src/util.ts', 'export function formatDate() {\n  return 1;\n}\n');
-  write('src/order.ts', 'export function createOrder() {\n  return 2;\n}\n');
-  write('src/other.ts', 'export function other() {\n  return 3;\n}\n');
-  write('c4/arch.c4', PLAN);
+  repo = makeTree(path.join(tmpDir('c4mp-element-'), 'repo'), {
+    'package.json': JSON.stringify({ name: 'claim-app' }),
+    'src/util.ts': 'export function formatDate() {\n  return 1;\n}\n',
+    'src/order.ts': 'export function createOrder() {\n  return 2;\n}\n',
+    'src/other.ts': 'export function other() {\n  return 3;\n}\n',
+    'c4/arch.c4': PLAN,
+  });
+  fs.mkdirSync(path.join(repo, '.git'));
 });
 
-afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
-
 function element(...args: string[]) {
-  return runCli(['plan', 'show', ...args, '--repo', repo], {
-    cwd: projectRoot,
-    encoding: 'utf8',
-  });
+  return runCli(['plan', 'show', ...args, '--repo', repo]);
 }
 
 describe('c4mp plan show (P14-T21)', () => {
@@ -131,29 +118,21 @@ describe('c4mp plan show (P14-T21)', () => {
 
 // P14-T21b: folder-mode plan (made by generate-c4 on the sample fixture) and a plan without uids.
 function cli(repoDir: string, ...args: string[]) {
-  return runCli([...args, '--repo', repoDir], {
-    cwd: projectRoot,
-    encoding: 'utf8',
-  });
+  return runCli([...args, '--repo', repoDir]);
 }
 
 describe('c4mp plan show on a folder-mode plan (P14-T21b)', () => {
-  let ftmp: string;
   let frepo: string;
   let libUid: string;
 
   beforeAll(() => {
-    ftmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-element-folder-'));
-    frepo = path.join(ftmp, 'repo');
-    fs.cpSync(path.join(projectRoot, 'test', 'fixtures', 'sample'), frepo, { recursive: true });
-    fs.mkdirSync(path.join(frepo, '.git'), { recursive: true });
+    frepo = copyFixtureInto('sample', path.join(tmpDir('c4mp-element-folder-'), 'repo'));
+    fs.mkdirSync(path.join(frepo, '.git'));
     expect(cli(frepo, 'plan', 'generate').status).toBe(0);
     expect(cli(frepo, 'plan', 'ids', '--yes').status).toBe(0);
     const j = JSON.parse(cli(frepo, 'plan', 'show', 'sample_shop.api.lib', '--json').stdout);
     libUid = j.uid;
   });
-
-  afterAll(() => { fs.rmSync(ftmp, { recursive: true, force: true }); });
 
   it('by component uid and by fqn print the same block', () => {
     expect(libUid).toMatch(/^[0-9a-f-]{36}$/);
@@ -198,14 +177,11 @@ describe('c4mp plan show on a folder-mode plan (P14-T21b)', () => {
 });
 
 describe('c4mp plan show on a plan without uids (P14-T21b)', () => {
-  let ntmp: string;
   let nrepo: string;
 
   beforeAll(() => {
-    ntmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-element-nouid-'));
-    nrepo = path.join(ntmp, 'repo');
-    fs.cpSync(path.join(projectRoot, 'test', 'fixtures', 'sample'), nrepo, { recursive: true });
-    fs.mkdirSync(path.join(nrepo, '.git'), { recursive: true });
+    nrepo = copyFixtureInto('sample', path.join(tmpDir('c4mp-element-nouid-'), 'repo'));
+    fs.mkdirSync(path.join(nrepo, '.git'));
     expect(cli(nrepo, 'plan', 'generate').status).toBe(0);
     // generate-c4 gives new components a uid: strip them so the plan is an "old" plan.
     const planFiles = cli(nrepo, 'plan', 'show').stdout;
@@ -218,8 +194,6 @@ describe('c4mp plan show on a plan without uids (P14-T21b)', () => {
       fs.writeFileSync(f, text.replace(/^\s*uid '[^']*'\s*\n/gm, ''));
     }
   });
-
-  afterAll(() => { fs.rmSync(ntmp, { recursive: true, force: true }); });
 
   it('found by fqn prints the no-uid line', () => {
     const r = cli(nrepo, 'plan', 'show', 'sample_shop.api.lib');
@@ -237,18 +211,13 @@ describe('c4mp plan show on a plan without uids (P14-T21b)', () => {
 
 // P14-T44c-a: scanned components of a generate-c4 plan have no plan-only twin, so `element` prints no origin line.
 describe('c4mp plan show on a scanned component of a folder-mode plan (P14-T44c-a)', () => {
-  let ctmp: string;
   let crepo: string;
 
   beforeAll(() => {
-    ctmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-element-scanned-'));
-    crepo = path.join(ctmp, 'repo');
-    fs.cpSync(path.join(projectRoot, 'test', 'fixtures', 'sample'), crepo, { recursive: true });
-    fs.mkdirSync(path.join(crepo, '.git'), { recursive: true });
+    crepo = copyFixtureInto('sample', path.join(tmpDir('c4mp-element-scanned-'), 'repo'));
+    fs.mkdirSync(path.join(crepo, '.git'));
     expect(cli(crepo, 'plan', 'generate').status).toBe(0);
   });
-
-  afterAll(() => { fs.rmSync(ctmp, { recursive: true, force: true }); });
 
   it('by fqn of each scanned component prints a scanned origin line (P16-B17b: the stand-in box carries the uid)', () => {
     for (const fqn of ['sample_shop.api.lib', 'sample_shop.api.root_files', 'sample_shop.web.components']) {

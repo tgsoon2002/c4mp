@@ -5,6 +5,7 @@ import * as http from 'http';
 import * as crypto from 'crypto';
 import { spawn, ChildProcess } from 'child_process';
 import { initProject } from '../src/init';
+import { boardFileFor } from '../src/board/load';
 import { tryResolveProject } from '../src/outputs';
 import { CLI_JS, SPAWN_TIMEOUT_MS } from './helpers/runCli';
 import { CDP_CHROME as CHROME, cdpChromeInstalled as chromeInstalled } from './helpers/chrome';
@@ -143,7 +144,7 @@ class Cdp {
 
 /** One headless Chrome with one page; closed by afterEach. */
 class Page {
-  private constructor(private proc: ChildProcess, private cdp: Cdp, private dir: string) {}
+  private constructor(private proc: ChildProcess, private cdp: Cdp, private wsBase: string) {}
 
   static async open(url: string, opts: { dark?: boolean } = {}): Promise<Page> {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-serve-chrome-ud-'));
@@ -161,6 +162,13 @@ class Page {
       });
       proc.on('exit', () => { clearTimeout(timer); reject(new Error(`Chrome exited early: ${err.slice(0, 300)}`)); });
     });
+    return Page.tab(proc, wsBase, url, opts);
+  }
+
+  /** Another tab of the same browser (and profile). Closing either page closes the browser. */
+  newTab(url: string): Promise<Page> { return Page.tab(this.proc, this.wsBase, url, {}); }
+
+  private static async tab(proc: ChildProcess, wsBase: string, url: string, opts: { dark?: boolean }): Promise<Page> {
     const target = await new Promise<any>((resolve, reject) => {
       const [host, port] = wsBase.split(':');
       const req = http.request({ agent: false, method: 'PUT', host, port, path: '/json/new?about:blank' }, res => {
@@ -171,7 +179,7 @@ class Page {
       req.on('error', reject);
       req.end();
     });
-    const page = new Page(proc, await Cdp.connect(target.webSocketDebuggerUrl), dir);
+    const page = new Page(proc, await Cdp.connect(target.webSocketDebuggerUrl), wsBase);
     pages.push(page);
     await page.cdp.send('Page.enable');
     await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -262,6 +270,43 @@ describe('c4pm serve in real Chrome', () => {
     expect(await p.eval(names)).toContain('Web');
     fs.writeFileSync(plan, "model {\n  app = system 'App' {\n    web = container 'Renamed Web'\n  }\n}\n");
     await p.waitFor(`${names}.indexOf('Renamed Web') >= 0`, 40_000);
+  }, SPAWN_TIMEOUT_MS);
+
+  // b1224: the link opened again in a new tab has an empty sessionStorage; a new link pasted into a tab changes only its hash.
+  chromeIt('7: the layout is kept in a new tab of the same browser; a new key by hash change reloads the page', async () => {
+    const repo = copyFixture(SAMPLE);
+    const board = boardFileFor(tryResolveProject(repo)!);
+    fs.mkdirSync(path.dirname(board), { recursive: true });
+    const items = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: 'b' + (from + i), title: 'Item ' + (from + i), kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [] }));
+    fs.writeFileSync(board, JSON.stringify({ schemaVersion: 1, boards: [{ id: 'one', name: 'One', items: items(1, 1) }, { id: 'two', name: 'Two', items: items(2, 60) }] }));
+    const s = await serve(repo);
+    const link = `${s.base}#t=${s.token}`;
+    const p = await Page.open(link);
+    await p.waitFor(LIVE);
+    await sleep(500);   // the restore (120 ms after load) has run
+    await p.eval("document.getElementById('toggle-left').click(); document.getElementById('btn-board').click(); C4PM_BOARD.setBoard('two'); C4PM_BOARD.setView('kanban')");
+    const layout = "JSON.stringify([document.getElementById('main').classList.contains('left-collapsed'), !document.getElementById('board-drawer').hidden, C4PM_BOARD.boardId(), C4PM_BOARD.view()])";
+    const kept = JSON.stringify([true, true, 'two', 'kanban']);
+    expect(await p.eval(layout)).toBe(kept);
+
+    const q = await p.newTab(link);
+    await q.waitFor(LIVE);
+    await q.waitFor(`${layout} === '${kept}'`, 5000);
+    expect(await q.eval("Object.keys(localStorage).some(function(k){ return k.indexOf('token') >= 0; })")).toBe(false);
+
+    // the same link again: the page reloads (the mark is gone), the key leaves the address, the layout stays; so do the
+    // selected card, the collapsed column and the scroll of the long column
+    const card = "JSON.stringify([C4PM_BOARD.selectedId(), C4PM_BOARD.isCollapsed('two', 'done'), Math.max.apply(null, Array.prototype.map.call(document.querySelectorAll('#board-drawer-body *'), function(e){ return e.scrollTop; }))])";
+    await q.eval("C4PM_BOARD.toggleCollapsed('two', 'done'); C4PM_BOARD.select('b5'); Array.prototype.forEach.call(document.querySelectorAll('.kb-list'), function(e){ e.scrollTop = 200; })");
+    expect(await q.eval(card)).toBe('["b5",true,200]');
+    await q.eval(`window.__mark = 1; location.hash = '#t=${s.token}'`);
+    await q.waitFor(`!window.__mark && ${LIVE} && ${layout} === '${kept}'`);
+    expect(await q.eval(card)).toBe('["b5",true,200]');
+    expect(await q.eval('location.hash')).not.toContain('t=');
+    await q.eval("location.hash = '#t=wrong'");
+    await q.waitFor(`(${MAP_TEXT}).indexOf('needs the link') >= 0`);
+    await q.eval(`location.hash = '#t=${s.token}'`);
+    await q.waitFor(`${LIVE} && ${layout} === '${kept}'`);
   }, SPAWN_TIMEOUT_MS);
 
   // Screenshots for K (not asserted): only when C4PM_SERVE_SHOTS names a folder.

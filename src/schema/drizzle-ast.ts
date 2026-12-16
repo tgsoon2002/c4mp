@@ -1,11 +1,11 @@
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../syntax';
 import { log } from '../log';
 
 // P23-D3a (b267): small tree-sitter helpers for the Drizzle reader. All work on the syntax tree; no
 // regex over source text. Shapes verified against tree-sitter-typescript (a tagged template sql`..` is a
 // call_expression whose second child is a template_string; a method chain is call(member(call(...))).
 
-export type Node = Parser.SyntaxNode;
+export type Node = SyntaxNode;
 
 /** A named import from a relative path: local name -> the specifier as written and the exported name. */
 export interface RelImport { spec: string; imported: string }
@@ -13,7 +13,7 @@ export interface RelImport { spec: string; imported: string }
 export interface FileInfo {
   /** Repo-relative file, '/' separators. */
   file: string;
-  tree: Parser.Tree;
+  tree: Tree;
   root: Node;
   /** True when the file imports drizzle-orm/pg-core. */
   pg: boolean;

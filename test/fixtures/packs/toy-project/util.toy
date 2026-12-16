@@ -1,0 +1,12 @@
+LIMIT = 10
+
+
+def clamp(x, low, high):
+    def inner(v):
+        return max(low, min(high, v))
+    return inner(x)
+
+
+@cache
+def total(items):
+    return sum(items)

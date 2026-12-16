@@ -1,11 +1,15 @@
 import path from 'path';
-import type Parser from 'tree-sitter';
-import { parseWithGrammar } from '../treesitter';
+import type { Tree } from '../../syntax';
+import { parseWithGrammar, releaseTree } from '../treesitter';
+import { builtinGrammar } from '../webTreeSitter';
 
 // TypeScript and TSX parsing: picks the grammar by extension, then goes through the one tree-sitter
 // loader (languages/treesitter.ts), which keeps the Parser class and grammars once per process.
 
 export type GrammarName = 'typescript' | 'tsx';
+
+/** b800: the two grammars, Project/grammars/typescript.wasm and tsx.wasm, loaded on first use. */
+const GRAMMAR_HANDLES: Record<GrammarName, () => unknown> = { typescript: builtinGrammar('typescript'), tsx: builtinGrammar('tsx') };
 
 /**
  * Determine the grammar for a file based on its extension.
@@ -109,19 +113,85 @@ export function fixOptionalChainDigit(code: string): string {
   return changed ? out.join('') : code;
 }
 
+/** b1173: the 0-based rows where `tree` has an ERROR or MISSING node (descends only where hasError is set). */
+export function errorRows(tree: Tree): Set<number> {
+  const rows = new Set<number>();
+  if (!tree.rootNode.hasError) return rows;
+  const cursor = tree.walk();
+  for (;;) {
+    if (cursor.nodeType === 'ERROR' || cursor.nodeIsMissing) rows.add(cursor.startPosition.row);
+    if (cursor.currentNode.hasError && cursor.gotoFirstChild()) continue;
+    while (!cursor.gotoNextSibling()) {
+      if (!cursor.gotoParent()) return rows;
+    }
+  }
+}
+
+/** The type keywords tree-sitter-typescript refuses as the label of a tuple member (`[symbol: Symbol]`). */
+const TUPLE_LABEL_KEYWORDS = 'symbol|string|number|boolean|bigint|object|any|unknown|never|undefined';
+
+/**
+ * b1173: TypeScript syntax that tree-sitter-typescript 0.21.2 (and 0.23.2, the newest release) reports as a parse
+ * error, rewritten as a same-length copy (offsets and line numbers unchanged) on the given 0-based `rows` only:
+ * - `export type * from` / `export type * as ns from` (TS 5.0): `type` becomes spaces;
+ * - variance annotations `<in T>`, `<out T>`, `<in out T>` (TS 4.7): the annotation becomes spaces;
+ * - a tuple member labelled with a type keyword (`[symbol: Symbol]`, `[a: A, string?: S]`): its last letter becomes `_`;
+ * - an array of an import type (`import("./s").K[]`): the `[]` become spaces.
+ * The outline does not depend on any of them. Returns `code` itself when nothing changed.
+ */
+export function fixNewerTsSyntax(code: string, rows: Set<number>): string {
+  if (rows.size === 0) return code;
+  const lines = code.split('\n');
+  let changed = false;
+  const blank = (s: string): string => s.replace(/[^\s]/g, ' ');
+  for (const row of rows) {
+    const line = lines[row];
+    if (line === undefined) continue;
+    const fixed = line
+      .replace(/\bexport(\s+)type(\s+\*)/g, (_m, a: string, b: string) => `export${a}    ${b}`)
+      .replace(/([<,]\s*)((?:const\s+)?)(in\s+out|in|out)(\s+)(?=[A-Za-z_$][\w$]*\s*(?:extends\b|=|,|>))/g,
+        (_m, pre: string, cst: string, ann: string, sp: string) => `${pre}${cst}${blank(ann)}${sp}`)
+      .replace(new RegExp(`([\\[,]\\s*)(${TUPLE_LABEL_KEYWORDS})(\\??\\s*:)`, 'g'),
+        (_m, pre: string, kw: string, post: string) => `${pre}${kw.slice(0, -1)}_${post}`)
+      .replace(/(\bimport\s*\(\s*(['"])[^'"\n]*\2\s*\)(?:\s*\.\s*[A-Za-z_$][\w$]*)+)((?:\[\])+)/g,
+        (_m, head: string, _q: string, arr: string) => `${head}${blank(arr)}`);
+    if (fixed !== line) {
+      lines[row] = fixed;
+      changed = true;
+    }
+  }
+  return changed ? lines.join('\n') : code;
+}
+
+/** b1173: most re-parses of a file with errors (each round fixes the rows the previous parse still failed on). */
+const FIX_ROUNDS = 3;
+
 /**
  * Parse source code and return the tree and grammar used.
- * The grammar package is required statically so a bundler can find it.
- * A first parse with errors is retried once on fixOptionalChainDigit(code); the fixed tree is kept only
- * when it is clean, otherwise the tree of the original source is returned (parseError stays true).
+ * A first parse with errors is retried on a same-length fixed copy: fixOptionalChainDigit(code), then (b1173)
+ * fixNewerTsSyntax on the rows that still have errors, up to FIX_ROUNDS parses. The fixed tree is kept only when it
+ * is clean, otherwise the tree of the original source is returned (parseError stays true).
  */
-export function parseSource(code: string, filePath: string): { tree: Parser.Tree; grammar: GrammarName } {
+export function parseSource(code: string, filePath: string): { tree: Tree; grammar: GrammarName } {
   const grammar = grammarFor(filePath);
-  const load = () => require('tree-sitter-typescript')[grammar];
+  const load = GRAMMAR_HANDLES[grammar];
   const tree = parseWithGrammar(grammar, load, code, filePath);
   if (!tree.rootNode.hasError) return { tree, grammar };
-  const fixed = fixOptionalChainDigit(code);
-  if (fixed === code) return { tree, grammar };
-  const retry = parseWithGrammar(grammar, load, fixed, filePath);
-  return { tree: retry.rootNode.hasError ? tree : retry, grammar };
+  let text = code;
+  let failed = tree; // the latest tree with errors
+  for (let round = 0; round < FIX_ROUNDS; round++) {
+    const next = fixNewerTsSyntax(round === 0 ? fixOptionalChainDigit(text) : text, errorRows(failed));
+    if (next === text) break;
+    const retry = parseWithGrammar(grammar, load, next, filePath);
+    // b800: the trees not returned are freed here.
+    if (failed !== tree) releaseTree(failed);
+    if (!retry.rootNode.hasError) {
+      releaseTree(tree);
+      return { tree: retry, grammar };
+    }
+    failed = retry;
+    text = next;
+  }
+  if (failed !== tree) releaseTree(failed);
+  return { tree, grammar };
 }

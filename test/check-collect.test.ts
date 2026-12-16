@@ -3,7 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { collectFindings } from '../src/check/collect';
 import { compareFindings } from '../src/c4/check';
-import { runCheck } from '../src/query/check';
+import { locateFindings, runCheck } from '../src/query/check';
+import { clearParseCache } from '../src/parseCache';
 import { runStatus } from '../src/query/status';
 import { findPlan } from '../src/scan/planScan';
 import { boardFileFor } from '../src/board/load';
@@ -217,5 +218,52 @@ describe('collectFindings: s-item rules (Phase 25 T7)', () => {
     const c = collectFindings(plain, tryResolveProject(plain), r.plan, r.snapshot, { today: TODAY, planDir: findPlan(plain, r.config).dir, config: r.config });
     expect(c.sims).toEqual([]);
     expect(c.simData).toBeNull();
+  });
+});
+
+describe('locateFindings (E3, b813)', () => {
+  /** phofast + a board (b1 links nowhere: a board finding) and sim-shop (s-item findings): every finding gets a place. */
+  const withBoard = repoWithBoard([item('b1', { links: ['nope'] })]);
+  const simShop = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-locate-sim-')));
+  fs.cpSync(path.join(FIX, 'sim-shop'), simShop, { recursive: true });
+  afterAll(() => {
+    for (const d of [withBoard, simShop]) fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  it.each([['phofast with a board', () => withBoard], ['sim-shop', () => simShop]])('%s: every finding has a location in a file that exists', (_name, repoOf) => {
+    const repo = repoOf();
+    const r = runCheck(repo, {}, {})!;
+    const located = locateFindings(r);
+    expect(r.findings.length).toBeGreaterThan(0);
+    expect(located.map(({ severity, rule, id }) => ({ severity, rule, id }))).toEqual(r.findings.map(({ severity, rule, id }) => ({ severity, rule, id })));
+    located.forEach((f, i) => {
+      expect(f.location).not.toBeNull();
+      expect(f.location!.line).toBeGreaterThanOrEqual(1);
+      expect(fs.existsSync(path.resolve(repo, f.location!.file))).toBe(true);
+      expect([r.findings[i].message, `[${f.id}] ${r.findings[i].message}`]).toContain(f.message);
+    });
+  });
+
+  it('a b-item finding lands on its "id" line in board.json; an s-item finding on its sim file', () => {
+    const boardFile = boardFileFor(tryResolveProject(withBoard)!);
+    const idLine = fs.readFileSync(boardFile, 'utf8').split('\n').findIndex((l) => /"id"\s*:\s*"b1"/.test(l)) + 1;
+    const board = locateFindings(runCheck(withBoard, {}, {})!).find((f) => f.id === 'b1')!;
+    expect(board.location).toEqual({ file: boardFile, line: idLine, endLine: null });
+    const sim = locateFindings(runCheck(simShop, {}, {})!).find((f) => /^s-\d+/.test(f.id))!;
+    expect(sim.location!.file).toBe(path.join(tryResolveProject(simShop)!.projectDir, 'sim', `${/^s-\d+/.exec(sim.id)![0]}.json`));
+  });
+
+  it('runCheck with parseCacheDir writes the disk cache and gives the same findings; it returns the project', () => {
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-locate-cache-'));
+    try {
+      const plain = runCheck(withBoard, {}, {})!;
+      clearParseCache();
+      const cached = runCheck(withBoard, {}, { parseCacheDir: cacheDir })!;
+      expect(cached.findings).toEqual(plain.findings);
+      expect(fs.readdirSync(cacheDir)).toContain('parse-cache.json');
+      expect(cached.project?.projectDir).toBe(tryResolveProject(withBoard)!.projectDir);
+    } finally {
+      fs.rmSync(cacheDir, { recursive: true, force: true });
+    }
   });
 });

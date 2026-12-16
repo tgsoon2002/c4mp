@@ -1,7 +1,5 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { buildTools } from '../src/mcp/tools';
 import { requireProject } from '../src/outputs';
 import { boardFileFor } from '../src/board/load';
@@ -9,16 +7,14 @@ import { loadQueryContext } from '../src/query/context';
 import { runStatus } from '../src/query/status';
 import * as storageState from '../src/storage/storageState';
 import type { ToolDef } from '../src/mcp/server';
-import { CLI_JS } from './helpers/runCli';
+import { runCli } from './helpers/runCli';
 import { makeSimRepo, runSimCli } from './helpers/simHarness';
 import type { SimRepo } from './helpers/simHarness';
-import { listing } from './helpers/planEditHarness';
+import { listing, tmpDir, makeTree } from './helpers/tmp';
+import { fixture, copyFixture, copyFixtureInto } from './helpers/fixtures';
 import { planNoScan } from '../src/scan/planScan';
 
 // P15-T7a: the MCP tools against the real CLI's --json output (same text), the cache (Decision 3) and error mapping.
-
-const projectRoot = path.resolve(__dirname, '..');
-const fixtures = path.resolve(__dirname, 'fixtures');
 
 interface ToolResult { content: { type: string; text: string }[]; isError?: boolean }
 
@@ -30,22 +26,22 @@ async function call(tools: ToolDef[], name: string, args: Record<string, unknown
 
 /** stdout of `c4pm <args> --repo <repo> --json`, without the trailing newline. */
 function cliJson(args: string[], repo: string): string {
-  const r = spawnSync(process.execPath, [CLI_JS, ...args, '--repo', repo, '--json'], { cwd: projectRoot, encoding: 'utf8' });
+  const r = runCli([...args, '--repo', repo, '--json']);
   expect(r.status).toBe(0);
   return r.stdout.trimEnd();
 }
 
 describe('tool registry', () => {
-  it('lists find, search, show, plan_show, outline, deps, calls, callers, view_path, check, status, sim_list, sim_show, sim_apply, sim_remove with the required properties', () => {
-    const tools = buildTools(path.join(fixtures, 'sample'), {});
+  it('lists find, search, show, plan_show, outline, deps, calls, callers, view_path, check, status, plan_suggest_links, sim_list, sim_show, sim_apply, sim_remove with the required properties', () => {
+    const tools = buildTools(fixture('sample'), {});
     expect(tools.map((t) => t.name)).toEqual([
-      'find', 'search', 'show', 'plan_show', 'outline', 'deps', 'calls', 'callers', 'view_path', 'check', 'status', 'sim_list', 'sim_show',
-      'sim_apply', 'sim_remove',
+      'find', 'search', 'show', 'plan_show', 'outline', 'deps', 'calls', 'callers', 'view_path', 'check', 'status', 'plan_suggest_links',
+      'sim_list', 'sim_show', 'sim_apply', 'sim_remove',
     ]);
     const schema = (n: string): any => tools.find((t) => t.name === n)!.inputSchema;
     expect(schema('find').required).toEqual(['query']);
     expect(Object.keys(schema('find').properties)).toEqual(['query', 'kind', 'limit']);
-    expect(schema('find').properties.kind.enum).toEqual(['function', 'class', 'method', 'type', 'test', 'file', 'record']);
+    expect(schema('find').properties.kind.enum).toEqual(['function', 'class', 'method', 'type', 'test', 'value', 'file', 'record']);
     expect(schema('find').properties.limit).toMatchObject({ type: 'integer', minimum: 1, maximum: 100, default: 20 });
     expect(Object.keys(schema('show').properties)).toEqual(['target', 'max_lines']);
     expect(schema('show').properties.max_lines).toMatchObject({ maximum: 400, default: 400 });
@@ -54,8 +50,17 @@ describe('tool registry', () => {
     expect(schema('deps').required).toEqual(['id']);
     expect(Object.keys(schema('deps').properties)).toEqual(['id', 'files', 'compare']);
     expect(schema('check').properties.min_severity).toMatchObject({ enum: ['info', 'warning', 'critical'], default: 'info' });
-    expect(Object.keys(schema('check').properties)).toEqual(['min_severity', 'sprint']);
+    expect(Object.keys(schema('check').properties)).toEqual(['min_severity', 'sprint', 'group', 'include_acknowledged', 'all', 'link_drift']);
+    expect(schema('check').properties.link_drift).toMatchObject({ type: 'boolean', default: false });
+    expect(schema('check').properties.group).toMatchObject({ type: 'boolean', default: false });
+    expect(schema('check').properties.include_acknowledged).toMatchObject({ type: 'boolean', default: true });
+    expect(schema('check').properties.all).toMatchObject({ type: 'boolean', default: true });
     expect(schema('check').required).toBeUndefined();
+    expect(Object.keys(schema('plan_suggest_links').properties)).toEqual(['element', 'top', 'min_score', 'ops']);
+    expect(schema('plan_suggest_links').properties.top).toMatchObject({ type: 'integer', minimum: 1, default: 3 });
+    expect(schema('plan_suggest_links').properties.min_score).toMatchObject({ type: 'number', minimum: 0, maximum: 1, default: 0 });
+    expect(schema('plan_suggest_links').properties.ops).toMatchObject({ type: 'boolean', default: false });
+    expect(schema('plan_suggest_links').required).toBeUndefined();
     expect(schema('status').properties).toEqual({});
     expect(Object.keys(schema('sim_list').properties)).toEqual(['kind']);
     expect(schema('sim_list').required).toBeUndefined();
@@ -78,19 +83,15 @@ describe('tool registry', () => {
 // it). The CLI prints the object indented, the tool compact (as plan_show): the same object, keys in the same order, so
 // the tool text is the CLI text re-serialised. A refusal is the CLI's `--json` refusal `{ok: false, command, error}`.
 describe('sim_list and sim_show = c4pm sim list|show --json', () => {
-  let root: string;
   let repo: string;
   beforeAll(() => {
-    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-t6-')));
-    repo = path.join(root, 'shop');
-    fs.cpSync(path.join(fixtures, 'sim-demo-shop'), repo, { recursive: true });
+    repo = copyFixtureInto('sim-demo-shop', path.join(tmpDir('c4pm-t6-'), 'shop'));
     fs.mkdirSync(path.join(repo, '.git'));
   });
-  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
   /** `c4pm sim <args> --repo <repo> --json`: exit code and stdout re-serialised compact. */
   const cliSim = (args: string[]): { status: number | null; text: string } => {
-    const r = spawnSync(process.execPath, [CLI_JS, 'sim', ...args, '--repo', repo, '--json'], { cwd: projectRoot, encoding: 'utf8' });
+    const r = runCli(['sim', ...args, '--repo', repo, '--json']);
     return { status: r.status, text: JSON.stringify(JSON.parse(r.stdout)) };
   };
 
@@ -159,12 +160,8 @@ describe('sim_apply and sim_remove = c4pm sim apply|remove --json', () => {
   let side: string;   // the spec files and the copy of the repo
   beforeEach(() => {
     repo = makeSimRepo('c4pm-t6b-', START);
-    side = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-t6b-side-')));
+    side = tmpDir('c4pm-t6b-side-');
     fs.cpSync(repo.root, path.join(side, 'copy'), { recursive: true });
-  });
-  afterEach(() => {
-    fs.rmSync(repo.root, { recursive: true, force: true });
-    fs.rmSync(side, { recursive: true, force: true });
   });
 
   /** Put the repo back as it was before the test (same path). */
@@ -283,8 +280,8 @@ describe('sim_apply and sim_remove = c4pm sim apply|remove --json', () => {
   });
 });
 
-describe.each(['sample', 'phofast'])('parity with CLI --json on %s', (fixture) => {
-  const repo = path.join(fixtures, fixture);
+describe.each(['sample', 'phofast'])('parity with CLI --json on %s', (fx) => {
+  const repo = fixture(fx);
   const ctx = loadQueryContext(repo);
   const file = ctx.snapshot.files.find((f) => f.elements.length > 0)!;
   const name = file.elements[0].name;
@@ -308,14 +305,10 @@ describe.each(['sample', 'phofast'])('parity with CLI --json on %s', (fixture) =
 });
 
 describe('cache and staleness', () => {
-  let tmp: string;
   let repo: string;
   beforeEach(() => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-t7a-'));
-    repo = path.join(tmp, 'sample');
-    fs.cpSync(path.join(fixtures, 'sample'), repo, { recursive: true });
+    repo = copyFixtureInto('sample', path.join(tmpDir('c4pm-t7a-'), 'sample'));
   });
-  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
   const found = async (tools: ToolDef[], query: string): Promise<number> =>
     JSON.parse((await call(tools, 'find', { query })).content[0].text).results.length;
@@ -366,17 +359,11 @@ describe('plan_show of a record', () => {
     '',
   ].join('\n');
   beforeEach(() => {
-    repo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-stor4-'));
+    repo = makeTree(tmpDir('c4pm-stor4-'), { 'package.json': '{"name":"x"}', 'c4/arch.c4': PLAN });
     fs.mkdirSync(path.join(repo, '.git'));
-    fs.writeFileSync(path.join(repo, 'package.json'), '{"name":"x"}');
-    fs.mkdirSync(path.join(repo, 'c4'));
-    fs.writeFileSync(path.join(repo, 'c4', 'arch.c4'), PLAN);
-    fs.cpSync(path.join(fixtures, 'schema-drizzle'), path.join(repo, 'src', 'db'), { recursive: true });
+    copyFixtureInto('schema-drizzle', path.join(repo, 'src', 'db'));
   });
-  afterEach(() => {
-    jest.restoreAllMocks();
-    fs.rmSync(repo, { recursive: true, force: true });
-  });
+  afterEach(() => jest.restoreAllMocks());
 
   it('returns the same JSON as the CLI', async () => {
     const r = await call(buildTools(repo, {}), 'plan_show', { target: 'app.api.main.users' });
@@ -414,8 +401,7 @@ describe('plan_show of a record', () => {
 
 describe('view_path', () => {
   let tmp: string;
-  beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-t7b3-')); });
-  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  beforeEach(() => { tmp = tmpDir('c4pm-t7b3-'); });
   const viewPath = async (repo: string): Promise<any> => JSON.parse((await call(buildTools(repo, {}), 'view_path', {})).content[0].text);
 
   it('no anchor -> {path:null, exists:false} and nothing created', async () => {
@@ -447,10 +433,10 @@ describe('view_path', () => {
 });
 
 describe('check and status', () => {
-  const phofast = path.join(fixtures, 'phofast');
+  const phofast = fixture('phofast');
   const tools = buildTools(phofast, {});
   const cliCheck = (extra: string[]): unknown => {
-    const r = spawnSync(process.execPath, [CLI_JS, 'check', '--repo', phofast, '--format', 'json', ...extra], { cwd: projectRoot, encoding: 'utf8' });
+    const r = runCli(['check', '--repo', phofast, '--format', 'json', ...extra]);
     expect(r.status).toBe(0);
     return JSON.parse(r.stdout);
   };
@@ -470,15 +456,13 @@ describe('check and status', () => {
   describe('with a board (P16-B9b): MCP check == c4pm check --format json', () => {
     let copy: string;
     beforeAll(() => {
-      copy = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-b9b-'));
-      fs.cpSync(phofast, copy, { recursive: true });
+      copy = copyFixture('phofast', 'c4pm-b9b-');
       fs.mkdirSync(path.join(copy, '.c4pm'));   // the anchor
       const file = boardFileFor(requireProject(copy));
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const item = { id: 'b1', title: 'T', kind: 'task', status: 'planned', dependsOn: [], links: ['no-such-element'], tags: [], due: '2000-01-01' };
       fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, boards: [{ id: 'main', name: 'Main', items: [item] }] }));
     });
-    afterAll(() => fs.rmSync(copy, { recursive: true, force: true }));
 
     it.each([
       [{}, []],
@@ -486,7 +470,7 @@ describe('check and status', () => {
     ])('check %j', async (args, cliArgs) => {
       const r = await call(buildTools(copy, {}), 'check', args);
       const findings = JSON.parse(r.content[0].text) as { rule: string }[];
-      const cli = spawnSync(process.execPath, [CLI_JS, 'check', '--repo', copy, '--format', 'json', ...cliArgs], { cwd: projectRoot, encoding: 'utf8' });
+      const cli = runCli(['check', '--repo', copy, '--format', 'json', ...cliArgs]);
       expect(cli.status).toBe(0);
       expect(findings).toEqual(JSON.parse(cli.stdout));
       expect(findings.map((f) => f.rule)).toContain('board-dead-link');
@@ -495,7 +479,7 @@ describe('check and status', () => {
   });
 
   it('check on a repo without .c4 files -> {plan:false, findings:[]}', async () => {
-    const r = await call(buildTools(path.join(fixtures, 'sample'), {}), 'check', {});
+    const r = await call(buildTools(fixture('sample'), {}), 'check', {});
     expect(r.isError).toBeUndefined();
     expect(JSON.parse(r.content[0].text)).toEqual({ plan: false, findings: [] });
   }, 120000);
@@ -515,7 +499,7 @@ describe('check and status', () => {
 });
 
 describe('QueryError mapping', () => {
-  const tools = buildTools(path.join(fixtures, 'sample'), {});
+  const tools = buildTools(fixture('sample'), {});
 
   it('not-found carries candidates', async () => {
     const r = await call(tools, 'deps', { id: 'nope' });
@@ -536,6 +520,24 @@ describe('QueryError mapping', () => {
     const r = await call(tools, tool, args);
     expect(r.isError).toBe(true);
     expect(JSON.parse(r.content[0].text).error.code).toBe('invalid');
+  }, 120000);
+
+  // b737 (Stress4 b555 ext-string-ignored/repro.js): ext: '.ts' was ignored and .json hits came back, without isError.
+  it('search refuses ext given as a string (invalid); the array form still filters', async () => {
+    const bad = await call(tools, 'search', { query: 'name', ext: '.ts' });
+    expect(bad.isError).toBe(true);
+    expect(JSON.parse(bad.content[0].text)).toEqual({
+      error: { code: 'invalid', message: 'ext must be an array of extensions, e.g. [".ts"]' },
+    });
+    const all = await call(tools, 'search', { query: 'name' });
+    expect(JSON.parse(all.content[0].text).results.some((h: { file: string }) => h.file.endsWith('.json'))).toBe(true);
+    const ts = await call(tools, 'search', { query: 'name', ext: ['.ts'] });   // no .ts file of the sample says "name"
+    expect(ts.isError).toBeUndefined();
+    expect(JSON.parse(ts.content[0].text).results).toEqual([]);
+    const json = await call(tools, 'search', { query: 'name', ext: ['.json'] });
+    const files: string[] = JSON.parse(json.content[0].text).results.map((h: { file: string }) => h.file);
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.every((f) => f.endsWith('.json'))).toBe(true);
   }, 120000);
 
   it('show says not-found for a JSON key that does not exist', async () => {

@@ -1,23 +1,12 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { runStatus, formatStatusLines } from '../src/query/status';
 import type { StatusResult } from '../src/query/status';
 import * as planParser from '../src/plan/parser';
 import { initProject } from '../src/init';
 import { takeSnapshot } from '../src/scan/snapshots';
-
-const FIX = path.join(__dirname, 'fixtures');
-
-function tmp(prefix: string): string {
-  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-}
-
-function copyFixture(name: string): string {
-  const dir = tmp('c4pm-status-');
-  fs.cpSync(path.join(FIX, name), dir, { recursive: true });
-  return dir;
-}
+import { tmpDir as tmp } from './helpers/tmp';
+import { copyFixture } from './helpers/fixtures';
 
 function plainRepo(): string {
   const dir = tmp('c4pm-status-plain-');

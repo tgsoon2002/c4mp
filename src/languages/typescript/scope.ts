@@ -1,10 +1,10 @@
-import type Parser from 'tree-sitter';
+import type { SyntaxNode } from '../../syntax';
 
 // b682: scope rules shared by the call reader (calls.ts: imported and own names) and the test reader (tests.ts: test
 // globals). One copy; each caller says which declarations count.
 
 /** The block a declaration is visible in: the nearest statement block, or the whole file. */
-function blockOf(n: Parser.SyntaxNode): Parser.SyntaxNode | null {
+function blockOf(n: SyntaxNode): SyntaxNode | null {
   let p = n.parent;
   while (p && p.type !== 'statement_block' && p.type !== 'program') p = p.parent;
   return p;
@@ -17,11 +17,11 @@ function blockOf(n: Parser.SyntaxNode): Parser.SyntaxNode | null {
  * function declaration). Destructuring patterns are not followed.
  */
 export function shadowedRanges(
-  root: Parser.SyntaxNode,
-  accept: (name: string, scope: Parser.SyntaxNode, declaration: Parser.SyntaxNode) => boolean,
+  root: SyntaxNode,
+  accept: (name: string, scope: SyntaxNode, declaration: SyntaxNode) => boolean,
 ): Map<string, [number, number][]> {
   const out = new Map<string, [number, number][]>();
-  const add = (name: Parser.SyntaxNode | null, scope: Parser.SyntaxNode | null | undefined, declaration: Parser.SyntaxNode): void => {
+  const add = (name: SyntaxNode | null, scope: SyntaxNode | null | undefined, declaration: SyntaxNode): void => {
     if (name?.type !== 'identifier' || !scope || !accept(name.text, scope, declaration)) return;
     out.set(name.text, [...(out.get(name.text) ?? []), [scope.startIndex, scope.endIndex]]);
   };

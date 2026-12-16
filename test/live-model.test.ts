@@ -9,9 +9,12 @@ import { tryResolveProject } from '../src/outputs';
 import { initProject } from '../src/init';
 import type { C4pmConfig, ViewModel } from '../src/types';
 import { openProject } from '../src/scan/project';
+import { startProjectWatch } from '../src/scan/watchSession';
+import { simulatedWatch } from './helpers/simulatedWatch';
 
 // Phase 30 SV5 (b792): the live model of c4pm serve (src/page/liveModel.ts). Unit tests: fake timers, an injected
-// watcher, builder and fingerprint. One integration test: a real tmp repo, the real watcher and page build.
+// watcher, builder and fingerprint. One integration test: a real tmp repo, the real watcher (startProjectWatch) and
+// page build; its fs events come from simulatedWatch (b1214), so it does not depend on fs.watch working here.
 
 const tmps: string[] = [];
 afterAll(() => { for (const t of tmps) fs.rmSync(t, { recursive: true, force: true }); });
@@ -211,7 +214,10 @@ describe('createLiveModel (integration: real repo, watcher and page build)', () 
     const configText = fs.readFileSync(project.configFile, 'utf8');
 
     const reports: LiveBuildReport[] = [];
-    const live = createLiveModel(repo, {}, { debounceMs: 50, onBuild: (r) => reports.push(r) });
+    const live = createLiveModel(repo, {}, {
+      debounceMs: 50, onBuild: (r) => reports.push(r),
+      watch: (root, config, o) => startProjectWatch(root, config, { ...o, tuning: { watch: simulatedWatch() } }),
+    });
     /** The next build report with this outcome (an earlier skipped one, e.g. a late event of the setup, is passed over). */
     const until = async (outcome: LiveBuildReport['outcome']): Promise<LiveBuildReport> => {
       const from = reports.length;

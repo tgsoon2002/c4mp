@@ -143,7 +143,7 @@ describe('c4pm serve server (SV6)', () => {
     });
 
     it('the write routes are checked and read, then answer 501 and write nothing', async () => {
-      for (const r of SERVE_ROUTES.filter(x => x.method !== 'GET')) {
+      for (const r of SERVE_ROUTES.filter(x => x.method !== 'GET' && x.path !== '/api/shutdown')) {
         const a = await call(port, { method: r.method, path: r.path, headers: write(), body: '{}' });
         expect([r.path, a.status]).toEqual([r.path, 501]);
         expect(JSON.parse(a.text).message).toMatch(/not built yet.*nothing was written/);
@@ -295,6 +295,61 @@ describe('c4pm serve server (SV6)', () => {
         "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; " +
         "img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
       expect(securityHeaders('json')['Content-Security-Policy']).toBe("default-src 'none'; frame-ancestors 'none'");
+    });
+  });
+
+  describe('--embed vscode (E8 S1)', () => {
+    const FRAME = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'iframe' };
+    let eServer: ServeServer;
+    let ePort: number;
+    beforeAll(async () => {
+      eServer = createServeServer({ live: fakeLive().live, token, port: 0, embed: 'vscode' });
+      ePort = (await eServer.listen()).port;
+    });
+    afterAll(async () => { await eServer.close(); });
+
+    it('no embed: the page answer headers are the current ones (snapshot)', () => {
+      expect(securityHeaders('html')).toEqual({
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy':
+          "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; " +
+          "img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'no-referrer',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      });
+    });
+
+    it('embed: GET / cross-site as an iframe is 200, frame-ancestors for vscode, no X-Frame-Options', async () => {
+      const a = await call(ePort, { path: '/', headers: FRAME });
+      expect(a.status).toBe(200);
+      expect(a.headers['content-security-policy']).toContain('frame-ancestors vscode-webview: vscode-file:');
+      expect(a.headers['x-frame-options']).toBeUndefined();
+    });
+
+    it('embed: GET / cross-site with Dest document is 403', async () => {
+      const a = await call(ePort, { path: '/', headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'document' } });
+      expect(a.status).toBe(403);
+      expect(a.text).toContain('allowed only for a frame');
+    });
+
+    it('embed: viewer.js keeps DENY; api/boot cross-site is 403, same-origin with the token is 200', async () => {
+      const js = await call(ePort, { path: '/viewer.js', headers: { 'Sec-Fetch-Site': 'same-origin' } });
+      expect(js.headers['x-frame-options']).toBe('DENY');
+      expect(js.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+      const cross = await call(ePort, { path: '/api/boot', headers: auth(FRAME) });
+      expect(cross.status).toBe(403);
+      expect(cross.text).toContain('Sec-Fetch-Site cross-site is not allowed');
+      const same = await call(ePort, { path: '/api/boot', headers: auth({ 'Sec-Fetch-Site': 'same-origin' }) });
+      expect(same.status).toBe(200);
+    });
+
+    it('no embed: GET / cross-site as an iframe is 403 (the flag opens it)', async () => {
+      const a = await call(port, { path: '/', headers: FRAME });
+      expect(a.status).toBe(403);
+      expect(a.headers['x-frame-options']).toBe('DENY');
     });
   });
 

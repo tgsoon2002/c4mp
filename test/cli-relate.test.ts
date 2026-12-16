@@ -33,7 +33,6 @@ const WEB = [
 
 let repo: ReturnType<typeof makeRepo>;
 beforeEach(() => { repo = makeRepo('c4pm-relate-', { 'a.c4': API, 'b.c4': WEB }); });
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const relate = (...args: string[]) => runPlanCli(['plan', 'relate', ...args, '--repo', repo.root]);
 const reparse = () => parsePlan(repo.root, findPlanFiles(repo.root, loadConfig(repo.root, {})).files);
@@ -132,23 +131,21 @@ describe('c4pm plan relate with a planned function', () => {
 
   it('control -> function: dry run, --yes (gated by --check), the line parses and nav.calls has the call', async () => {
     const fn = makeRepo('c4pm-relate-fn-', { 'p.c4': PLAN });
-    try {
-      const run = (...a: string[]) => runPlanCli(['plan', 'relate', ...a, '--repo', fn.root]);
-      const dry = await run('shop.web.cart.checkout', 'shop.api.carts.addItem');
-      expect(dry.code).toBe(0);
-      expect(dry.stdout).toContain('+          -> shop.api.carts.addItem');
-      expect(fs.readFileSync(fn.files['p.c4'], 'utf-8')).toBe(PLAN);
-      const w = await run('shop.web.cart.checkout', 'shop.api.carts.addItem', '--yes', '--check');
-      expect(w.code).toBe(0);
-      const plan = parsePlan(fn.root, findPlanFiles(fn.root, loadConfig(fn.root, {})).files);
-      expect(plan.relations.map(r => [r.from, r.to])).toEqual([['shop.web.cart.checkout', 'shop.api.carts.addItem']]);
-      const { buildNav } = await import('../src/view/navModel');
-      expect(buildNav(plan)!.calls).toEqual([expect.objectContaining({ from: 'shop.web.cart', via: 'shop.web.cart.checkout' })]);
-      // a function as the source works; a missing function still errors
-      expect((await run('shop.api.carts.addItem', 'shop.api.carts', '--yes')).code).toBe(0);
-      const missing = await run('shop.web.cart.checkout', 'shop.api.carts.nope', '--yes');
-      expect(missing.code).toBe(1);
-      expect(missing.stderr).toContain("to: no element matches 'shop.api.carts.nope'");
-    } finally { fs.rmSync(fn.root, { recursive: true, force: true }); }
+    const run = (...a: string[]) => runPlanCli(['plan', 'relate', ...a, '--repo', fn.root]);
+    const dry = await run('shop.web.cart.checkout', 'shop.api.carts.addItem');
+    expect(dry.code).toBe(0);
+    expect(dry.stdout).toContain('+          -> shop.api.carts.addItem');
+    expect(fs.readFileSync(fn.files['p.c4'], 'utf-8')).toBe(PLAN);
+    const w = await run('shop.web.cart.checkout', 'shop.api.carts.addItem', '--yes', '--check');
+    expect(w.code).toBe(0);
+    const plan = parsePlan(fn.root, findPlanFiles(fn.root, loadConfig(fn.root, {})).files);
+    expect(plan.relations.map(r => [r.from, r.to])).toEqual([['shop.web.cart.checkout', 'shop.api.carts.addItem']]);
+    const { buildNav } = await import('../src/view/navModel');
+    expect(buildNav(plan)!.calls).toEqual([expect.objectContaining({ from: 'shop.web.cart', via: 'shop.web.cart.checkout' })]);
+    // a function as the source works; a missing function still errors
+    expect((await run('shop.api.carts.addItem', 'shop.api.carts', '--yes')).code).toBe(0);
+    const missing = await run('shop.web.cart.checkout', 'shop.api.carts.nope', '--yes');
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain("to: no element matches 'shop.api.carts.nope'");
   });
 });

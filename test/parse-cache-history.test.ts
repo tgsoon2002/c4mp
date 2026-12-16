@@ -1,29 +1,18 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
 import { runSnapshot } from '../src/pipeline';
 import { runHistory } from '../src/scan/historyRun';
 import * as parseCache from '../src/parseCache';
 import { clearParseCache, parseCacheStats, parseCacheSize } from '../src/parseCache';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { copyFixture } from './helpers/fixtures';
+import { gitInit, gitCommit } from './helpers/gitRepo';
 
 // b620: the parse cache is keyed by repo-relative path + content, so the same tree in another folder
 // (history exports each commit to a new temp dir) hits; each scan sweeps what it did not use.
 
-const SAMPLE = path.join(__dirname, 'fixtures', 'sample');
-
 describe('parse cache across folders and history', () => {
-  const dirs: string[] = [];
-  const tempDir = (prefix: string) => {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-    dirs.push(d);
-    return d;
-  };
-  const copySample = () => {
-    const d = tempDir('c4pm-pch-');
-    fs.cpSync(SAMPLE, d, { recursive: true });
-    return d;
-  };
+  const copySample = () => copyFixture('sample', 'c4pm-pch-');
   // Snapshot JSON without the run-specific fields (time, folder).
   const scanJson = (dir: string) => {
     const snap = runSnapshot({ repo: dir, write: false, quiet: true, collectCalls: true });
@@ -31,10 +20,7 @@ describe('parse cache across folders and history', () => {
   };
 
   beforeEach(() => clearParseCache());
-  afterEach(() => {
-    jest.restoreAllMocks();
-    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
-  });
+  afterEach(() => jest.restoreAllMocks());
 
   it('the same tree in a second folder: all hits, and the JSON equals a cold scan', () => {
     const a = copySample();
@@ -61,21 +47,16 @@ describe('parse cache across folders and history', () => {
   });
 
   it('runHistory over 4 commits that each change one file: later commits miss only that file; size never above one scan', () => {
-    const repo = tempDir('c4pm-pch-repo-');
-    const store = tempDir('c4pm-pch-store-');
-    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
-    git('init');
-    git('config', 'user.email', 'test@example.com');
-    git('config', 'user.name', 'Test User');
-    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'pch-history' }));
     const names = ['a', 'b', 'c', 'd', 'e', 'f'];
-    for (const n of names) fs.writeFileSync(path.join(repo, `${n}.ts`), `export function ${n}() { return 0; }\n`);
-    git('add', '-A');
-    git('commit', '-m', 'c1');
+    const repo = gitInit(makeTree(tmpDir('c4pm-pch-repo-'), {
+      'package.json': JSON.stringify({ name: 'pch-history' }),
+      ...Object.fromEntries(names.map((n) => [`${n}.ts`, `export function ${n}() { return 0; }\n`])),
+    }));
+    const store = tmpDir('c4pm-pch-store-');
+    gitCommit(repo, 'c1');
     for (let i = 1; i <= 3; i++) {
       fs.appendFileSync(path.join(repo, `${names[i]}.ts`), `export function ${names[i]}${i}() { return ${i}; }\n`);
-      git('add', '-A');
-      git('commit', '-m', `c${i + 1}`);
+      gitCommit(repo, `c${i + 1}`);
     }
 
     // Record the stats and the cache size at the end of every scan's file loop.

@@ -1,0 +1,11 @@
+from shapes import Circle
+from util import clamp, total
+
+
+def main():
+    c = Circle(2)
+    print(clamp(c.area, 0, 10))
+    print(total([1, 2, 3]))
+
+
+main()

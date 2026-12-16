@@ -41,17 +41,19 @@ describe('grammar (parser.ts parseTest, editMeta.ts walk)', () => {
     expect(locateElement(planWith(block), 's.api.a.b')).not.toBeNull();   // the edit walker agrees
   });
 
-  // A6: a pre-1.5 reader does not know `test`: it skips the rest of the line after an unknown word (PS-3.18). An
-  // unknown word in its place reads exactly like that reader: a one-line block is harmless, a multi-line one is not.
+  // A6: a pre-1.5 reader does not know `test`: it skips the rest of the line after an unknown word (PS-3.18), so a
+  // one-line block is harmless and a multi-line one closed its parent early (why writers emit one line). Since b1213 a
+  // skipped line that opens a block takes the whole block, so an unknown word in its place reads the same elements
+  // either way; the multi-line one gives an `unknown block` issue.
   it.each([
-    ['one line', true, ONE],
-    ['multi-line', false, MULTI],
-  ])('an old reader and a %s block: same elements = %s', (_label, same, block) => {
+    ['one line', 0, ONE],
+    ['multi-line', 1, MULTI],
+  ])('an unknown word in place of a %s block: same elements, %s issue(s) (b1213)', (_label, issues, block) => {
     const ids = (text: string) => parse(text).elements.map((e) => e.id);
     const old = planWith(block).replace(/\btest '/, "unknown_word '");
-    expect(ids(old).join() === ids(planWith(block)).join()).toBe(same);
-    expect(ids(old).includes('s.api.a.b')).toBe(same);
-    expect(parse(old).issues.length === 0).toBe(same);
+    expect(ids(old).join()).toBe(ids(planWith(block)).join());
+    expect(ids(old).includes('s.api.a.b')).toBe(true);
+    expect(parse(old).issues.length).toBe(issues);
   });
 
   it('the writers emit one line', () => {

@@ -24,14 +24,16 @@
 #      dist/ files of moved or deleted sources would ship in the bundle
 #   2. stage dist/, package.json, package-lock.json, viewer/, guide/, CHANGELOG.md, LICENSE into staging_dir;
 #      the staged dist/ loses its *.map files and their sourceMappingURL comments (they show the src/ layout;
-#      the repo's dist/ keeps them for dev and tests)
-#   3. npm install --omit=dev --ignore-scripts inside staging_dir, then `npm rebuild`
-#      the packages whose install scripts are needed (scripts/install-scripts.js), and
-#      prune the build-only ones (tree-sitter-cli: no GitHub download, smaller zip)
+#      the repo's dist/ keeps them for dev and tests); grammars/ gets the grammars of
+#      carried-grammars.sh (b1059, b1156; any other language is a pack) and a SHA256SUMS listing only them
+#   3. npm install --omit=dev --ignore-scripts inside staging_dir; no install script runs and none is needed
+#      (no native module since Phase 39: web-tree-sitter and wasm grammars), so the zip runs on every platform
+#      Node runs on without a rebuild; scripts/install-scripts.js stops the build if a package has one
 #   4. prune empty @scope directories left behind in node_modules (run twice —
 #      removing the one empty child of an @scope dir can leave the now-empty
 #      @scope dir itself behind, which needs a second pass to catch)
-#      then write THIRD-PARTY-NOTICES.txt (licences of the staged packages, scripts/third-party-notices.js)
+#      then write THIRD-PARTY-NOTICES.txt (licences of the staged packages, scripts/third-party-notices.js, plus
+#      the licences of the grammar packages of the staged grammars/*.wasm, from grammars/licenses: b1073)
 #   5. copy in the portable-bundle README
 #   6. zip it up
 #
@@ -72,6 +74,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=names.sh
 . "$SCRIPT_DIR/names.sh"
+# shellcheck source=carried-grammars.sh
+. "$SCRIPT_DIR/carried-grammars.sh"
 
 log "project dir: $PROJECT_DIR"
 
@@ -121,6 +125,10 @@ cp -R "$PROJECT_DIR/viewer" "$STAGING_DIR/viewer"
 log "copied viewer/"
 cp -R "$PROJECT_DIR/guide" "$STAGING_DIR/guide"
 log "copied guide/"
+# The grammars the zip carries (carried-grammars.sh, the same as the binary): the staged SHA256SUMS lists only them and
+# decides the built-in languages (src/languages/builtin.ts).
+c4mp_stage_grammars "$PROJECT_DIR" "$STAGING_DIR/grammars"
+log "copied grammars/ ($C4MP_GRAMMARS)"
 cp "$PROJECT_DIR/CHANGELOG.md" "$STAGING_DIR/CHANGELOG.md"
 log "copied CHANGELOG.md"
 [ -f "$PROJECT_DIR/LICENSE" ] || die "no LICENSE at $PROJECT_DIR/LICENSE (the bundle must carry the licence)"
@@ -128,20 +136,12 @@ cp "$PROJECT_DIR/LICENSE" "$STAGING_DIR/LICENSE"
 log "copied LICENSE"
 
 # ---------------------------------------------------------------------------
-log "== step 3/6: npm install --omit=dev in staging dir (install scripts of build-only packages skipped) =="
+log "== step 3/6: npm install --omit=dev in staging dir (no install scripts) =="
 (cd "$STAGING_DIR" && npm install --omit=dev --ignore-scripts)
 [ -d "$STAGING_DIR/node_modules" ] || die "npm install did not produce node_modules in $STAGING_DIR"
-REBUILD="$(node "$SCRIPT_DIR/install-scripts.js" "$STAGING_DIR" --omit-dev)"
-log "running install scripts of: ${REBUILD:-<none>}"
-# shellcheck disable=SC2086 # word splitting intended: one package name per word (empty: plain `npm rebuild` would run them all)
-if [ -n "$REBUILD" ]; then (cd "$STAGING_DIR" && npm rebuild $REBUILD); fi
-BUILD_ONLY="$(node "$SCRIPT_DIR/install-scripts.js" "$STAGING_DIR" --omit-dev --build-only)"
-for PKG in $BUILD_ONLY; do
-  rm -rf "${STAGING_DIR:?}/node_modules/$PKG"
-  log "pruned build-only package $PKG (grammar build tool, not needed to run)"
-done
-# bin links of the pruned packages
-find "$STAGING_DIR/node_modules/.bin" -type l ! -exec test -e {} \; -print -delete 2>/dev/null || true
+NATIVE_PKGS="$(node "$SCRIPT_DIR/install-scripts.js" "$STAGING_DIR" --omit-dev)" || die "install-scripts.js failed"
+[ -z "$NATIVE_PKGS" ] || die "production packages with an install script (a native module?): $NATIVE_PKGS"
+log "no package needs an install script"
 MODULE_COUNT="$(find "$STAGING_DIR/node_modules" -maxdepth 1 -mindepth 1 -type d | wc -l | tr -d ' ')"
 log "node_modules populated — $MODULE_COUNT top-level entries"
 
@@ -158,8 +158,10 @@ if [ "$REMAINING_EMPTY" -ne 0 ]; then
 fi
 log "confirmed: zero empty directories remain under node_modules"
 
-log "== notices: THIRD-PARTY-NOTICES.txt from the staged node_modules =="
-node "$SCRIPT_DIR/third-party-notices.js" "$STAGING_DIR/node_modules" > "$STAGING_DIR/THIRD-PARTY-NOTICES.txt" || die "third-party-notices.js failed"
+log "== notices: THIRD-PARTY-NOTICES.txt from the staged node_modules and grammars ($C4MP_GRAMMARS) =="
+node "$SCRIPT_DIR/third-party-notices.js" "$STAGING_DIR/node_modules" --grammars "$STAGING_DIR/grammars" \
+  --grammar-licenses "$PROJECT_DIR/grammars/licenses" > "$STAGING_DIR/THIRD-PARTY-NOTICES.txt" || die "third-party-notices.js failed"
+c4mp_check_grammar_notices "$STAGING_DIR/THIRD-PARTY-NOTICES.txt"
 
 # ---------------------------------------------------------------------------
 log "== step 5/6: copy in portable README =="

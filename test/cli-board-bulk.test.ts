@@ -1,24 +1,15 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { runBoardCli, makeBoardRepo } from './helpers/boardHarness';
 import type { BoardRepo } from './helpers/boardHarness';
-import { listing } from './helpers/planEditHarness';
-import type { BoardFile } from '../src/types';
+import { listing, tmpDir } from './helpers/tmp';
 import { requireProject } from '../src/outputs';
 
 // P18-PB5: board add --from-file. In-process on a tmp repo; the JSON file lives OUTSIDE the repo.
 
 let repo: BoardRepo;
 let dir: string;
-beforeEach(() => {
-  repo = makeBoardRepo('c4pm-pb5-');
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-pb5-json-'));
-});
-afterEach(() => {
-  fs.rmSync(repo.root, { recursive: true, force: true });
-  fs.rmSync(dir, { recursive: true, force: true });
-});
+beforeEach(() => { repo = makeBoardRepo('c4pm-pb5-'); dir = tmpDir('c4pm-pb5-json-'); });
 
 const spec = (obj: unknown): string => {
   const f = path.join(dir, 'items.json');
@@ -26,7 +17,6 @@ const spec = (obj: unknown): string => {
   return f;
 };
 const run = (...args: string[]) => runBoardCli(['add', ...args, '--repo', repo.root]);
-const read = (): BoardFile => JSON.parse(repo.text()) as BoardFile;
 
 const FEATURE = {
   items: [
@@ -54,11 +44,11 @@ describe('board add --from-file', () => {
   });
 
   it('--yes creates b7..b10 with the right parents, one write, board untouched elsewhere', async () => {
-    const other = read().boards[0];
+    const other = repo.data().boards[0];
     const r = await run('--from-file', spec(FEATURE), '--board', 'other', '--yes');
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('written: ');
-    const f = read();
+    const f = repo.data();
     const items = f.boards[1].items;
     expect(items.map((i) => i.id)).toEqual(['b6', 'b7', 'b8', 'b9', 'b10']);
     expect(items.map((i) => i.parent)).toEqual([undefined, undefined, 'b7', 'b7', 'b7']);
@@ -103,7 +93,7 @@ describe('board add --from-file', () => {
       expect(repo.text()).toBe(bytes);
       const ok = await run('--from-file', spec({ items: [{ title: 'x', kind: 'task', links: ['u-api'] }] }), '--board', 'other', '--yes');
       expect(ok.code).toBe(0);
-      expect(read().boards[1].items.at(-1)?.links).toEqual(['u-api']);
+      expect(repo.data().boards[1].items.at(-1)?.links).toEqual(['u-api']);
     } finally {
       fs.chmodSync(z, 0o644);
     }
@@ -138,7 +128,7 @@ describe('board add --from-file', () => {
     expect(repo.text()).toBe(bytes);
     const ok = await run('--from-file', spec(FEATURE), '--board', 'night-x', '--board-name', 'Night X', '--yes');
     expect(ok.code).toBe(0);
-    const made = read().boards.find((b) => b.id === 'night-x');
+    const made = repo.data().boards.find((b) => b.id === 'night-x');
     expect(made?.name).toBe('Night X');
     expect(made?.items).toHaveLength(4);
   });
@@ -159,7 +149,7 @@ describe('board add --from-file', () => {
   it('ids continue after the max of any board, and a new board id creates the board', async () => {
     const r = await run('--from-file', spec({ items: [{ title: 'A', kind: 'task' }] }), '--board', 'fresh', '--yes');
     expect(r.code).toBe(0);
-    const f = read();
+    const f = repo.data();
     expect(f.boards.map((b) => b.id)).toEqual(['main', 'other', 'fresh']);
     expect(f.boards[2].items[0].id).toBe('b7');
   });

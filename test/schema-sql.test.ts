@@ -1,15 +1,18 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { READERS, applySqlFiles, fieldLocation, readSqlSchema, readStore, readerExtensions, sortMigrationFiles } from '../src/schema';
 import { detectSqlFiles } from '../src/schema/sqlMigrations';
 import { listSourceFiles } from '../src/importer/walk';
-import { SOURCE_EXTENSIONS } from '../src/languages/registry';
+import { builtinTypescriptExtensions } from '../src/languages/builtin';
+
+const SOURCE_EXTENSIONS = builtinTypescriptExtensions();
 import type { RecordType } from '../src/schema';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { fixture } from './helpers/fixtures';
 
 // P23 (b212 D3): the sql-migrations reader (reader #2). Fixtures: test/fixtures/schema-sql (pg, sqlite, mysql).
 
-const ROOT = path.join(__dirname, 'fixtures', 'schema-sql');
+const ROOT = fixture('schema-sql');
 const filesUnder = (dir: string): string[] => {
   const out: string[] = [];
   const walk = (rel: string): void => {
@@ -32,18 +35,7 @@ const tbl = (m: ReturnType<typeof sql>, name: string) => {
   if (!r) throw new Error(`no table ${name}`);
   return r;
 };
-const withTempRepo = (files: Record<string, string>, fn: (dir: string) => void) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-sql-'));
-  try {
-    for (const [f, text] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-      fs.writeFileSync(path.join(dir, f), text);
-    }
-    fn(dir);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-};
+const withTempRepo = (files: Record<string, string>, fn: (dir: string) => void) => fn(makeTree(tmpDir('c4pm-sql-'), files));
 const fk = (table: string, column: string, onDelete: string | null) => ({ table, column, onDelete });
 const col = (name: string, type: string, o: Partial<{ nullable: boolean; pk: boolean; unique: boolean; default: string | null; values: string[] | null; fk: ReturnType<typeof fk> | null }> = {}) =>
   ({ name, type, nullable: true, pk: false, unique: false, default: null, values: null, fk: null, ...o });

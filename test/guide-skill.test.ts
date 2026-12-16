@@ -1,21 +1,16 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { buildSkill, extractMarked, removeLegacySkill, SKILL_POINTER, writeSkillFile } from '../src/guideSkill';
 import { readGuide } from '../src/guide';
-import { runCli as spawnCli } from './helpers/runCli';
+import { runCli } from './helpers/runCli';
+import { tmpDir } from './helpers/tmp';
 
 // P15-T8b: `c4pm guide ai --skill` makes SKILL.md / an AGENTS.md snippet from the marked parts of the AI guide.
 
-const PROJECT = path.resolve(__dirname, '..');
-const runCli = (args: string[]) =>
-  spawnCli([...args], { cwd: PROJECT, encoding: 'utf8' });
 
 const guide = readGuide('ai')!;
 let tmp: string;
-beforeAll(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-skill-'))); });
-afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+beforeAll(() => { tmp = tmpDir('c4pm-skill-'); });
 
 describe('buildSkill', () => {
   it('SKILL.md: valid frontmatter, description and rules come from the guide markers', () => {

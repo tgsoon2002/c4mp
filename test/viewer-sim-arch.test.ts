@@ -2,8 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult, OpCall } from './helpers/viewer-harness';
+import { fakeLocation, type HarnessResult, type OpCall, runViewerScripts, settle, win } from './helpers/viewer-harness';
 import { simHtml, CREATE } from './helpers/sim-view';
 
 // Phase 25 UI8 (b758): viewer/sim-map.js, the architecture overlay of the selected s-item (amber rings with step-number
@@ -24,14 +23,9 @@ function load(): HarnessResult {
   const getComputedStyle = () => ({ getPropertyValue: (k: string) => COLORS[k] ?? '#888888' });
   return runViewerScripts(simHtml(), { extraIds: ['btn-gear', 'settings-pop'], globals: { getComputedStyle } });
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const SIM = (h: HarnessResult) => win(h).C4PM_SIM;
 const MAP = (h: HarnessResult) => win(h).C4PM_MAP;
 const state = (h: HarnessResult) => win(h).C4PM_STATE;
-function settle(h: HarnessResult) {
-  h.frames.runToCompletion();
-  for (let i = 0; i < 60; i++) h.frames.flush();
-}
 /** One frame; returns its ops, the fillText calls and the setLineDash calls (with the stroke style at the time). */
 function frame(h: HarnessResult): { ops: OpCall[]; text: string[]; dashes: Array<{ dash: number[]; style: string }> } {
   const ctx = state(h).map.ctx;
@@ -254,7 +248,7 @@ describe('C1 C1 (b833): the ring around a lit person follows the figure', () => 
 
   it('a current lit person: one amber arc of radius head + 5 at its head, with the step pill', () => {
     const getComputedStyle = () => ({ getPropertyValue: (k: string) => COLORS[k] ?? '#888888' });
-    const h = runViewerScripts(page, { extraIds: ['btn-gear', 'settings-pop'], globals: { getComputedStyle, location: { href: 'file:///x.html#arch', hash: '#arch' } } });
+    const h = runViewerScripts(page, { extraIds: ['btn-gear', 'settings-pop'], globals: { getComputedStyle, location: fakeLocation('#arch') } });
     settle(h);
     const map = state(h).map, ctx = map.ctx, n = state(h).nodeById.customer;
     map.sim = { view: 'arch', ids: new Map([['customer', { ns: [1], cur: true }]]), calls: [], cur: 0 };

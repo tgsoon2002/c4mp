@@ -1,5 +1,4 @@
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
+import { type FakeEl, fakeLocation, type HarnessResult, runViewerScripts, serializeText, win } from './helpers/viewer-harness';
 import { simHtml } from './helpers/sim-view';
 import { makeBus } from './helpers/link-bus';
 import type { Bus } from './helpers/link-bus';
@@ -26,7 +25,6 @@ function page(BroadcastChannel: unknown, more: Record<string, unknown> = {}) {
   return { h, timers };
 }
 const stepTimers = (t: Timer[]) => t.filter((x) => x.ms >= 1000);   // a step timer waits the step's seconds (4 s, 6 s, ...)
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const SIM = (h: HarnessResult) => win(h).C4PM_SIM;
 const linkId = (h: HarnessResult): string => win(h).C4PM_LINK.id();
 const mode = (h: HarnessResult) => win(h).C4PM_MODE.get();
@@ -148,7 +146,7 @@ describe('the step owner (UI17-3)', () => {
   it('a sequence-only window (map: false) on io owns nothing: A plays the io step itself', () => {
     const { bus, BroadcastChannel } = makeBus();
     const A = page(BroadcastChannel);
-    page(BroadcastChannel, { location: { href: 'file:///x.html#io&seqonly', hash: '#io&seqonly' } });
+    page(BroadcastChannel, { location: fakeLocation('#io&seqonly') });
     expect(win(A.h).C4PM_LINK.peers()).toMatchObject([{ view: 'io', map: false }]);
     SIM(A.h).hooks.present('s-1', 0);
     expect([away(A.h), mode(A.h)]).toEqual([false, 'io']);
@@ -203,7 +201,7 @@ describe('the helper follows the leader (UI17-4a)', () => {
   it('F4 a sequence-only page never enters present on the leader\'s messages', () => {
     const { BroadcastChannel } = makeBus();
     const A = page(BroadcastChannel);
-    const Q = page(BroadcastChannel, { location: { href: 'file:///x.html#io&seqonly', hash: '#io&seqonly' } });
+    const Q = page(BroadcastChannel, { location: fakeLocation('#io&seqonly') });
     SIM(A.h).hooks.present('s-1', 0);
     SIM(A.h).hooks.presentGo(1);
     expect([presenting(Q.h), pres(Q.h).hidden === false, pres(Q.h).children.length, SIM(Q.h).hooks.presenting()]).toEqual([false, false, 0, false]);
@@ -461,7 +459,7 @@ describe('ending present everywhere (UI17-5)', () => {
 
   it('E5 a window that joins after A ended (async bus, replay) does not enter present', () => {
     const { bus, BroadcastChannel } = makeBus({ async: true });
-    const loc = { href: 'file:///x.html#arch', hash: '#arch' };
+    const loc = fakeLocation('#arch');
     const A = page(BroadcastChannel, { location: loc });
     bus.flush();
     SIM(A.h).hooks.present('s-1', 4);   // storage: the view switch waits for the hashchange

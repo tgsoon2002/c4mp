@@ -1,17 +1,17 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { initProject, INTERNAL_GITIGNORE } from '../src/init';
 import { INTERNAL_DIR } from '../src/paths';
 import { DEFAULT_CONFIG } from '../src/config';
 import { runCli } from './helpers/runCli';
+import { tmpDir } from './helpers/tmp';
+import { git, gitInit } from './helpers/gitRepo';
 
 let tmp: string;
 const mk = (...p: string[]) => { const d = path.join(tmp, ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
-beforeEach(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-init-'))); });
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+beforeEach(() => { tmp = tmpDir('c4pm-init-'); });
 
 function markerAboveTmp(): boolean {
   let d = fs.realpathSync(os.tmpdir());
@@ -28,6 +28,8 @@ const GITIGNORE = [
   '# c4mp regenerable data (rebuilt from the code and from git). Plan, config and layout stay committed.',
   'projects/*/data/',
   'projects/*/history/',
+  '# the project write lock: exists only while a write runs; one left by a killed process is taken over by the next write',
+  'projects/*/write.lock',
   '',
 ].join('\n');
 
@@ -80,6 +82,21 @@ describe('initProject', () => {
     expect(after.filter(n => !before.includes(n))).toEqual([INTERNAL_DIR]);
     expect(before.every(n => after.includes(n))).toBe(true);
   });
+});
+
+describe('b1177: a new project ignores a write.lock left by a killed process', () => {
+  it('c4mp init writes projects/*/write.lock into .c4mp/.gitignore and git ignores the lock file', () => {
+    gitInit(tmp);
+    const res = runCli(['init', '--repo', tmp], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8' });
+    expect(res.status).toBe(0);
+    const gi = fs.readFileSync(path.join(tmp, INTERNAL_DIR, '.gitignore'), 'utf8');
+    expect(gi.split('\n')).toContain('projects/*/write.lock');
+    const projects = path.join(tmp, INTERNAL_DIR, 'projects');
+    const [id] = fs.readdirSync(projects);
+    fs.writeFileSync(path.join(projects, id, 'write.lock'), '99999 1');
+    expect(git(tmp, ['status', '--porcelain', '--untracked-files=all'])).not.toContain('write.lock');
+    expect(git(tmp, ['check-ignore', `${INTERNAL_DIR}/projects/${id}/write.lock`])).toBe(`${INTERNAL_DIR}/projects/${id}/write.lock`);
+  }, 60000);
 });
 
 describe('c4pm init CLI', () => {

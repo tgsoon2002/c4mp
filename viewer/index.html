@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="generator" content="/*C4PM_GENERATOR*/">   <!-- P33: the c4pm build that made this page (renderViewHtml) -->
-  <title>C4 Architecture Map</title>
+  <title>C4MP</title>
   <!-- Phase 35 C (b945): the C4MP icon (Brand/logo/c4mp-icon-32.svg and c4mp-icon-dark-32.svg), inline: the page loads nothing from the network.
        The colon of the SVG namespace is %3A so that the page text holds no http(s) URL but the credit link. -->
   <link rel="icon" type="image/svg+xml" media="(prefers-color-scheme: light)" href="data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='1' y='1' width='62' height='62' rx='15' fill='%231F6F5C'/%3E%3Cg fill='none' stroke='%23FFFFFF' stroke-width='5' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M40 10 L12 44 H40 Z'/%3E%3Cpath d='M40 10 V56 M40 44 H52'/%3E%3C/g%3E%3Cpath d='M40 33 L31 44 H40 Z' fill='%23C9621F'/%3E%3C/svg%3E">
@@ -61,9 +61,9 @@
 Double-click: dive in · Up / Fit: back out
 Cmd/Ctrl+click: select and open the right panel
 Esc: clear the selection</div>
-        <div id="legend"></div>
         <div id="simbar" hidden></div>   <!-- Phase 25 UI7 (b757): the path strip of the selected s-item (sim-strip.js) -->
         <div id="pres" hidden></div>   <!-- Phase 25 UI12 (b762): present mode, head pill and caption card (sim-present.js) -->
+        <details id="legend" class="ui-pop"></details>   <!-- b600: the legend card, bottom right above #made-with (legend.js fills it; after #simbar so sim.css can hide it on a phone while the strip shows) -->
         <!-- P22 b168: credit link (K 2026-11-18). After #simbar: sim.css hides it on a phone while the strip (bottom there) shows -->
         <a id="made-with" class="hud" href="https://github.com/tgsoon2002/c4mp-releases" target="_blank" rel="noopener noreferrer" title="c4mp: zoomable architecture map. Get it here">Made with C4MP</a>
         <button class="side-toggle" id="toggle-left" type="button" data-side="left" aria-controls="left" aria-expanded="true" title="Hide the left panel">&#8249;</button>

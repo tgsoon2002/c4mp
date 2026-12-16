@@ -1,4 +1,6 @@
-export type ElementKind = 'function' | 'class' | 'method' | 'type' | 'test';   // 'test': Phase 26 test case (T26-4/-5 detect it)
+import type { Tree } from './syntax';
+
+export type ElementKind = 'function' | 'class' | 'method' | 'type' | 'test' | 'value';   // 'test': Phase 26 test case (T26-4/-5 detect it); 'value': top-level value, side list FileOutline.values only (b681)
 
 export interface CodeElement {
   name: string;        // 'makeOrder', 'OrderService', 'OrderService.create'
@@ -9,6 +11,10 @@ export interface CodeElement {
   stub?: StubKind;     // set only when the body is not implemented
   signature?: string;  // P14-L4-1: declaration text; filled only by P14-L4-7b
   hash?: string;       // b568: content hash of lines startLine..endLine (parseCache addContentHashes); absent in old snapshots
+  /** b1188: the name the element had before its language named it differently (Rust fn of an inline mod: `tests.it_works`
+   *  was `it_works`, or `it_works#2`); set only when it differs. elementsNamed and the call judge find the element by it
+   *  when no element has that name, so old plan links and old call names keep working. */
+  alias?: string;
 }
 
 /**
@@ -29,7 +35,11 @@ export interface FileOutline {
   fileOnly?: true;   // listed without parsing (no functions, no imports)
   testBlocks?: TestBlock[];   // Phase 26 (T26-4): role-test files only, when they have describe blocks or hooks; sorted by startLine
   nested?: NestedElement[];   // b782: functions declared inside function bodies, sorted by startLine then name; absent when none
+  values?: CodeElement[];   // b681: top-level const/let/var (TS/JS) and assignments (Python), sorted by startLine then name; absent when none; read only by outline/find/show/edit, never a map element
   hash?: string;       // b568: content hash of the whole file (parseCache addContentHashes); absent in old snapshots
+  /** b1100: the syntax tree was too deep for the walks: `depth` levels, read with the subtrees from level `limit` down
+   *  blanked (their elements, imports and calls skipped); limit 0: listed with no elements. Absent for every other file. */
+  tooDeep?: { depth: number; limit: number };
 }
 
 /**
@@ -62,7 +72,12 @@ export interface ImportBinding {
   imported: string;
   spec: string;
   target?: string;        // internal import only: repo-relative file (set by the pipeline from the import resolver)
+  /** b598: internal import whose spec means several files (a Go package, a C# namespace): every one of them, sorted; `target` is the first. Set only with two or more. */
+  targets?: string[];
   external?: true;        // external package or node builtin (set by the pipeline)
+  /** b593: set by a calls reader whose spec is no import of the file (Rust `crate::util::f()` written without a `use`):
+   *  the pipeline asks the language's import resolver for the spec itself when no import record has it. */
+  byResolver?: true;
   typeOnly?: true;        // Phase 26: `import type { X }` or `import { type X }`; never reach (D3)
   /** b682: 1-based line and UTF-16 column of the imported name as written (`old` in `import { old as x }`, the key in
    *  `const { old: x } = require()`); absent for 'default' and '*'. */
@@ -78,6 +93,11 @@ export interface InstanceBinding { name: string; className: string; }
  * for value uses of the file's own names (FileCalls.ownUses); `column` (1-based, UTF-16) is the use's first identifier.
  */
 export interface ImportUse { name: string; line: number; column: number; }
+
+/** ED-4: what a rename edits or lists: a call, an import specifier, a value use, a plan link, a test case id, a test title, a c-item. */
+export type RenameKind = 'definition' | 'call' | 'import' | 'use' | 'link' | 'case' | 'title' | 'c-item';
+/** ED-4: one reported rename position (1-based line, UTF-16 column); `caller` is set for call sites. */
+export interface RenameSite { file: string; line: number; column: number; kind: RenameKind; caller?: string }
 
 /** Phase 26 (D5): `jest.mock('spec')` / `vi.mock` / `jest.doMock`: the module a test replaces. */
 export interface ImportMock {
@@ -105,6 +125,15 @@ export interface PathLiteral {
 
 /** Phase 26 (T26-8b): parameter `index` of function or method `fn` (outline name) goes into file/path/process call `call`. */
 export interface PathParam { fn: string; index: number; call: string; }
+
+/**
+ * b1130 (LG-2c): the package scope of one file, declared by a language's `packageScope` (descriptor field): files with the
+ * same `key` see each other's names without an import (Go: one folder and package clause; Java: one package of one module).
+ * `hidden`: the file's names are offered only to other hidden files of the scope (Go `_test.go`, Java `src/test`).
+ * `types`: set = the file offers only `Type.member` names of these (top-level) types; absent = every name of its elements.
+ * In memory only, like FileCalls: Snapshot.scopes, never written.
+ */
+export interface PackageScope { key: string; hidden?: true; types?: string[]; }
 
 export interface FileCalls {
   file: string;
@@ -214,6 +243,8 @@ export interface Snapshot {
   /** P8: raw call sites per file; set only when runSnapshot got collectCalls, never written to disk (snapshot.json, history).
    *  With collectCalls 'tests' (Phase 26) only role-test files have an entry: such a snapshot never feeds callsOf/callersOf. */
   calls?: FileCalls[];
+  /** b1130: the package scope of every file of a language that declares `packageScope` (repo-relative file -> scope); set with `calls`; in memory only. */
+  scopes?: Record<string, PackageScope>;
   /** b467: every file's import records (line, spec, resolved target), for `deps --files`; in memory only, like `calls`:
    *  never written to snapshot.json or history. */
   imports?: FileImports[];
@@ -272,6 +303,8 @@ export interface PlanElement {
 export interface PlanTest { name: string; case: string | null; source: SourcePos }
 
 export interface PlanRelation { from: string; to: string; label: string | null; source: SourcePos; }
+/** b727: an `extend <fqn> { ... }` block (PS-3.23): its target as written and the line of the `extend` word. */
+export interface PlanExtend { fqn: string; source: SourcePos; }
 export interface ParseIssue { file: string; line: number; message: string; }
 
 export interface Plan {
@@ -279,6 +312,8 @@ export interface Plan {
   elements: PlanElement[];       // sorted by id
   relations: PlanRelation[];     // in file order
   issues: ParseIssue[];
+  /** b727: the extend blocks, in file order (check rule extend-target-missing); absent when none (plan objects stay equal). */
+  extends?: PlanExtend[];
 }
 
 /**
@@ -418,7 +453,7 @@ export interface ProjectPaths {
 export type FailOn = 'critical' | 'warning' | 'none';
 
 export interface C4pmConfig {
-  languages: string[];          // language ids from LANGUAGE_IDS; default ['typescript'] (covers .ts/.tsx/.js/.jsx/…)
+  languages: string[];          // language entries (b1054: a built-in id, 'files' or a pack spec; registry isLanguageEntryForm); default ['typescript'] (covers .ts/.tsx/.js/.jsx/…)
   ignore: string[];             // repo-relative folder prefixes, e.g. 'test/fixtures'
   store: string | null;         // history store root; null → <cwd>/out
   sprint: string | null;        // current sprint for `check`, e.g. 'S15'
@@ -426,13 +461,20 @@ export interface C4pmConfig {
   architectureDir: string | null;   // repo-relative folder generate-c4 writes to by default when no --out given; null = today's out/<repoId>/c4 tool-output default
   viewOnCommit: boolean;        // post-commit hook also refreshes the exported page; read at run time
   fileOnlyExtensions?: string[];   // extensions listed without parsing when languages contains 'files'; undefined = FILE_ONLY_EXTENSIONS
-  tests?: TestsConfig;          // Phase 26: test files and test runs; undefined = DEFAULT_TEST_GLOBS (importer/testMatch.ts), no ignoreReach, no command
+  tests?: TestsConfig;          // Phase 26: test files and test runs; undefined = DEFAULT_TEST_GLOBS (importer/testMatch.ts) + every language's testFiles, no ignoreReach, no command
   layers?: LayersConfig;        // b466: layer direction rules in `c4pm check`; undefined = layer-skip off
+  linkDrift?: LinkDriftConfig;  // b333: threshold of the opt-in rule link-drift (`check --link-drift`); undefined = LINK_DRIFT_LINES
 }
 
 /** Config key `layers` (b466). */
 export interface LayersConfig {
   skip?: boolean;          // turns on the opt-in rule layer-skip in `c4pm check` (off by default; env C4PM_LAYERS_SKIP)
+}
+
+/** b333 (DRIFT-1): config key `linkDrift`, read by `c4mp check --link-drift` (the rule runs only with that flag). */
+export interface LinkDriftConfig {
+  lines?: number;          // lines added + deleted in the linked code since the link was set at which link-drift fires (default LINK_DRIFT_LINES, 100)
+  followMoves?: boolean;   // b1170: blame the plan files with -w -M -C, so a moved or re-indented link line keeps its first commit (default LINK_DRIFT_FOLLOW_MOVES, false: slower)
 }
 
 /** Config key `tests` (Phase 26). Patterns use the ignore syntax (folder prefix, file path or glob * ** ?), repo-relative. */
@@ -449,19 +491,56 @@ export interface RunCommand { command: string; cwd: string }
 export interface LanguageHandler {
   id: string;                   // 'typescript' | 'python'
   extensions: string[];
-  parse(code: string, file: string): import('tree-sitter').Tree;
-  outline(tree: import('tree-sitter').Tree, file: string, code: string): FileOutline;
-  imports(tree: import('tree-sitter').Tree): RawImport[];
+  parse(code: string, file: string): Tree;
+  outline(tree: Tree, file: string, code: string): FileOutline;
+  imports(tree: Tree): RawImport[];
   /** P8: call sites of one file, from its outline (optional: Python has none). */
-  calls?(tree: import('tree-sitter').Tree, outline: FileOutline): FileCalls;
+  calls?(tree: Tree, outline: FileOutline): FileCalls;
+  /**
+   * b1130 (LG-2c), optional: the package scope of a file (null = none). The call judge looks an unqualified call or a type
+   * written without qualifier up in the other files of the same scope when the file and its import bindings do not
+   * resolve it. A language without it is judged exactly as before.
+   */
+  packageScope?(tree: Tree, outline: FileOutline): PackageScope | null;
+  /**
+   * b1207, optional: what the language's resolver reads about a file (plain JSON data), taken from the scan's own parse of a
+   * file whose calls are collected and kept with it in the parse cache. The scan hands it to createResolver (`factsOf`),
+   * so the resolver does not parse that file again. Absent (or a file without it): the resolver reads the file itself.
+   */
+  resolverFacts?(tree: Tree, outline: FileOutline): unknown;
   /** Phase 26: the outline of a role-test file with its test cases added (kind 'test'); run only on role-test files. */
-  tests?(tree: import('tree-sitter').Tree, outline: FileOutline): FileOutline;
-  createResolver(repoRoot: string, sourceFiles: string[]): (fromFile: string, spec: string) => ResolveResult;
+  tests?(tree: Tree, outline: FileOutline): FileOutline;
+  /** `factsOf` (b1207): the scan's resolverFacts of a file, undefined when it has none. */
+  createResolver(repoRoot: string, sourceFiles: string[], factsOf?: (file: string) => unknown): (fromFile: string, spec: string) => ResolveResult;
+  /** LP-3b: the names `edit rename` accepts in this language; absent: the TypeScript/JavaScript rule (codeRename.ts). */
+  identifier?: IdentifierRule;
+  /**
+   * LP-3b: how a test case is named. 'title' (default): describe titles joined by TEST_NAME_SEP, a rename rewrites the
+   * title string. 'dotted': the definition name (`Class.test_x`), a rename rewrites the name like a method's.
+   */
+  testCaseNames?: 'title' | 'dotted';
+  /**
+   * LP-4a: `<pack name>@<version>` of the language pack that gives this language (packs/loader.ts); absent for a
+   * built-in language. Part of the parse cache key, so a new pack version never reuses an old pack's outline.
+   */
+  pack?: string;
+}
+
+/** LP-3b: what a new name in a language must be (`edit rename`). */
+export interface IdentifierRule {
+  /** The whole new name must match. */
+  rule: RegExp;
+  /** The language in the refusal: `'x' is not a valid <label> name`. */
+  label: string;
+  /** Reserved words, refused although `rule` matches. */
+  keywords?: string[];
+  /** Names the language calls implicitly (Python `__init__`): a definition so named is renamed by hand. */
+  implicit?: RegExp;
 }
 
 // ---------- Phase 5: viewer ----------
 
-export type ViewKind = 'context' | 'system' | 'container' | 'subregion' | 'component' | 'file' | 'function' | 'class' | 'method' | 'type' | 'test' | 'slice' | 'shared' | 'unassigned' | 'person' | 'external' | 'screen' | 'store' | 'record' | 'field';   // store/record/field: storage view only (STOR-5 b338); context: the C1 map root (C1-CTX), not a plan element; subregion: was 'layer' (b456)
+export type ViewKind = 'context' | 'system' | 'container' | 'subregion' | 'component' | 'file' | 'function' | 'class' | 'method' | 'type' | 'test' | 'value' | 'slice' | 'shared' | 'unassigned' | 'person' | 'external' | 'screen' | 'store' | 'record' | 'field';   // store/record/field: storage view only (STOR-5 b338); context: the C1 map root (C1-CTX), not a plan element; subregion: was 'layer' (b456)
 export type DriftMark = 'added' | 'grew' | 'shrank' | 'changed' | 'renamed';
 
 /** b142: one kind's words in the viewer (the table is view/kindWords.ts buildKindWords). */
@@ -537,7 +616,7 @@ export interface ViewPlannedTest { name: string; parent: string }
 export interface ViewTestCase {
   id: string;            // `file#name` (D13); a test file whose cases are not found: the file
   line: number;
-  level: 'element' | 'component' | 'container' | 'system';
+  level: 'element' | 'component' | 'container' | 'system' | 'external';   // 'external' (b663): a test placed on an external that holds containers
   runner: number;        // index into ViewTestTable.runners (the container root and language of the test file)
   run?: string;          // command run in that runner's cwd (languages/testRunner.ts); absent when the runner is unknown
 }
@@ -641,7 +720,10 @@ export interface ViewNode {
                           // fn = conflict.fn, lostTo = conflict.winner (an elementId)
   endLine?: number;      // P13-T2c: last line (function/method/class nodes; pairs with `line`)
   source?: string;       // .c4 file path, component nodes only, mirrors Component.source
-  code?: string[];       // source lines, function/method nodes only, populated by P7-T3/T4
+  code?: string[];       // source lines, function/method nodes only, populated by P7-T3/T4; b1176: a line over
+                          // LONG_LINE_CHARS (view/source.ts) is cut to a window around the element, '…' where cut
+  minified?: true;       // b1176: file nodes only: the file is minified or bundled (isMinifiedText: very long lines,
+                          // few line breaks); its detail ends with ' · minified'; absent otherwise
   history?: { commit: string; date: string; message: string }[];   // component nodes only, populated by P7-T3/T4
   planBlock?: { file: string; startLine: number; endLine: number; lines: string[] };
                           // P13-T2b: the node's own .c4 element text (claim mode, system/container/component nodes
@@ -749,6 +831,10 @@ export interface ViewModel {
   board?: ViewBoard;             // P16-B17: absent when the repo has no board file
   tests?: ViewTestTable;         // Phase 26 (T26-10): attached test cases, when the page was built with tests (view/viewTests.ts); absent otherwise
   sims?: ViewSim[];              // Phase 25 (S4): resolved s-items, absent when the repo has none (view/simModel.ts buildViewSims)
+  noCode?: true;                 // b1262 (web tier 1): the page was made from the plan texts alone, no code was read (page/planPage.ts); absent on every scanned page
+  notices?: string[];            // b1262: what such a page could not draw or read, one line each; absent when nothing
+  stateName?: string;            // b1268: the page's own name for what the browser keeps of it (view state, window link, own windows) instead of repoPath; set by the web client only
+  keepHash?: string;             // b1268: address part every new hash must keep ('gh=owner/repo@branch', viewer/mode.js keepHash); set by the web client only
 }
 
 // ---------- Phase 6: claim-based ownership ----------

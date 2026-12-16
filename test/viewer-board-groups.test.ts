@@ -1,5 +1,6 @@
 import { boardPage, sampleBoard, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
+import { all, byClass as classIn } from './helpers/viewer-harness';
 
 // P16-B32b: Kanban group editing (+ Group, delete an empty custom group, drag heads to reorder) and the
 // `c4mp board group ...` commands it prints (fake DOM). Real syntax: src/cli/boardWrite.ts.
@@ -8,13 +9,8 @@ let p: BoardPage;
 let B: any;
 
 const body = () => (p.sandbox.document as any).getElementById('board-drawer-body');
-const find = (root: any, pred: (n: any) => boolean): any[] => {
-  const out: any[] = [];
-  const walk = (n: any) => (n.children || []).forEach((c: any) => { if (c.tagName && pred(c)) out.push(c); walk(c); });
-  walk(root);
-  return out;
-};
-const byClass = (root: any, cls: string) => find(root, n => n.classList.contains(cls));
+const find = (root: any, pred: (n: any) => boolean): any[] => all(root, pred);
+const byClass = (root: any, cls: string): any[] => classIn(root, cls);
 const cols = () => byClass(body(), 'kb-col').filter((c: any) => c.dataset.gid);
 const order = () => cols().map((c: any) => c.dataset.gid);
 const col = (gid: string) => cols().find((c: any) => c.dataset.gid === gid);

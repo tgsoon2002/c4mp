@@ -6,26 +6,33 @@
 import type { TestsConfig } from '../types';
 import { createIgnoreMatcher } from '../ignoreMatch';
 
-/** Default `tests.globs`: the usual test file and test folder names of the supported languages, at any depth. */
+/**
+ * The generic part of the default `tests.globs`: the usual test file and test folder names, at any depth. The default
+ * is these plus each language's own names (descriptor `testFiles`, registry `languageTestGlobs`, b591 H3), which the
+ * callers pass in as `languageGlobs`: this module does not import the language registry (b517).
+ */
 export const DEFAULT_TEST_GLOBS: readonly string[] = [
   '**/*.test.*', '**/*.spec.*',
   '**/test/', '**/tests/', '**/Tests/', '**/__tests__/',
-  '**/test_*.py', '**/*_test.*',
-  '**/*Test.php', '**/*Tests.cs', '**/*Test.cs',
+  '**/*_test.*',
 ];
 
-/** The patterns that mark test files: config `tests.globs` when set (an empty list = no test files), else the defaults. */
-export const testGlobs = (tests: TestsConfig | undefined): string[] => [...(tests?.globs ?? DEFAULT_TEST_GLOBS)];
+/**
+ * The patterns that mark test files: config `tests.globs` when set (an empty list = no test files), else the defaults
+ * (DEFAULT_TEST_GLOBS plus `languageGlobs`).
+ */
+export const testGlobs = (tests: TestsConfig | undefined, languageGlobs: readonly string[]): string[] =>
+  [...(tests?.globs ?? [...DEFAULT_TEST_GLOBS, ...languageGlobs])];
 
-/** Predicate: is this repo-relative path ('/' separators) a test file? */
-export function testFileMatcher(tests: TestsConfig | undefined): (relPath: string) => boolean {
-  const m = createIgnoreMatcher(testGlobs(tests));
+/** Predicate: is this repo-relative path ('/' separators) a test file? `languageGlobs` as in testGlobs. */
+export function testFileMatcher(tests: TestsConfig | undefined, languageGlobs: readonly string[]): (relPath: string) => boolean {
+  const m = createIgnoreMatcher(testGlobs(tests, languageGlobs));
   return (relPath) => m.matches(relPath);
 }
 
-/** The test files among `files` (same order). */
-export function testFilesOf(files: string[], tests: TestsConfig | undefined): string[] {
-  const isTest = testFileMatcher(tests);
+/** The test files among `files` (same order). `languageGlobs` as in testGlobs. */
+export function testFilesOf(files: string[], tests: TestsConfig | undefined, languageGlobs: readonly string[]): string[] {
+  const isTest = testFileMatcher(tests, languageGlobs);
   return files.filter(isTest);
 }
 

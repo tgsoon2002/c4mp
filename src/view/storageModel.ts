@@ -1,13 +1,13 @@
 import type { Plan, PlanElement, ViewEdge, ViewNode, ViewStorage } from '../types';
 import { UID_KEY } from '../util/uid';
-import { c4ElementId } from '../names';
+import { c4ElementId, localId } from '../names';
 import { matchFields } from '../storage/fieldDiff';
 import { recordsOfStore } from '../storage/matchRecords';
 import { parseFk, parseIndex, INDEX_KEY_PREFIX, CHECK_KEY_PREFIX } from '../storage/storageMeta';
 import { storageTechOf, storageWord } from '../storage/storageWords';
 import type { StorageKind } from '../storage/storageWords';
-import { storeHasNoCode } from '../storage/storageState';
-import type { StorageState, StoreState } from '../storage/storageState';
+import { storeHasNoCode } from '../storage/storeFacts';
+import type { StorageState, StoreState } from '../storage/storeFacts';
 import { NO_CONTAINER } from './navModel';
 
 // STOR-5 (b338), A18 / S5 of the phase 20-23 plan: the storage-view tree, shaped like navView ({ root, edges }): root '(storage)' >
@@ -24,9 +24,8 @@ const node = (id: string, kind: ViewNode['kind'], name: string, detail: string, 
   id, kind, name, detail, weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false,
 });
 
-const localId = (el: PlanElement): string => el.id.slice(el.id.lastIndexOf('.') + 1);
 /** A plan element is named `name` when its title or local id is it (or the name made safe for an id), as matchRecords / matchFields. */
-const named = (el: PlanElement, name: string): boolean => el.title === name || localId(el) === name || localId(el) === c4ElementId(name);
+const named = (el: PlanElement, name: string): boolean => el.title === name || localId(el.id) === name || localId(el.id) === c4ElementId(name);
 
 /** uid and plan status of a plan element onto its node, only when set. */
 function fromPlan(n: ViewNode, el: PlanElement): void {

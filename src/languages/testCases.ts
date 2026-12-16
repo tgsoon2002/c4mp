@@ -2,9 +2,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { CodeElement, FileOutline, LanguageHandler } from '../types';
 import type { TestCasePattern } from './define';
-import { LANGUAGES } from './registry';
+import { activeRegistry } from './registry';
 import { handlerFor } from './index';
 import { log } from '../log';
+import { normalizeLoneCr } from '../util/text';
 
 // Phase 26 (T26-5): test cases of the tree-sitter languages. A language says in its descriptor (`testCases`)
 // how a test case looks; the scan marks the matching functions and methods of role-test files as kind 'test'
@@ -26,7 +27,7 @@ function headerOf(lines: string[], el: CodeElement): string {
 
 /** Mark the test cases of one test file's outline as kind 'test', in place. Returns how many were marked. */
 export function markTestCases(outline: FileOutline, code: string, pattern: TestCasePattern): number {
-  const lines = pattern.marks ? code.split('\n') : [];
+  const lines = pattern.marks ? normalizeLoneCr(code).split('\n') : [];
   let marked = 0;
   for (const el of outline.elements) {
     if (!CASE_KINDS.has(el.kind)) continue;
@@ -40,7 +41,7 @@ export function markTestCases(outline: FileOutline, code: string, pattern: TestC
 
 /** The test-case pattern of a language, if it has one. */
 export function testCasePattern(languageId: string): TestCasePattern | undefined {
-  return LANGUAGES.handlers[languageId]?.testCases;
+  return activeRegistry().handlers[languageId]?.testCases;
 }
 
 /**

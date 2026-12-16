@@ -48,7 +48,8 @@
 // its own first row and the other bands are packed below it. b607: that row is scaled up (band.scale = k, the same k for x, y, w, h) so it
 // spans the full width of the bands below, but never gets taller than they are: k = max(1, min((W - 2 * 20) / w, (H - band head - 20) / h)),
 // W x H = the packed block of the other bands, w x h = the screens band; the row is centred. Header heights grow with the size of the whole
-// view (max(44, 4.5% of the root row limit)) so a header stays about 14 px at Fit. Frame and band header texts move right past the HUD pill
+// view (max(44, 4.5% of the root row limit)) so a header stays about 14 px at Fit. b781: a frame is at least as wide as its header needs
+// (frameHeadNeed: title and app word at the Fit font), its bands centred in it. Frame and band header texts move right past the HUD pill
 // (#hud-tl) when it would cover them.
 //
 // FAMILY MODULE CONTRACT  (window.C4PM_IO_SCREENS for 'screen', window.C4PM_IO_BOXES for 'command' | 'route' | 'tool')
@@ -295,6 +296,18 @@
   }
   const rowLimit = items => Math.max(Math.max(...items.map(i => i.w)), 1.4 * Math.sqrt(items.reduce((a, i) => a + i.w * i.h, 0)));
 
+  // b781: the width (world units) a frame needs so drawFrame shows its header whole: the title in the left 55 %, the app word (and
+  // technology) in the right 45 %. Measure-only, so the text widths are estimates per character at the header font at Fit, where
+  // drawFrame's font is head / 2 world units (the bold title about 0.62 em a character, the word at 0.78 of that size about 0.56 em),
+  // plus 24 for the insets (8 world + 4 px each side, generous at Fit). A frame narrower than this grows to it (layout step 3).
+  const TITLE_EM = 0.62, WORD_EM = 0.56, HEAD_INSET = 24;
+  function frameHeadNeed(f, head) {
+    const fs = head * 0.5, word = f.multi ? f.group.word : f.bands[0].band.word;
+    const tech = f.group.technology && f.group.technology.toLowerCase() !== String(word).toLowerCase() ? '  ·  ' + f.group.technology : '';
+    const titleW = String(f.group.title || '').length * TITLE_EM * fs, wordW = String(word + tech).length * WORD_EM * fs * 0.78;
+    return Math.max((titleW + HEAD_INSET) / 0.55, (wordW + HEAD_INSET) / 0.45);
+  }
+
   function layout() {
     if (laidOut) return;
     const D = window.C4PM_DATA;
@@ -360,8 +373,10 @@
       let w = rest.w, h = rest.h;
       if (first) { w = Math.max(rest.w, items[0].w); h = items[0].h + (rest.pos.length ? GAP + rest.h : 0); pos[0] = { x: (w - items[0].w) / 2, y: 0 }; }
       rest.pos.forEach((q, i) => { pos[i + first] = { x: q.x, y: q.y + (first ? items[0].h + GAP : 0) }; });
-      f.bands.forEach((b, i) => { b.outer = { x: pos[i].x, y: pos[i].y, w: items[i].w, h: items[i].h }; });
-      f.w = w + 2 * PAD; f.h = head + PAD + h + PAD;
+      // b781: a frame narrower than its header grows to it; its bands stay centred
+      const grow = Math.max(0, frameHeadNeed(f, head) - (w + 2 * PAD));
+      f.bands.forEach((b, i) => { b.outer = { x: pos[i].x + grow / 2, y: pos[i].y, w: items[i].w, h: items[i].h }; });
+      f.w = w + 2 * PAD + grow; f.h = head + PAD + h + PAD;
     });
 
     // 4. frames packed in the root

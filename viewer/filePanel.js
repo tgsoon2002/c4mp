@@ -54,7 +54,6 @@
     fns.forEach(fn => {
       const row = document.createElement('div');
       row.className = 'pn-child-row';
-      row.style.cursor = 'pointer';
       const nameDiv = document.createElement('div');
       nameDiv.className = 'pn-child-name';
       nameDiv.appendChild(document.createTextNode(fn.name + '()'));

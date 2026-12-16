@@ -17,7 +17,6 @@ describe('findStubs and resolveLink (Query layer)', () => {
     fs.writeFileSync(`${repo.planDir}/arch.c4`,
       `model {\n  app = system 'App' {\n    api = container 'API' {\n      orders = component 'Orders' {\n        link ${link}#placeOrder\n      }\n    }\n  }\n}\n`);
   });
-  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
   const LATER = { file: 'src/later.ts', name: 'later', startLine: 1, stub: 'throws' };
   const TODO = { file: 'src/orders.ts', name: 'todo', startLine: 5, stub: 'empty' };

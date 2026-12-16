@@ -10,6 +10,8 @@ import type { WireframeEdit } from '../types';
 import { unifiedDiff } from './textDiff';
 import { lostTestBlocks, type TestBlockKey } from './planTests';
 import { writeAtomic } from '../util/fsAtomic';
+import { escapeRegex, splitLines } from '../util/text';
+import { withProjectWriteLock } from '../util/writeLock';
 
 const TAG = 'planTx';
 
@@ -67,8 +69,13 @@ const issueKey = (i: ParseIssue) => `${i.file}|${i.message}`;
 
 // parse-error messages carry `file:line`; the line shifts when an edit inserts above, so it is not part of the key.
 // invalid-metadata messages start with `<title>: ` + a head of INVALID_META_HEADS (validate.ts); a title edit must not make the same problem look new.
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const INVALID_META_TITLE_RE = new RegExp(`^.*?: (?=(?:${INVALID_META_HEADS.map(escapeRe).join('|')}))`);
+const INVALID_META_TITLE_RE = new RegExp(`^.*?: (?=(?:${INVALID_META_HEADS.map(escapeRegex).join('|')}))`);
+
+/**
+ * b727: a `.c4` place in a finding message (`plan/a.c4:44`, as in relation-target-missing, extend-target-missing,
+ * duplicate-fqn): the line shifts when an edit inserts above, so only the file is part of the key.
+ */
+const PLAN_LINE_RE = /(\.c4):\d+/g;
 
 /** An fqn-shaped word of a finding message. */
 const FQN_WORD_RE = /[A-Za-z_][\w-]*(\.[A-Za-z_][\w-]*)*/g;
@@ -87,6 +94,7 @@ function findingKey(f: PlanFinding, moved?: Map<string, string>): string {
   let message = f.message;
   if (f.rule === 'parse-error') message = message.replace(/^.*?:\d+ /, '');
   else if (f.rule === 'invalid-metadata') message = message.replace(INVALID_META_TITLE_RE, '');
+  message = message.replace(PLAN_LINE_RE, '$1');
   if (!moved) return `${f.rule}|${f.id}|${message}`;
   return `${f.rule}|${mapFqn(moved, f.id)}|${message.replace(FQN_WORD_RE, w => mapFqn(moved, w))}`;
 }
@@ -107,8 +115,7 @@ function findingsOf(plan: Plan, repoRoot: string, scan?: (plan: Plan) => Snapsho
 
 function protectedLines(text: string, lineRe: RegExp = PROTECTED_LINE_RE): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const raw of text.split('\n')) {
-    const line = raw.replace(/\r$/, '');
+  for (const line of splitLines(text, { keepEol: false })) {   // b1212: a lone CR ends a line too
     if (!lineRe.test(line)) continue;
     const k = line.trim();
     counts.set(k, (counts.get(k) ?? 0) + 1);
@@ -260,6 +267,12 @@ export type CommitResult =
  * Order: every `.c4`, then each wireframe (write `to`, remove `from`); rollback removes `to`, rewrites `from`, restores the `.c4`.
  */
 export function commitPlanEdit(args: CommitArgs): CommitResult {
+  // b715: the check that the files still hold what was read and the write run under the project write lock, so no
+  // other c4mp write lands between them (re-entrant: a CLI write command already holds it).
+  return withProjectWriteLock(args.project?.projectDir, () => commitPlanEditLocked(args));
+}
+
+function commitPlanEditLocked(args: CommitArgs): CommitResult {
   const { repoRoot, project, files, force, reparse, post, ioDir } = args;
   const wireframes = args.wireframes ?? [];
   const abs = (file: string) => path.resolve(repoRoot, file);

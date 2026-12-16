@@ -16,63 +16,33 @@ describe('links', () => {
       expect(link.title).toBe('Token verify logic');
     });
 
-    it('parses orders link', () => {
-      const link = parseLink('./index.ts#L7-L14', 'src/api/orders/orders.c4');
-      expect(link.path).toBe('src/api/orders/index.ts');
-      expect(link.lines).toEqual({ start: 7, end: 14 });
+    it.each([
+      ['parses menu link to index.ts', './index.ts', 'src/api/menu/menu.c4', 'src/api/menu/index.ts'],
+      ['parses notify link to index.ts', './index.ts', 'src/api/notify/notify.c4', 'src/api/notify/index.ts'],
+      ['parses menupage link', './Menu.tsx', 'src/web/pages/pages.c4', 'src/web/pages/Menu.tsx'],
+      ['parses reviews link', './Reviews.tsx', 'src/web/pages/pages.c4', 'src/web/pages/Reviews.tsx'],
+    ])('%s', (_title, raw, file, linkPath) => {
+      expect(parseLink(raw, file).path).toBe(linkPath);
     });
 
-    it('parses payments link to stripe.ts', () => {
-      const link = parseLink('./stripe.ts', 'src/api/payments/payments.c4');
-      expect(link.path).toBe('src/api/payments/stripe.ts');
-      expect(link.name).toBeNull();
-      expect(link.lines).toBeNull();
+    it.each([
+      ['parses orders link', './index.ts#L7-L14', 'src/api/orders/orders.c4', 'src/api/orders/index.ts', { start: 7, end: 14 }],
+      ['parses checkout link with line range', './Checkout.tsx#L3-L14', 'src/web/pages/pages.c4', 'src/web/pages/Checkout.tsx', { start: 3, end: 14 }],
+    ])('%s', (_title, raw, file, linkPath, lines) => {
+      const link = parseLink(raw, file);
+      expect(link.path).toBe(linkPath);
+      expect(link.lines).toEqual(lines);
     });
 
-    it('parses menu link to index.ts', () => {
-      const link = parseLink('./index.ts', 'src/api/menu/menu.c4');
-      expect(link.path).toBe('src/api/menu/index.ts');
-    });
-
-    it('parses notify link to index.ts', () => {
-      const link = parseLink('./index.ts', 'src/api/notify/notify.c4');
-      expect(link.path).toBe('src/api/notify/index.ts');
-    });
-
-    it('parses checkout link with line range', () => {
-      const link = parseLink('./Checkout.tsx#L3-L14', 'src/web/pages/pages.c4');
-      expect(link.path).toBe('src/web/pages/Checkout.tsx');
-      expect(link.lines).toEqual({ start: 3, end: 14 });
-    });
-
-    it('parses menupage link', () => {
-      const link = parseLink('./Menu.tsx', 'src/web/pages/pages.c4');
-      expect(link.path).toBe('src/web/pages/Menu.tsx');
-    });
-
-    it('parses reviews link', () => {
-      const link = parseLink('./Reviews.tsx', 'src/web/pages/pages.c4');
-      expect(link.path).toBe('src/web/pages/Reviews.tsx');
-    });
-
-    it('parses function name fragment', () => {
-      const link = parseLink('./index.ts#OrderService.create', 'src/api/');
-      expect(link.path).toBe('src/api/index.ts');
-      expect(link.name).toBe('OrderService.create');
-      expect(link.lines).toBeNull();
-    });
-
-    it('parses relative path from nested c4 file', () => {
-      const link = parseLink('../api/src/lib/', 'c4/api.c4');
-      expect(link.path).toBe('api/src/lib/');
-      expect(link.name).toBeNull();
-      expect(link.lines).toBeNull();
-    });
-
-    it('parses absolute URL', () => {
-      const link = parseLink('https://likec4.dev', 'c4/api.c4');
-      expect(link.path).toBe('https://likec4.dev');
-      expect(link.name).toBeNull();
+    it.each([
+      ['parses payments link to stripe.ts', './stripe.ts', 'src/api/payments/payments.c4', 'src/api/payments/stripe.ts', null],
+      ['parses function name fragment', './index.ts#OrderService.create', 'src/api/', 'src/api/index.ts', 'OrderService.create'],
+      ['parses relative path from nested c4 file', '../api/src/lib/', 'c4/api.c4', 'api/src/lib/', null],
+      ['parses absolute URL', 'https://likec4.dev', 'c4/api.c4', 'https://likec4.dev', null],
+    ])('%s', (_title, raw, file, linkPath, name) => {
+      const link = parseLink(raw, file);
+      expect(link.path).toBe(linkPath);
+      expect(link.name).toBe(name);
       expect(link.lines).toBeNull();
     });
 
@@ -83,24 +53,13 @@ describe('links', () => {
   });
 
   describe('formatLink', () => {
-    it('formats relative path from c4 to api lib folder', () => {
-      const result = formatLink('api/src/lib/', 'c4');
-      expect(result).toBe('../api/src/lib/');
-    });
-
-    it('formats relative path from c4 to api server.ts', () => {
-      const result = formatLink('api/src/server.ts', 'c4');
-      expect(result).toBe('../api/src/server.ts');
-    });
-
-    it('formats relative path from src to a.ts', () => {
-      const result = formatLink('src/a.ts', 'src');
-      expect(result).toBe('./a.ts');
-    });
-
-    it('formats relative path with name fragment', () => {
-      const result = formatLink('src/a.ts', 'src', 'fn');
-      expect(result).toBe('./a.ts#fn');
+    it.each([
+      ['formats relative path from c4 to api lib folder', 'api/src/lib/', 'c4', undefined, '../api/src/lib/'],
+      ['formats relative path from c4 to api server.ts', 'api/src/server.ts', 'c4', undefined, '../api/src/server.ts'],
+      ['formats relative path from src to a.ts', 'src/a.ts', 'src', undefined, './a.ts'],
+      ['formats relative path with name fragment', 'src/a.ts', 'src', 'fn', './a.ts#fn'],
+    ])('%s', (_title, target, fromDir, name, expected) => {
+      expect(formatLink(target, fromDir, name)).toBe(expected);
     });
 
     // B8: plan folder outside the repo (fromDir starts with '../'): same link from any cwd

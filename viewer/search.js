@@ -85,35 +85,22 @@
     function resultRow(node, detailText, cls) {
       syncParents();   // the typed text runs again on a mode change, before the panel's own listener rebuilt the parent map
       const item = document.createElement('button');
-      item.style.display = 'block';
-      item.style.width = '100%';
-      item.style.padding = '8px 12px';
-      item.style.border = 'none';
-      item.style.background = 'none';
-      item.style.textAlign = 'left';
-      item.style.cursor = 'pointer';
-      item.style.borderBottom = '1px solid var(--line)';
-      item.style.fontSize = '13px';
-      item.className = cls || 'pn-search-result';
+      item.className = (cls || 'pn-search-result') + ' ui-item';
 
       const nameSpan = document.createElement('div');
+      nameSpan.className = 'pn-search-name';
       nameSpan.textContent = node.name;
-      nameSpan.style.fontWeight = '500';
       item.appendChild(nameSpan);
 
       const detailSpan = document.createElement('div');
+      detailSpan.className = 'pn-search-detail ui-sub';
       detailSpan.textContent = detailText;
-      detailSpan.style.fontSize = '12px';
-      detailSpan.style.color = 'var(--muted)';
-      detailSpan.style.marginTop = '2px';
       item.appendChild(detailSpan);
 
       const parentChain = getBreadcrumb(node.id, parents()).slice(0, -1);
       if (parentChain.length > 0) {
         const pathSpan = document.createElement('div');
-        pathSpan.style.fontSize = '11px';
-        pathSpan.style.color = 'var(--muted)';
-        pathSpan.style.marginTop = '2px';
+        pathSpan.className = 'pn-search-path ui-sub-sm';
         const path = parentChain.map(id => {
           const n = findNodeById(root(), id);
           return n ? n.name : id;
@@ -181,9 +168,7 @@
     }
     function noResults() {
       const empty = document.createElement('div');
-      empty.style.padding = '8px 12px';
-      empty.style.color = 'var(--muted)';
-      empty.style.fontSize = '12px';
+      empty.className = 'pn-search-empty ui-sub';
       empty.textContent = 'No results';
       searchResults.appendChild(empty);
     }
@@ -207,28 +192,16 @@
     // Row: name, file:line, then the matching line with the hit in <mark>. Everything is textContent / text nodes: source may contain markup.
     function contentRow(hit) {
       const item = document.createElement('button');
-      item.style.display = 'block';
-      item.style.width = '100%';
-      item.style.padding = '8px 12px';
-      item.style.border = 'none';
-      item.style.background = 'none';
-      item.style.textAlign = 'left';
-      item.style.cursor = 'pointer';
-      item.style.borderBottom = '1px solid var(--line)';
-      item.style.fontSize = '13px';
-      item.className = 'pn-search-result pn-search-content';
+      item.className = 'pn-search-result pn-search-content ui-item';
 
       const nameSpan = document.createElement('div');
+      nameSpan.className = 'pn-search-name';
       nameSpan.textContent = hit.entry.label;
-      nameSpan.style.fontWeight = '500';
       item.appendChild(nameSpan);
 
       const loc = document.createElement('div');
       loc.textContent = hit.entry.where + ':' + hit.lineNo;
-      loc.className = 'pn-search-loc';
-      loc.style.fontSize = '11px';
-      loc.style.color = 'var(--muted)';
-      loc.style.marginTop = '2px';
+      loc.className = 'pn-search-loc ui-sub-sm';
       item.appendChild(loc);
 
       // Skip indentation, then cut a long line to a window around the hit.
@@ -240,11 +213,6 @@
       const mEnd = Math.min(hit.col + hit.len, to);
       const line = document.createElement('div');
       line.className = 'pn-search-line';
-      line.style.fontFamily = 'ui-monospace, Menlo, Consolas, monospace';
-      line.style.fontSize = '12px';
-      line.style.marginTop = '2px';
-      line.style.whiteSpace = 'pre-wrap';
-      line.style.wordBreak = 'break-all';
       line.appendChild(document.createTextNode((from > lead ? '…' : '') + full.slice(from, hit.col)));
       const mark = document.createElement('mark');
       mark.textContent = full.slice(hit.col, mEnd);
@@ -284,10 +252,7 @@
       hits.forEach(h => searchResults.appendChild(contentRow(h)));
       if (total > hits.length) {
         const more = document.createElement('div');
-        more.className = 'pn-search-more';
-        more.style.padding = '8px 12px';
-        more.style.color = 'var(--muted)';
-        more.style.fontSize = '12px';
+        more.className = 'pn-search-more ui-sub';
         more.textContent = '+' + (total - hits.length) + ' more';
         searchResults.appendChild(more);
       }

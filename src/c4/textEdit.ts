@@ -28,7 +28,7 @@ export interface TextCursor {
   indentOf(off: number): string;
   /** True when only spaces/tabs sit between the start of the line and `off`. */
   startsLine(off: number): boolean;
-  /** Line ending of the first line break at or after `off` ('\r\n' or '\n'), null when there is none. */
+  /** Line ending of the first line break at or after `off` ('\r\n', '\n' or a lone '\r'), null when there is none. */
   eolAfter(off: number): string | null;
   /** Line ending to use for an edit near `off`: that of its own line, else the file's first break, else LF. */
   eolAt(off: number): string;
@@ -36,12 +36,30 @@ export interface TextCursor {
   splice(at: number, ins: string, del?: number): { text: string; changed: true };
 }
 
+/**
+ * b1212: the first line break at or after `off`: `start` = its first character, `end` = just after it. A line ends at
+ * LF, CRLF or a lone CR, as the reader counts lines (lexer.ts, b1105). null when there is none after `off`.
+ */
+export function nextLineBreak(text: string, off: number): { start: number; end: number } | null {
+  for (let i = off; i < text.length; i++) {
+    if (text[i] === '\n') return { start: i, end: i + 1 };
+    if (text[i] === '\r') return { start: i, end: text[i + 1] === '\n' ? i + 2 : i + 1 };
+  }
+  return null;
+}
+
 export function textCursor(text: string): TextCursor {
-  const lineStart = (off: number) => text.lastIndexOf('\n', off - 1) + 1;
+  // b1212: lines end at LF, CRLF or a lone CR (the reader's rule); before, a lone-CR file was one long line here.
+  const lineStart = (off: number) => {
+    let i = off - 1;
+    while (i >= 0 && text[i] !== '\n' && !(text[i] === '\r' && text[i + 1] !== '\n')) i--;
+    return i + 1;
+  };
   const eolAfter = (off: number): string | null => {
-    const nl = text.indexOf('\n', off);
-    if (nl < 0) return null;
-    return nl > 0 && text[nl - 1] === '\r' ? '\r\n' : '\n';
+    const br = nextLineBreak(text, off);
+    if (br === null) return null;
+    if (br.end - br.start === 2 || (text[br.start] === '\n' && text[br.start - 1] === '\r')) return '\r\n';
+    return text[br.start];
   };
   return {
     lineStart,

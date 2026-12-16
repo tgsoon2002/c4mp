@@ -2,6 +2,7 @@ import { EDGE_KINDS, MODULE_CALLER, callIndex } from '../callGraph/callResolve';
 import type { Snapshot } from '../types';
 import type { QueryContext } from './context';
 import { QueryError } from './errors';
+import { localId } from '../names';
 
 /**
  * One end of a call edge. `calls`: where the callee is defined. `callers` (b682): the caller's first call site of the
@@ -38,7 +39,7 @@ export interface CallersResult {
  * The function a user means: `path#name`, or a bare `name` / `Class.method` found in exactly one file.
  * `path#<module>` is the per-file pseudo caller of calls outside any named function.
  */
-function resolveTarget(ctx: QueryContext, input: string): CallsTarget {
+export function resolveCallTarget(ctx: QueryContext, input: string): CallsTarget {
   const text = (input ?? '').trim();
   if (text === '') throw new QueryError('invalid', 'function must not be empty');
   const hash = text.indexOf('#');
@@ -74,7 +75,7 @@ function byRef(a: CallRef, b: CallRef): number {
 /** Functions the target calls (traced ones, once each), plus counts of untraced and external calls in its body. */
 export function callsOf(ctx: QueryContext, input: string): CallsResult {
   const idx = callIndex(ctx.snapshot);
-  const target = resolveTarget(ctx, input);
+  const target = resolveCallTarget(ctx, input);
   const seen = new Map<string, CallRef>();
   let unresolved = 0, external = 0;
   for (const s of idx.sites) {
@@ -92,14 +93,14 @@ export function callsOf(ctx: QueryContext, input: string): CallsResult {
 /** Functions that call the target (once each, at their first call site, with every site), plus how many untraced calls elsewhere could be calls to it. */
 export function callersOf(ctx: QueryContext, input: string): CallersResult {
   const idx = callIndex(ctx.snapshot);
-  const target = resolveTarget(ctx, input);
-  const last = target.name.slice(target.name.lastIndexOf('.') + 1);
+  const target = resolveCallTarget(ctx, input);
+  const last = localId(target.name);
   const byCaller = new Map<string, { name: string; file: string; sites: { line: number; column: number }[] }>();
   let unresolved = 0;
   for (const s of idx.sites) {
     const v = s.verdict;
     if (v.kind === 'unresolved') {
-      if (s.callee !== null && s.callee.slice(s.callee.lastIndexOf('.') + 1) === last) unresolved++;
+      if (s.callee !== null && localId(s.callee) === last) unresolved++;
     } else if (v.kind === 'edge' && v.file === target.file && v.name === target.name) {
       const key = `${s.file}#${s.caller}`;
       const entry = byCaller.get(key) ?? { name: s.caller, file: s.file, sites: [] };

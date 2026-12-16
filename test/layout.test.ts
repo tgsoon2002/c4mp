@@ -1,121 +1,26 @@
-import path from 'path';
 import { layoutView, applySavedLayout, localLayoutOf, Rect } from '../src/view/layout';
 import { layoutTree } from '../src/view/layoutTree';
 import { BEAN, SLOT, GAP } from '../src/view/arrange';
 import { ViewModel, ViewNode } from '../src/types';
 import { runSnapshot } from '../src/index';
 import { buildViewModel } from '../src/view/model';
+import { viewNode as mk, allNodes as all } from './helpers/viewModelBuild';
+import { fixture } from './helpers/fixtures';
 
 describe('layoutView', () => {
   // Hand-built ViewModel based on sample fixture
   function buildSampleModel(): ViewModel {
-    const orderServiceCreateFunc: ViewNode = {
-      id: 'api/src/services/orderService.ts#OrderService.create',
-      kind: 'function',
-      name: 'create',
-      detail: 'function · 7 lines',
-      weight: 7,
-      children: [],
-      x: 0, y: 0, w: 0, h: 0,
-      file: 'api/src/services/orderService.ts',
-      line: 6,
-      callsAvailable: false
-    };
-
-    const orderServiceFindFunc: ViewNode = {
-      id: 'api/src/services/orderService.ts#OrderService.find',
-      kind: 'method',
-      name: 'find',
-      detail: 'method · 3 lines',
-      weight: 3,
-      children: [],
-      x: 0, y: 0, w: 0, h: 0,
-      file: 'api/src/services/orderService.ts',
-      line: 14,
-      callsAvailable: false
-    };
-
-    const orderServiceConstructor: ViewNode = {
-      id: 'api/src/services/orderService.ts#OrderService.constructor',
-      kind: 'method',
-      name: 'constructor',
-      detail: 'method · 1 lines',
-      weight: 1,
-      children: [],
-      x: 0, y: 0, w: 0, h: 0,
-      file: 'api/src/services/orderService.ts',
-      line: 4,
-      callsAvailable: false
-    };
-
-    const orderServiceClass: ViewNode = {
-      id: 'api/src/services/orderService.ts#OrderService',
-      kind: 'class',
-      name: 'OrderService',
-      detail: 'class · 15 lines',
-      weight: 15,
-      children: [orderServiceCreateFunc, orderServiceFindFunc, orderServiceConstructor],
-      x: 0, y: 0, w: 0, h: 0,
-      file: 'api/src/services/orderService.ts',
-      line: 3,
-      callsAvailable: false
-    };
-
-    const orderServiceFile: ViewNode = {
-      id: 'api/src/services/orderService.ts',
-      kind: 'file',
-      name: 'orderService.ts',
-      detail: '17 lines',
-      weight: 17,
-      children: [orderServiceClass],
-      x: 0, y: 0, w: 0, h: 0,
-      file: 'api/src/services/orderService.ts',
-      callsAvailable: false
-    };
-
-    const apiServicesComponent: ViewNode = {
-      id: 'api/services',
-      kind: 'component',
-      name: 'services',
-      detail: 'api/src/services',
-      weight: 17,
-      children: [orderServiceFile],
-      x: 0, y: 0, w: 0, h: 0,
-      callsAvailable: false
-    };
-
-    const apiRoutesComponent: ViewNode = {
-      id: 'api/routes',
-      kind: 'component',
-      name: 'routes',
-      detail: 'api/src/routes',
-      weight: 10,
-      children: [],
-      x: 0, y: 0, w: 0, h: 0,
-      callsAvailable: false
-    };
-
-    const apiContainer: ViewNode = {
-      id: 'api',
-      kind: 'container',
-      name: 'Api',
-      detail: 'Node.js / TypeScript',
-      weight: 50,
-      children: [apiServicesComponent, apiRoutesComponent],
-      x: 0, y: 0, w: 0, h: 0,
-      callsAvailable: false
-    };
-
-    const root: ViewNode = {
-      id: 'system',
-      kind: 'system',
-      name: 'sample-shop',
-      detail: 'sample',
-      weight: 70,
-      children: [apiContainer],
-      x: 0, y: 0, w: 0, h: 0,
-      callsAvailable: false
-    };
+    const file = 'api/src/services/orderService.ts';
+    const orderServiceCreateFunc = mk(`${file}#OrderService.create`, 'function', [], { name: 'create', detail: 'function · 7 lines', weight: 7, file, line: 6 });
+    const orderServiceFindFunc = mk(`${file}#OrderService.find`, 'method', [], { name: 'find', detail: 'method · 3 lines', weight: 3, file, line: 14 });
+    const orderServiceConstructor = mk(`${file}#OrderService.constructor`, 'method', [], { name: 'constructor', detail: 'method · 1 lines', weight: 1, file, line: 4 });
+    const orderServiceClass = mk(`${file}#OrderService`, 'class', [orderServiceCreateFunc, orderServiceFindFunc, orderServiceConstructor],
+      { name: 'OrderService', detail: 'class · 15 lines', weight: 15, file, line: 3 });
+    const orderServiceFile = mk(file, 'file', [orderServiceClass], { name: 'orderService.ts', detail: '17 lines', weight: 17, file });
+    const apiServicesComponent = mk('api/services', 'component', [orderServiceFile], { name: 'services', detail: 'api/src/services', weight: 17 });
+    const apiRoutesComponent = mk('api/routes', 'component', [], { name: 'routes', detail: 'api/src/routes', weight: 10 });
+    const apiContainer = mk('api', 'container', [apiServicesComponent, apiRoutesComponent], { name: 'Api', detail: 'Node.js / TypeScript', weight: 50 });
+    const root = mk('system', 'system', [apiContainer], { name: 'sample-shop', detail: 'sample', weight: 70 });
 
     const model: ViewModel = {
       schemaVersion: 1,
@@ -136,11 +41,6 @@ describe('layoutView', () => {
   // map.js drawHeader skips the header when its pixel height < ~13.3; a region fit to a ~700px
   // viewport at 85-90% gives a ratio of ~0.02 at that threshold.
   const MIN_HEADER_RATIO = 0.02;
-
-  /** A node with defaults, for hand-built trees. */
-  function mk(id: string, kind: ViewNode['kind'], children: ViewNode[] = []): ViewNode {
-    return { id, kind, name: id, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false };
-  }
 
   /** system > container > 2 components, each holding one slice: one with 1 function, one with n. */
   function buildUnevenModel(n: number): ViewModel {
@@ -272,7 +172,7 @@ describe('layoutView', () => {
   });
 
   it('no NaN/negative/zero sizes on a real model built from the sample fixture', () => {
-    const snapshot = runSnapshot({ repo: path.join(__dirname, 'fixtures/sample'), write: false, quiet: true });
+    const snapshot = runSnapshot({ repo: fixture('sample'), write: false, quiet: true });
     const model = layoutView(buildViewModel(snapshot, 'sample summary'));
 
     function checkNode(node: ViewNode) {
@@ -292,7 +192,7 @@ describe('layoutView', () => {
   });
 
   it('headerH / region height >= 0.02 for every non-leaf node on the sample fixture', () => {
-    const snapshot = runSnapshot({ repo: path.join(__dirname, 'fixtures/sample'), write: false, quiet: true });
+    const snapshot = runSnapshot({ repo: fixture('sample'), write: false, quiet: true });
     const check = (n: ViewNode) => {
       if (n.children.length > 0) expect(n.headerH! / n.h).toBeGreaterThanOrEqual(MIN_HEADER_RATIO);
       n.children.forEach(check);
@@ -302,10 +202,9 @@ describe('layoutView', () => {
 
   describe('region + bubble geometry', () => {
     const realModel = () => {
-      const snapshot = runSnapshot({ repo: path.join(__dirname, 'fixtures/sample'), write: false, quiet: true });
+      const snapshot = runSnapshot({ repo: fixture('sample'), write: false, quiet: true });
       return layoutView(buildViewModel(snapshot, 'sample summary'));
     };
-    const all = (root: ViewNode): ViewNode[] => [root, ...root.children.flatMap(all)];
 
     it.each([
       ['hand-built', () => layoutView(buildSampleModel())],
@@ -388,13 +287,8 @@ describe('layoutView', () => {
 });
 
 describe('applySavedLayout (P10-T3)', () => {
-  const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
-  const leaf = (id: string, name = id): ViewNode => ({
-    id, kind: 'function', name, detail: '', weight: 1, children: [], x: 0, y: 0, w: 0, h: 0, callsAvailable: false,
-  });
-  const branch = (id: string, kind: ViewNode['kind'], children: ViewNode[]): ViewNode => ({
-    id, kind, name: id, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false,
-  });
+  const leaf = (id: string, name = id): ViewNode => mk(id, 'function', [], { name });
+  const branch = mk;
   // system > container c > components a (2 leaves), b (1 leaf), d (1 leaf)
   const build = (): ViewModel => {
     const root = branch('sys', 'system', [
@@ -525,10 +419,7 @@ describe('applySavedLayout (P10-T3)', () => {
 describe('autoLayout (SR3 b693)', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const E = require('../viewer/edit.js');
-  const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
-  const branch = (id: string, kind: ViewNode['kind'], children: ViewNode[] = []): ViewNode => ({
-    id, kind, name: id, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false,
-  });
+  const branch = mk;
   // system > containers c (components a, b, d with one function each), e (component f)
   const build = (): ViewModel => ({
     schemaVersion: 1, title: 't', subtitle: '', summary: '', repoPath: '/x', edges: [], drift: null, planFindings: [], files: [],

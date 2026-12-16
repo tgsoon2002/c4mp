@@ -1,15 +1,20 @@
-#!/usr/bin/env node
-import * as fs from 'fs';
+#!/usr/bin/env -S node --liftoff-only
+// b800: --liftoff-only keeps V8 on its baseline WebAssembly compiler. Its optimizing one takes ~2.4 GB compiling the
+// large lexers of some grammars (swift; cpp and csharp about 2x) on a big scan; the flag cannot be set from inside
+// the process or in NODE_OPTIONS, only on the node command line (Document/Roadmap/Phase39/W1B_RUNTIME.md). Scans stay
+// faster than native tree-sitter 0.21 with it. `env -S` needs coreutils 8.30+ on Linux; npm's Windows shim reads it.
 import * as os from 'os';
 import * as path from 'path';
 import { Command, Option } from 'commander';
 import { showPlanElement as showPlanTarget, planShowJson, formatPlanShow, formatPlanShowError, planOverview, NO_PLAN_MESSAGE } from '../src/query/planShow';
 import { loadQueryContext } from '../src/query/context';
 import { QueryError } from '../src/query/errors';
-import { log } from '../src/log';
+import { log, resetLogCache } from '../src/log';
+import { muteNote } from '../src/env';
 import { CMD_NAME, CONFIG_FILE, LEGACY_CMD_NAME, MIN_SEVERITIES, TOOL_VERSION } from '../src/constants';
 import { startWatch } from '../src/scan/watchSession';
-import { openProject, setupProject, createConfig } from '../src/scan/project';
+import { watchFallbackMessage } from '../src/watch';
+import { openProject, setupProject, createConfig, repoDefault } from '../src/scan/project';
 import { takeSnapshot, recordHistory, listSnapshots, diffSnapshots } from '../src/scan/snapshots';
 import type { IgnoreFolderEdit } from '../src/scan/project';
 import { installHooks, uninstallHooks } from '../src/hooks';
@@ -34,8 +39,8 @@ import {
   wholeNumberOpt,
 } from '../src/cliHelp';
 
-import { runCheck } from '../src/query/check';
-import { formatFindings } from '../src/query/format';
+import { isAcknowledged, runCheck } from '../src/query/check';
+import { formatCheckText } from '../src/query/format';
 import { findStubs } from '../src/query/stubs';
 import { resolveLink } from '../src/query/resolveLink';
 import { runStatus, formatStatusLines } from '../src/query/status';
@@ -46,21 +51,33 @@ import { registerPlanEditCommands } from '../src/cli/planEdit';
 import { registerMoveCommands } from '../src/cli/moveCmd';
 import { registerUpgradeCommand } from '../src/cli/upgradeCmd';
 import { registerEditCommands } from '../src/cli/editCmd';
-import { removeTestAction } from '../src/cli/addCmd';
+import { removeElementReport, removeTestAction } from '../src/cli/addCmd';
 import { planMoveService } from '../src/services/planMove';
 import { planUpgradeService } from '../src/services/planUpgrade';
 import { generatePlan } from '../src/services/planGenerate';
 import { applyLayoutFile, backfillPlanIds, removeElement } from '../src/services/planFileEdits';
 import { planGroup, registerPlanCommand } from '../src/cli/planGroup';
-import { CommandRefused, addViewOption, checkRepoOption, emitError, emitThrown, formatErrorText, noteLegacyCommandName, parseView, runAction } from '../src/cli/common';
+import { CommandRefused, addViewOption, checkRepoOption, commandPath, commandReadsCode, emitError, emitResult, emitThrown, formatErrorText, noteLegacyCommandName, parseView, runAction, withQuietLogs } from '../src/cli/common';
 import { isViewGenerate, runGenerateView } from '../src/cli/generateView';
+import { commandWritesProject, holdCommandWriteLock, releaseCommandWriteLock } from '../src/cli/writeLockCmd';
 import { registerInstallCommands } from '../src/cli/installCmd';
 import { registerLanguagesCommand } from '../src/cli/languagesCmd';
 import { registerMigrateCommand } from '../src/cli/migrateCmd';
+import { registerAckCommands } from '../src/cli/ackCmd';
+import { ensureLanguagesReady, prepareProjectLanguages } from '../src/services/languageCheck';
 import { registerServeCommand } from '../src/cli/serveCmd';
+import { registerExportCommand } from '../src/cli/exportCmd';
 import { openInBrowser } from '../src/cli/openBrowser';
+import { writeAtomic } from '../src/util/fsAtomic';
+import { clearMe, gitUserName, resolveMe, saveMe } from '../src/util/me';
+import { registerLspCommand } from '../src/cli/lspCmd';
+import { errorText } from '../src/util/text';
 
 const program = new Command();
+
+// b1031: `migrate` moves .c4pm, so it must not tell the user to run `migrate`. The note is printed while the commands
+// are registered (addRepo resolves the default repo root), long before any action runs, so it is muted here, first.
+if (process.argv[2] === 'migrate') muteNote('data-dir-legacy');
 
 program
   .name(CMD_NAME)
@@ -71,10 +88,11 @@ program
 /**
  * b706: a command failed: its message on stderr, exit code 1. Commands set process.exitCode and return, never
  * process.exit: it ends the process before a piped stdout is flushed (output cut at 8 KB, src/cli/common.ts).
+ * b732: printed by emitThrown like every other command (`error: <code>: <message>`, later lines as reasons). Always
+ * the text form on stderr: these commands have no --json error object (that contract is b711).
  */
 function failWith(err: unknown): void {
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exitCode = 1;
+  process.exitCode = emitThrown({}, '', err);
 }
 
 /**
@@ -93,7 +111,8 @@ function parseList(value: string): string[] {
 function buildCliConfig(opts: Record<string, unknown>): Partial<C4pmConfig> {
   const cliConfig: Partial<C4pmConfig> = {};
 
-  if (opts.lang) {
+  // b744: `--lang ""` is a given (empty) list, not an absent flag; validateConfig refuses the empty list
+  if (opts.lang !== undefined) {
     cliConfig.languages = parseList(opts.lang as string);
   }
 
@@ -122,7 +141,7 @@ function buildCliConfig(opts: Record<string, unknown>): Partial<C4pmConfig> {
 
 // Create config subcommands
 const configCmd = new Command('config')
-  .description('Create or show c4mp settings (subcommands: init, show)');
+  .description('Create or show c4mp settings (subcommands: init, show, get, set, unset)');
 
 const configInit = addRepo(
   new Command('init').description(`Write a default ${CONFIG_FILE} into the repo folder (fails if it already exists)`),
@@ -156,8 +175,61 @@ const configShow = addScanOptions(
     }
   });
 
+/** N2: the only personal setting is `me`; any other key is refused. */
+function requireMeKey(key: string): void {
+  if (key !== 'me') throw new CommandRefused(`unknown setting '${key}'; settings you can get and set: me`);
+}
+
+const configGet = addRepo(
+  new Command('get')
+    .description('Print a personal setting (only: me, the name the board filter and "You" use)')
+    .argument('<key>', 'setting name: me')
+    .option('--json', 'print { "me": ..., "source": "env|file|git|none" }'),
+  'folder whose git user.name is the fallback',
+).action((key: string, opts: Record<string, unknown>) => {
+  try {
+    requireMeKey(key);
+    const found = resolveMe({ gitName: () => gitUserName(path.resolve(opts.repo as string)) });
+    if (opts.json) console.log(JSON.stringify(found));
+    else if (found.me === null) console.log('me is not set; run: c4mp config set me <name>');
+    else console.log(found.me);
+  } catch (err) {
+    failWith(err);
+  }
+});
+
+const configSet = new Command('set')
+  .description('Save a personal setting in ~/.c4mp (only: me)')
+  .argument('<key>', 'setting name: me')
+  .argument('<value>', 'the name, 1 to 64 characters')
+  .action((key: string, value: string) => {
+    try {
+      requireMeKey(key);
+      saveMe(value);
+      console.log(`me = ${value}`);
+    } catch (err) {
+      failWith(err);
+    }
+  });
+
+const configUnset = new Command('unset')
+  .description('Remove a personal setting (only: me); get then falls back to git user.name')
+  .argument('<key>', 'setting name: me')
+  .action((key: string) => {
+    try {
+      requireMeKey(key);
+      clearMe();
+      console.log('me removed');
+    } catch (err) {
+      failWith(err);
+    }
+  });
+
 configCmd.addCommand(configInit);
 configCmd.addCommand(configShow);
+configCmd.addCommand(configGet);
+configCmd.addCommand(configSet);
+configCmd.addCommand(configUnset);
 const initCmd = addRepo(
   new Command('init').description(
     'Create the .c4mp/ project folders (works without git). ' +
@@ -261,6 +333,10 @@ addScanOptions(
           } else {
             console.error(String(err));
           }
+        },
+        // b1113: once, on stderr: fs.watch failed (EMFILE, ...), so the files are polled instead
+        onWatchFallback: (err, poll) => {
+          console.error(watchFallbackMessage(err, poll));
         },
       });
 
@@ -375,6 +451,7 @@ const snapshotCmd = addScanOptions(
       // Set C4MP_DEBUG environment variable based on --debug flag
       if (opts.debug !== undefined && opts.debug !== false) {
         process.env.C4MP_DEBUG = opts.debug === true ? '*' : String(opts.debug);
+        resetLogCache();
       }
 
       // --out wins; otherwise the project data dir (fails with the init hint when no anchor)
@@ -405,10 +482,13 @@ const historyCmd = addScanOptions(
 )
   .action((opts: Record<string, unknown>) => {
     try {
-      recordHistory(path.resolve(opts.repo as string), buildCliConfig(opts), {
+      const recorded = recordHistory(path.resolve(opts.repo as string), buildCliConfig(opts), {
         max: wholeNumberOpt('--max', opts.max, 1) as number,   // has a default
         since: isoDateOpt('--since', opts.since),
       });
+      // b722: any commit that failed to record (its "! <sha> failed: ..." line and the summary's "N failed" are
+      // already printed) makes the run exit 1, also when other commits were recorded
+      if (recorded.failed > 0) process.exitCode = 1;
     } catch (err) {
       failWith(err);
     }
@@ -467,12 +547,28 @@ diffCmd
   .option('--write <file>', 'write the output to this file instead of printing it')
   .action((opts: Record<string, unknown>) => {
     try {
-      if (!(opts.a && opts.b) && !opts.repo) {
-        console.error('Either --a and --b, or --repo must be specified');
-        process.exitCode = 1;
+      const fileFlags = (opts.a ? 1 : 0) + (opts.b ? 1 : 0);
+      // b1129: one of --a/--b with --repo used to compare stored snapshots and drop the file with no word
+      if (fileFlags === 1 && opts.repo) {
+        failWith(new Error(
+          'Give both --a and --b to compare snapshot files; with only one, --repo compares stored snapshots and the file is ignored',
+        ));
         return;
       }
-      // --a/--b compare two files (--repo then only gives the config); else the stored snapshots of --repo
+      if (fileFlags !== 2 && !opts.repo) {
+        failWith(new Error('Either --a and --b, or --repo must be specified'));   // b732: with the error prefix
+        return;
+      }
+      // --a/--b compare two files (--repo then only gives the config); else the stored snapshots of --repo.
+      // b1129: say so. Defaults prev/latest are not an explicit --from/--to.
+      if (fileFlags === 2) {
+        const ignored = (['from', 'to'] as const).filter(name => diffCmd.getOptionValueSource(name) === 'cli');
+        const bits: string[] = [];
+        if (opts.repo) bits.push('--repo only gives the config (its stored snapshots are not read)');
+        if (ignored.length === 1) bits.push(`--${ignored[0]} is ignored`);
+        else if (ignored.length === 2) bits.push('--from and --to are ignored');
+        if (bits.length > 0) console.error(`note: --a and --b compare the two files; ${bits.join('; ')}`);
+      }
       const { diff, failOn } = diffSnapshots(
         opts.repo ? path.resolve(opts.repo as string) : null,
         buildCliConfig(opts),
@@ -493,7 +589,7 @@ diffCmd
 
       // Write or print
       if (opts.write) {
-        fs.writeFileSync(opts.write as string, output);
+        writeAtomic(opts.write as string, output);   // b736: a failure is writeError's `cannot write <file>: <reason>`
       } else {
         console.log(output);
       }
@@ -569,13 +665,22 @@ const checkCmd = addScanOptions(
       .description(
         'Check the plan against the code. ' +
           'Validates the .c4 plan and compares it with the code; prints findings (severity, rule, id, message). ' +
+          'Text output groups the findings of one file on one line and hides info findings behind one summary line ' +
+          '(--all shows them); --format json is every finding, one per entry. ' +
+          'Findings acknowledged in acknowledged.json (c4mp ack) are counted on one line, marked in JSON and ignored by --fail-on. ' +
           'Writes nothing. Exits 1 if a finding reaches --fail-on',
       ),
   ),
   ['lang', 'ignore', 'tests', 'sprint'],
 )
   .addOption(choiceOption('--format <fmt>', 'output format', ['text', 'github', 'json'], 'text'))
-  .addOption(choiceOption('--min-severity <level>', 'hide findings below this level', MIN_SEVERITIES, 'info'));
+  .addOption(choiceOption('--min-severity <level>', 'hide findings below this level', MIN_SEVERITIES, 'info'))
+  .option('--all', 'text output: also show the info findings (hidden by default behind one summary line)')
+  .option(
+    '--link-drift',
+    'also run the git rule link-drift (info): a link whose file or function changed by at least linkDrift.lines lines ' +
+      '(config, default 100) since the link or the element description was last committed; slower (git blame and git log)',
+  );
 addScanOptions(checkCmd, ['failOn']);
 checkCmd
   .action((opts: Record<string, unknown>) => {
@@ -586,7 +691,10 @@ checkCmd
       const result = runCheck(repoRoot, cliConfig, {
         sprint: opts.sprint as string | undefined,
         minSeverity: opts.minSeverity as Severity | undefined,
+        ...(opts.linkDrift === true ? { linkDrift: true } : {}),
       });
+      // b333: git missing, not a work tree or a shallow clone: one note on stderr, the check itself goes on
+      if (result?.linkDrift?.note) console.error(result.linkDrift.note);
 
       if (!result) {
         // b566: --format json keeps its shape (an empty findings array) on stdout; the note goes to stderr.
@@ -603,18 +711,26 @@ checkCmd
       // Format output
       let output: string;
 
+      // FIND-3 (b326, K2(d)): a finding acknowledged.json covers is in JSON (marked acknowledged: true) but not in the
+      // GitHub annotations, not a text line and not counted for --fail-on. Without an ack file nothing changes.
+      const open = filtered.filter(f => !isAcknowledged(f));
+
       if (opts.format === 'github') {
-        output = formatGithubFindings(filtered, repoName);
+        output = formatGithubFindings(open, repoName);
       } else if (opts.format === 'json') {
         output = JSON.stringify(filtered, null, 2);
       } else {
-        output = formatFindings(filtered, repoName);
+        // FIND-2 (b323, K2(g)): grouped by file, info hidden behind one line unless --all; json/github/exit code see every finding
+        output = formatCheckText(filtered, repoName, {
+          all: opts.all === true,
+          ...(result.acks && result.acks.entries.length > 0 ? { acks: result.acks.entries, staleAcks: result.acks.stale, notCheckedAcks: result.acks.notChecked } : {}),
+        });
       }
 
       console.log(output);
 
       // Handle fail-on, from merged config (file < env < CLI), not just the raw CLI flag
-      const severities = filtered.map(f => f.severity);
+      const severities = open.map(f => f.severity);
       process.exitCode = exitCodeFor(severities, config.failOn);
     } catch (err) {
       failWith(err);
@@ -623,6 +739,8 @@ checkCmd
 
 addExamples(checkCmd, [
   'c4mp check --repo .',
+  'c4mp check --repo . --all                        also show the info findings',
+  'c4mp check --repo . --link-drift --all           also links whose code changed a lot since they were set (git)',
   'c4mp check --repo . --sprint S15 --min-severity warning',
   'c4mp check --repo . --format github --fail-on critical   for CI: exit 1 on critical',
 ]);
@@ -841,7 +959,7 @@ function showPlanElement(target: string, opts: Record<string, unknown>): void {
   } catch (err) {
     // No plan, no match or several matches: stdout, as before the move; anything else (a failed scan): stderr.
     if (err instanceof QueryError && (err.code === 'not-found' || err.code === 'ambiguous')) console.log(formatPlanShowError(err));
-    else console.error(err instanceof Error ? err.message : String(err));
+    else console.error(errorText(err));
     process.exitCode = 1;
   }
 }
@@ -894,13 +1012,19 @@ const buildRemove = (cmd: Command): Command => addRepo(
   .option('--force', 'also write plan files outside .c4mp/ and C4MP/')
   .option('--relations', 'also delete the relation lines that mention the element')
   .option('--test <name>', 'remove the test block with this name from the target instead of the element')
-  .option('--json', 'with --test: print one JSON object instead of text')
+  .option('--json', 'print one JSON object instead of text')
   .action((target: string, opts: Record<string, unknown>) => {
     // Phase 26 (T26-13, D18): one test block, through the write gate (src/cli/addCmd.ts); the element removal below is untouched.
     if (typeof opts.test === 'string') { removeTestAction(target, opts.test, opts, { buildCliConfig }); return; }
     try {
       // b472 (P7): Plan editing removeElement finds the element (or the scanned box) and plans the edit; this prints.
       const withRelations = !!opts.relations;
+      // b1092: --json prints one report object (src/cli/addCmd.ts removeElementReport); same exit codes as the text below.
+      if (opts.json) {
+        process.exitCode = emitResult(opts, withQuietLogs(() =>
+          removeElementReport(target, removeElement(opts.repo as string, target, { relations: withRelations, force: !!opts.force }), opts)));
+        return;
+      }
       const found = removeElement(opts.repo as string, target, { relations: withRelations, force: !!opts.force });
       if (found.kind === 'ignore') {
         process.exitCode = removeScannedBox(found.box, found.edit, !!opts.yes);
@@ -972,8 +1096,8 @@ const buildRemove = (cmd: Command): Command => addRepo(
       }
       console.log(`removed ${fqn}`);
     } catch (err) {
-      // b723: one failure printer. --json belongs to --test (handled above), so the element removal stays text.
-      process.exitCode = emitThrown({ ...opts, json: false }, 'remove', err);
+      // b723: one failure printer (b1092: with --json it is one JSON object too).
+      process.exitCode = emitThrown(opts, 'remove', err);
     }
   });
 
@@ -1007,7 +1131,7 @@ const guideCmd = program
         const removed = removeLegacySkill(opts.out);   // Phase 35 B: an old c4pm skill folder beside it goes (never two skills)
         if (removed) console.log(`removed the old ${LEGACY_CMD_NAME} skill ${removed}`);
       } catch (err) {
-        console.error(`error: ${err instanceof Error ? err.message : String(err)}`);
+        console.error(`error: ${errorText(err)}`);
         process.exitCode = 1;
       }
       return;
@@ -1028,10 +1152,14 @@ const guideCmd = program
 
 // P15-T5b: find, show, outline, deps (src/queryCli.ts). Registered before the summary loop below.
 registerQueryCommands(program, { buildCliConfig });
+// Phase 17 E7 (b817): c4pm lsp, the language server on stdio (src/cli/lspCmd.ts), next to mcp.
+registerLspCommand(program, { buildCliConfig });
 registerBoardCommands(program);
 // T5b (b701): c4mp sim list|show|add|set|remove|step|stage|apply (src/cli/sim.ts).
 registerSimCommands(program);
 registerPlanEditCommands(program, { buildCliConfig });
+// FIND-3 (b326): c4mp ack add|list|remove, the entries of acknowledged.json (src/cli/ackCmd.ts).
+registerAckCommands(program, { buildCliConfig });
 // Phase 32 (ED-2): c4mp edit replace / insert / remove (src/cli/editCmd.ts).
 registerEditCommands(program, { buildCliConfig });
 registerMoveCommands(program, { buildCliConfig, planMove: planMoveService });
@@ -1043,7 +1171,7 @@ registerPlanCommand(program, { name: 'show', args: '[target]', old: 'element', o
       addRepo(addViewOption(cmd)).description(
         'Show the plan, or one element of it. ' +
           'Without a target: counts of elements, relations and issues, then each element (id, kind, title, status) and each parse issue. ' +
-          'With a target: finds the element by uid, fqn, local id or name and prints its kind, uid, fqn, parent, children, plan lines, links and status; ' +
+          'With a target: finds the element by uid, fqn, local id or name (or the owner of a scanned file: path, path#name, path:LINE, with a first line naming the file) and prints its kind, uid, fqn, parent, children, plan lines, links and status; ' +
           'in claim mode also its origin and claims; then its tests: to run (attached to it or below it, each with a run command), ' +
           'to write (test blocks of the plan no test case matches yet) and touching it. Writes nothing. ' +
           '--view arch|io|storage without a target lists only that view\'s elements; with a target it does nothing',
@@ -1060,6 +1188,7 @@ registerPlanCommand(program, { name: 'show', args: '[target]', old: 'element', o
       'c4mp plan show 3f2a... --repo .         one element, by uid',
       'c4mp plan show app.web.auth --repo .    by id',
       'c4mp plan show Auth --repo . --json',
+      'c4mp plan show src/a.ts#fn --repo .     the owner of a file (path, path#name, path:LINE)',
       'c4mp plan show app.web.auth --repo . --all  every test to run, to write and touching',
       'c4mp plan show --repo . --view storage  only the stores, records and fields',
     ],
@@ -1069,6 +1198,8 @@ registerLanguagesCommand(program);
 registerMigrateCommand(program);
 // Phase 30 SV7 (b794): c4mp serve (src/cli/serveCmd.ts).
 registerServeCommand(program, { buildCliConfig });
+// Phase 17 N5: c4mp export <map|plan|board> --out <file> (src/cli/exportCmd.ts).
+registerExportCommand(program, { buildCliConfig });
 
 addExamples(guideCmd, ['c4mp guide', 'c4mp guide c4 > c4-guide.md', 'c4mp guide ai --skill --out ~/.claude/skills/c4mp/SKILL.md', 'c4mp guide ai --skill --format agents']);
 registerPlanCommand(program, { name: 'ids' }, cmd => addExamples(buildIds(cmd), [
@@ -1106,17 +1237,62 @@ process.stdout.on('error', (err: NodeJS.ErrnoException) => {
 // b564: every command with --repo checks it once here (src/cli/common.ts checkRepoOption): not a folder = refused
 // before the action runs; a folder that would start a new project next to existing ones = a stderr note. The hidden
 // git-hook command is left out: it never fails.
-program.hook('preAction', (_root, action) => {
-  if (action.parent === program && action.name() === 'hook') return;
-  checkRepoOption(action);
+// b800: the tree-sitter runtime (web-tree-sitter, WebAssembly) starts once here, before every action (mcp and serve
+// included), so every parse after it is synchronous.
+// LP-4a (b1056, plan row C18): and the project's languages are prepared here: the built-in ones plus every pack the
+// merged config `languages` (or this command's --lang) names. A language that is not installed or a pack that does
+// not load stops the command with every problem listed. b1094: only for commands that read code (common.ts
+// commandReadsCode); the board, sim and plan-text commands never load a pack (its JavaScript). The hidden git-hook command never fails: its refusal is
+// logged, and its scan records the failure in last-hook.txt as any other.
+// b1223: the top-level commands in LANGUAGE_SKIP_COMMANDS instead leave out such a language (one stderr line each) and
+// run with the languages that loaded; the action reads the list with skippedLanguages() (services/languageCheck.ts).
+const LANGUAGE_SKIP_COMMANDS = new Set(['lsp']);
+
+/** b1223: true when this command runs with the languages that load, skipping the others (LANGUAGE_SKIP_COMMANDS). */
+function skipsUnavailableLanguages(action: Command): boolean {
+  return action.parent === program && LANGUAGE_SKIP_COMMANDS.has(action.name());
+}
+
+program.hook('preAction', async (_root, action) => {
+  const isHook = action.parent === program && action.name() === 'hook';
+  if (!isHook) checkRepoOption(action);
+  const opts = action.optsWithGlobals();
+  // LP-5 (b1058): `languages list|add|remove|check` manage the packs themselves. They must still run when a pack the
+  // config names is not installed (`languages add` is the fix the error message offers) and report each pack on its own, so they start
+  // the runtime only; the bare `languages` self-test prepares the project's languages as every other command does.
+  if (action.parent?.name() === 'languages' && action.parent.parent === program) {
+    await ensureLanguagesReady();
+    return;
+  }
+  const repo = typeof opts.repo === 'string' ? opts.repo : repoDefault().repo;
+  const lang = typeof opts.lang === 'string' ? parseList(opts.lang) : undefined;
+  try {
+    // b1094: a command that never reads code (board, sim, ...) starts the built-in languages only: no pack code runs.
+    if (commandReadsCode(action)) {
+      const skip = skipsUnavailableLanguages(action);
+      const prepared = await prepareProjectLanguages(repo, lang, { skipUnavailable: skip });
+      for (const s of prepared.skipped) process.stderr.write(`c4mp ${action.name()}: language '${s.entry}' skipped: ${s.problem}\n`);
+    } else await ensureLanguagesReady();
+  } catch (err) {
+    if (isHook) return;
+    emitThrown({ json: opts.json === true || opts.format === 'json' }, commandPath(action), err);
+    throw new CommandRefused(errorText(err));
+  }
+  // b714/b715/b1111: a write command holds the project write lock from here (before it reads) until it is done.
+  if (isHook || !commandWritesProject(action)) return;
+  try {
+    holdCommandWriteLock(repo);
+  } catch (err) {
+    emitThrown({ json: opts.json === true || opts.format === 'json' }, commandPath(action), err);
+    throw new CommandRefused(errorText(err));
+  }
 });
+program.hook('postAction', () => releaseCommandWriteLock());
 
 noteLegacyCommandName();   // Phase 35 B: one stderr line when started as `c4pm`
 
-try {
-  program.parse(process.argv);
-} catch (err) {
+program.parseAsync(process.argv).catch((err: unknown) => {
   // A refused --repo was already reported by the hook; the action never ran.
   if (!(err instanceof CommandRefused)) throw err;
   process.exitCode = 1;
-}
+});

@@ -48,7 +48,7 @@ describe('PHP import extraction', () => {
 });
 
 describe('PHP import resolution on phpshop', () => {
-  const resolve = createPhpResolver(FIX, FILES);
+  const resolve = createPhpResolver(FIX, FILES, phpHandler.parse);
   const rows: Array<[string, string, string, string | undefined]> = [];
   for (const file of FILES) {
     const tree = parsePhp(fs.readFileSync(path.join(FIX, file), 'utf-8'));
@@ -97,7 +97,7 @@ describe('PHP resolver: composer.json forms', () => {
 
   it('longest prefix wins, array dirs, empty prefix, names with no mapping are external', () => {
     const files = ['x.php', 'app/A.php', 'admin2/Panel.php', 'lib/Plain.php', 'app/Admin/Panel.php'];
-    const resolve = createPhpResolver(root, files);
+    const resolve = createPhpResolver(root, files, phpHandler.parse);
     expect(resolve('x.php', 'App\\A')).toEqual({ status: 'internal', target: 'app/A.php' });
     expect(resolve('x.php', 'App\\Admin\\Panel')).toEqual({ status: 'internal', target: 'admin2/Panel.php' });
     expect(resolve('x.php', 'Plain')).toEqual({ status: 'internal', target: 'lib/Plain.php' });
@@ -105,12 +105,12 @@ describe('PHP resolver: composer.json forms', () => {
   });
 
   it('a malformed composer.json counts as none; no composer.json at all is unresolved', () => {
-    const resolve = createPhpResolver(root, ['pkg/y.php']);
+    const resolve = createPhpResolver(root, ['pkg/y.php'], phpHandler.parse);
     // pkg/composer.json is unreadable, so the root one is used
     expect(resolve('pkg/y.php', 'Vendor\\Lib\\X')).toEqual({ status: 'unresolved', reason: 'mapped by PSR-4 but file not found' }); // '' prefix maps it: lib/Vendor/Lib/X.php missing
     const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-php-bare-'));
     try {
-      expect(createPhpResolver(bare, ['a.php'])('a.php', 'Foo\\Bar')).toEqual({ status: 'unresolved', reason: 'no composer.json' });
+      expect(createPhpResolver(bare, ['a.php'], phpHandler.parse)('a.php', 'Foo\\Bar')).toEqual({ status: 'unresolved', reason: 'no composer.json' });
     } finally {
       fs.rmSync(bare, { recursive: true, force: true });
     }

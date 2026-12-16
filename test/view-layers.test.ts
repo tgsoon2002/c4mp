@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { buildView, renderViewHtml } from '../src/page/html';
 import { localId } from '../src/names';
@@ -7,6 +6,8 @@ import { FRAME_HEAD, PAD } from '../src/view/arrange';
 import type { ViewModel, ViewNode } from '../src/types';
 import { runViewerScripts, serializeText, type FakeEl, type HarnessResult } from './helpers/viewer-harness';
 import { runCli } from './helpers/runCli';
+import { copyFixture, fixture } from './helpers/fixtures';
+import { allNodes, findNode } from './helpers/viewModelBuild';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const E = require('../viewer/edit.js');
@@ -15,15 +16,13 @@ const E = require('../viewer/edit.js');
 // fixtures has the layers logic and data (declared in that order); container `web` has none. Claim mode keys
 // components by plan fqn, folder mode by scanned folder id (the plan component stands in).
 
-const FIX = path.join(__dirname, 'fixtures');
 const LAYERS: Array<[string, Array<[string, string[]]>]> = [
   ['layers-claim', [['shop.api.logic', ['shop.api.logic.orders']], ['shop.api.data', ['shop.api.data.store']]]],
   ['layers-folder', [['shop.api.logic', ['api/orders']], ['shop.api.data', ['api/billing']]]],
 ];
 
-const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
 const find = (root: ViewNode, id: string): ViewNode => {
-  const n = all(root).find((x) => x.id === id);
+  const n = findNode(root, id);
   if (!n) throw new Error(`node ${id} not in the model`);
   return n;
 };
@@ -32,9 +31,8 @@ const find = (root: ViewNode, id: string): ViewNode => {
  * A temp copy of a fixture. `flatten` drops the layer blocks and the layer segment of every fqn (the same plan without
  * layers); `edit` changes the plan text after that.
  */
-function copyFixture(name: string, flatten = false, edit: (text: string) => string = (t) => t): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `c4pm-lkg-${name}-`));
-  fs.cpSync(path.join(FIX, name), dir, { recursive: true });
+function layersCopy(name: string, flatten = false, edit: (text: string) => string = (t) => t): string {
+  const dir = copyFixture(name, `c4pm-lkg-${name}-`);
   const file = path.join(dir, 'c4', 'plan.c4');
   let text = fs.readFileSync(file, 'utf8');
   if (flatten) {
@@ -56,7 +54,7 @@ function copyFixture(name: string, flatten = false, edit: (text: string) => stri
 const models = new Map<string, { layered: ViewModel; flat: ViewModel }>();
 beforeAll(() => {
   for (const [name] of LAYERS) {
-    models.set(name, { layered: buildView({ repo: path.join(FIX, name) }).model, flat: buildView({ repo: copyFixture(name, true) }).model });
+    models.set(name, { layered: buildView({ repo: fixture(name) }).model, flat: buildView({ repo: layersCopy(name, true) }).model });
   }
 });
 
@@ -69,7 +67,7 @@ describe.each(LAYERS)('%s', (name, layers) => {
     expect((api.subregions ?? []).map((l) => [l.kind, l.id, l.children.length, l.origin?.kind])).toEqual(layers.map(([id]) => ['subregion', id, 0, 'plan']));
     expect(Object.fromEntries(api.children.map((c) => [c.id, c.subregion]))).toEqual(Object.fromEntries(layers.flatMap(([id, comps]) => comps.map((c) => [c, id]))));
     expect(api.children.map((c) => localId(c.id)).sort()).toEqual(find(flat().root, 'api').children.map((c) => localId(c.id)).sort());
-    expect(all(model().root).some((n) => n.kind === 'subregion')).toBe(false);   // no layer is a child anywhere
+    expect(allNodes(model().root).some((n) => n.kind === 'subregion')).toBe(false);   // no layer is a child anywhere
     expect(find(model().root, 'web').subregions).toBeUndefined();
   });
 
@@ -91,7 +89,7 @@ describe.each(LAYERS)('%s', (name, layers) => {
 });
 
 it('a component outside the layers (L7) names no layer and sits below them', () => {
-  const repo = copyFixture('layers-claim', false, (t) => t.replace("      data = layer 'Data' {", "      audit = component 'Audit'\n      data = layer 'Data' {"));
+  const repo = layersCopy('layers-claim', false, (t) => t.replace("      data = layer 'Data' {", "      audit = component 'Audit'\n      data = layer 'Data' {"));
   const api = find(buildView({ repo }).model.root, 'api');
   const audit = api.children.find((c) => c.id === 'shop.api.audit');
   expect(audit?.subregion).toBeUndefined();
@@ -198,7 +196,7 @@ const rect = (n: Rect): Rect => ({ x: n.x, y: n.y, w: n.w, h: n.h });
 
 describe('a shared layer (b454) is a side column', () => {
   it('the shared layer is marked; its component sits right of the stack, top aligned; the frames do not overlap and the shared frame is as tall as the stack', () => {
-    const root = buildView({ repo: copyFixture('layers-claim', false, sharedData()) }).model.root;
+    const root = buildView({ repo: layersCopy('layers-claim', false, sharedData()) }).model.root;
     const api = find(root, 'api');
     expect((api.subregions ?? []).map((l) => [l.id, l.sharedColumn])).toEqual([['shop.api.logic', undefined], ['shop.api.data', true]]);
     const [orders, store] = ['shop.api.logic.orders', 'shop.api.data.store'].map((id) => find(root, id));
@@ -217,9 +215,9 @@ describe('a shared layer (b454) is a side column', () => {
 
   it('an invalid value (shared \'yes\') is not a shared layer: the plain stack, same numbers', () => {
     const plain = models.get('layers-claim')!.layered.root;
-    const root = buildView({ repo: copyFixture('layers-claim', false, sharedData('yes')) }).model.root;
+    const root = buildView({ repo: layersCopy('layers-claim', false, sharedData('yes')) }).model.root;
     expect(find(root, 'api').subregions?.[1].sharedColumn).toBeUndefined();
-    expect(all(root).map(rect)).toEqual(all(plain).map(rect));
+    expect(allNodes(root).map(rect)).toEqual(allNodes(plain).map(rect));
   });
 });
 
@@ -228,12 +226,12 @@ describe.each([
   ['the data layer shared', sharedData()],
 ])('apply-layout round-trips a component moved inside its frame (%s)', (_name, edit) => {
   it('the frame follows the component, only the component is exported, and the rebuilt component is where the viewer put it', () => {
-    const repo = copyFixture('layers-claim', false, edit);
+    const repo = layersCopy('layers-claim', false, edit);
     const root: any = buildView({ repo }).model.root;
     const link = (n: any) => n.children.forEach((c: any) => { c.parent = n; link(c); });
     link(root);
     const api = find(root, 'api') as any;
-    const nodes = [...all(root), ...api.subregions];
+    const nodes = [...allNodes(root), ...api.subregions];
     const orig = Object.fromEntries(nodes.map((n: any) => [n.id, E.rectOf(n)]));   // the page's load rects (map.js rectsOf)
     const store = find(root, 'shop.api.data.store') as any;
     E.applyDrag({ type: 'move', n: store, start: { x: 0, y: 0 }, r0: { x: store.x, y: store.y, w: store.w, h: store.h } }, { x: 0, y: -api.h * 0.1 }, { s: 1, tx: 0, ty: 0 });   // up: the data layer is the bottom row (shared: its label band is above)
@@ -276,9 +274,9 @@ describe('no subregion layout saved: the page model is the one before SR2 (golde
     return out;
   };
   it.each([
-    ['layers-claim', () => path.join(FIX, 'layers-claim')],
-    ['layers-claim-shared', () => copyFixture('layers-claim', false, sharedData())],
-    ['layers-folder', () => path.join(FIX, 'layers-folder')],
+    ['layers-claim', () => fixture('layers-claim')],
+    ['layers-claim-shared', () => layersCopy('layers-claim', false, sharedData())],
+    ['layers-folder', () => fixture('layers-folder')],
   ])('%s', (name, repo) => {
     expect(dump(buildView({ repo: repo() }).model.root)).toEqual(golden[name]);
   });
@@ -292,7 +290,7 @@ describe('folder mode: a subregion with a saved layout is a placed frame (SR2 Q6
     .replace("      data = layer 'Data' {", "      data = layer 'Data' {\n        metadata { layout ';15,330,330,210' }")
     .replace("        billing = component 'Billing' {\n          metadata { status 'done' }", "        billing = component 'Billing' {\n          metadata {\n            status 'done'\n            layout ';0,44,300,150'\n          }");
   it('the data frame is placed at its saved rect, its component inside below the label band; the component layout is not read; no scale changes', () => {
-    const root = buildView({ repo: copyFixture('layers-folder', false, edit) }).model.root;
+    const root = buildView({ repo: layersCopy('layers-folder', false, edit) }).model.root;
     const api = find(root, 'api');
     const K = api.scale!;
     const [logic, data] = api.subregions!;
@@ -305,8 +303,8 @@ describe('folder mode: a subregion with a saved layout is a placed frame (SR2 Q6
     expect(billing.x >= data.x && billing.x + billing.w <= data.x + data.w && billing.y + billing.h <= data.y + data.h).toBe(true);
     expect(billing.y).toBeGreaterThanOrEqual(data.y + FRAME_HEAD * K);
     expect(api.y + api.h).toBeCloseTo(data.y + data.h + PAD * K, 9);   // the container grew to cover the frame
-    const plain = buildView({ repo: path.join(FIX, 'layers-folder') }).model.root;
-    expect(all(root).map((n) => [n.id, n.scale])).toEqual(all(plain).map((n) => [n.id, n.scale]));
+    const plain = buildView({ repo: fixture('layers-folder') }).model.root;
+    expect(allNodes(root).map((n) => [n.id, n.scale])).toEqual(allNodes(plain).map((n) => [n.id, n.scale]));
   });
 });
 
@@ -398,7 +396,7 @@ describe('SR2: subregion editing', () => {
   });
 
   it('round trip: drag + resize data, export, apply-layout, rebuild: the frame is placed where the page put it', () => {
-    const repo = copyFixture('layers-claim');
+    const repo = layersCopy('layers-claim');
     const { h, s, map, api, data } = editPage(buildView({ repo }).model);
     const p = labelOf(data, s);
     drag(h, p.x, p.y, p.x, p.y - 40);
@@ -420,7 +418,7 @@ describe('SR2: subregion editing', () => {
   });
 
   it('a plan with a layout only on the data subregion: the page keeps the placed frame and draws the store inside it', () => {
-    const repo = copyFixture('layers-claim', false, (t) => t.replace("      data = layer 'Data' {", "      data = layer 'Data' {\n        metadata { layout ';15,330,330,210' }"));
+    const repo = layersCopy('layers-claim', false, (t) => t.replace("      data = layer 'Data' {", "      data = layer 'Data' {\n        metadata { layout ';15,330,330,210' }"));
     const model = buildView({ repo }).model;
     const server = find(model.root, 'api').subregions!.find((l) => l.id === 'shop.api.data')!;
     expect(server.placed).toBe(true);

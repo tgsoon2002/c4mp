@@ -6,6 +6,7 @@ import { log } from './log';
 import { createIgnoreMatcher } from './ignoreMatch';
 import type { IgnoreMatcher } from './ignoreMatch';
 import { withLanguageIgnores } from './languages/registry';
+import { errorText } from './util/text';
 
 /**
  * b679 (SV3): an input root and its file filter, shared by the watcher (watchRoots) and the fingerprint
@@ -78,7 +79,8 @@ export function inputRootFiles(root: InputRoot, filter: InputFilter): string[] {
     for (const e of entries) {
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) {
-        if (root.recursive) walk(abs);
+        // b1113 (polling walks this often): a dot or IGNORE_DIRS folder holds no input (inputDropReason drops its files)
+        if (root.recursive && !e.name.startsWith('.') && !IGNORE_DIRS.includes(e.name)) walk(abs);
       } else if (e.isFile() && inputDropReason(root, abs, filter) === null) {
         out.push(abs);
       }
@@ -88,13 +90,74 @@ export function inputRootFiles(root: InputRoot, filter: InputFilter): string[] {
   return out.sort();
 }
 
+/** b1113: fs.watch, or a stand-in with the same call (tests inject one that fails). */
+export type WatchFn = (dir: string, options: { recursive: boolean }, listener: (eventType: string, filename: string | null) => void) => fs.FSWatcher;
+
+/** Polling after a failed watch: the first interval and the cap (ms); the interval doubles while nothing changes. */
+export const DEFAULT_POLL = { minMs: 2000, maxMs: 30000 };
+
+/**
+ * b1113: what watchRoots does when watching fails. A watch failure on a folder that is still there (EMFILE, ENOSPC, ...)
+ * is not retried: the watchers close and the roots are polled (DEFAULT_POLL unless `poll`); `onFallback` hears it once.
+ */
+export interface WatchTuning {
+  watch?: WatchFn;
+  poll?: { minMs: number; maxMs: number };
+  /** Called once, when polling takes over, with the watch error and the polling intervals. */
+  onFallback?: (err: unknown, poll: { minMs: number; maxMs: number }) => void;
+  /** Called at each poll with the interval that came before it (debug and tests). */
+  onPoll?: (delayMs: number) => void;
+}
+
+/** b1214: the polling intervals of a tuning (DEFAULT_POLL unless set), at least 1 ms, the cap not below the first. */
+export function pollIntervals(poll?: { minMs: number; maxMs: number }): { minMs: number; maxMs: number } {
+  const minMs = Math.max(1, poll?.minMs ?? DEFAULT_POLL.minMs);
+  return { minMs, maxMs: Math.max(minMs, poll?.maxMs ?? DEFAULT_POLL.maxMs) };
+}
+
+/**
+ * b1113/b1214: the polling loop of a watch that fell back. `tick` runs after `poll.minMs`, then again after an interval
+ * that doubles while it returns false (nothing changed) up to `poll.maxMs` and drops back to `poll.minMs` after a change.
+ * A tick that throws is logged and counts as no change. `onPoll` hears the interval before each tick. Returns the stop.
+ */
+export function pollWithBackoff(poll: { minMs: number; maxMs: number }, tick: () => boolean, onPoll?: (delayMs: number) => void): () => void {
+  let timer: NodeJS.Timeout | null = null;
+  let stopped = false;
+  const run = (delay: number): void => {
+    timer = null;
+    if (stopped) return;
+    onPoll?.(delay);
+    let changed = false;
+    try {
+      changed = tick();
+    } catch (err) {
+      log('watch', 'poll failed', { err: String(err) });
+    }
+    if (stopped) return;
+    const next = changed ? poll.minMs : Math.min(delay * 2, poll.maxMs);
+    timer = setTimeout(() => run(next), next);
+  };
+  timer = setTimeout(() => run(poll.minMs), poll.minMs);
+  return () => {
+    stopped = true;
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+}
+
+/** b1113/b1214: the one warning line when watching falls back to polling (c4mp watch, serve, lsp print it on stderr). */
+export function watchFallbackMessage(err: unknown, poll: { minMs: number; maxMs: number }): string {
+  return `warning: cannot watch the files (${errorText(err)}); ` +
+    `checking for changes every ${poll.minMs / 1000}-${poll.maxMs / 1000} s instead (slower while nothing changes)`;
+}
+
 /**
  * Watch the source files of one repo (`.c4` plus `extensions`): the repo folder as one root of watchRoots, so dot
  * folders, IGNORE_DIRS, the anchor's `C4PM/` export folder and the ignore patterns are dropped. Returns the stop function.
  */
 export function watchRepo(
   repoRoot: string,
-  opts: { debounceMs: number; ignore: string[]; languages?: string[]; extensions: string[]; onChange: (files: string[]) => void }
+  opts: { debounceMs: number; ignore: string[]; languages?: string[]; extensions: string[]; onChange: (files: string[]) => void } & WatchTuning
 ): () => void {
   const { extensions, ...rest } = opts;
   // b679: the one-root case of watchRoots (`.c4` always counts, as before)
@@ -111,9 +174,11 @@ export function watchRepo(
  */
 export function watchRoots(
   roots: InputRoot[],
-  opts: { repoRoot: string; debounceMs: number; ignore: string[]; languages?: string[]; onChange: (files: string[]) => void }
+  opts: { repoRoot: string; debounceMs: number; ignore: string[]; languages?: string[]; onChange: (files: string[]) => void } & WatchTuning
 ): () => void {
   const { debounceMs, onChange } = opts;
+  const watchFn: WatchFn = opts.watch ?? ((dir, o, listener) => fs.watch(dir, o, listener));
+  const poll = pollIntervals(opts.poll);
   const filter = inputFilter(opts.repoRoot, opts);
   const repoRoot = filter.repoRoot;
   const changedPaths = new Set<string>();
@@ -121,7 +186,14 @@ export function watchRoots(
   const watchers = new Map<string, fs.FSWatcher>();   // key `${recursive}:${dir}`
   let waiting: InputRoot[] = [];
   let stopped = false;
-  let armed = false;   // true after the first arm(): a later watch failure is logged, not thrown
+  let armed = false;   // true after the first arm(): a later watch failure falls back to polling, not thrown
+  // b1113: after a watch failure (EMFILE, ENOSPC, ...) on a folder that still exists: polling, never a re-watch loop
+  let polling = false;
+  let stopPoll: (() => void) | null = null;
+  let pollSeen = new Map<string, string>();   // abs file -> `mtimeMs:size`
+  // b1214: fs.watch fails a moment after it opens (the 'error' comes later): a file changed in between is in the first
+  // poll snapshot already, so it is reported when polling starts if its mtime is not before the watch began
+  const startedAt = Date.now();
 
   const flush = () => {
     if (changedPaths.size > 0) {
@@ -150,7 +222,7 @@ export function watchRoots(
     }
   };
   const onEvent = (watchDir: string, eventType: string, filename: string | null): void => {
-    if (stopped) return;
+    if (stopped || polling) return;
     if (!filename) {
       log('watch', 'drop', { reason: 'null-filename' });
       return;
@@ -166,9 +238,52 @@ export function watchRoots(
     return d;
   };
 
+  // b1113: polling. Every input file of every root (a missing root has none, so one that appears reports its files)
+  // with its mtime and size; a tick reports the files added, changed or gone. The interval doubles while nothing
+  // changes (poll.minMs .. poll.maxMs, pollWithBackoff) and drops back to poll.minMs after a change.
+  const pollSnapshot = (): Map<string, string> => {
+    const seen = new Map<string, string>();
+    for (const r of roots) {
+      for (const f of inputRootFiles(r, filter)) {
+        if (seen.has(f)) continue;
+        try {
+          const st = fs.statSync(f);
+          seen.set(f, `${st.mtimeMs}:${st.size}`);
+        } catch { /* gone between the walk and the stat: not there */ }
+      }
+    }
+    return seen;
+  };
+  // one poll: report the files added, changed or gone since the last one
+  const pollTick = (): boolean => {
+    let changed = false;
+    const now = pollSnapshot();
+    for (const [f, sig] of now) if (pollSeen.get(f) !== sig) { report(f); changed = true; }
+    for (const f of pollSeen.keys()) if (!now.has(f)) { report(f); changed = true; }
+    pollSeen = now;
+    return changed;
+  };
+  const startPolling = (dir: string, err: unknown): void => {
+    if (polling || stopped) return;
+    polling = true;
+    log('watch', 'polling', { dir, err: String(err), ...poll });
+    for (const w of watchers.values()) w.close();
+    watchers.clear();
+    waiting = [];
+    try {
+      pollSeen = pollSnapshot();
+      for (const [f, sig] of pollSeen) if (Number(sig.slice(0, sig.indexOf(':'))) >= startedAt) report(f);
+    } catch (e) {
+      log('watch', 'poll failed', { err: String(e) });
+    }
+    opts.onFallback?.(err, poll);
+    stopPoll = pollWithBackoff(poll, pollTick, opts.onPoll);
+  };
+
   // The watch set: each root's folder (or, while it is missing, its nearest existing parent, not recursive), without
   // the folders a recursive entry already covers. New entries get a watcher; a root that just appeared reports its files.
   function arm(): void {
+    if (polling || stopped) return;
     const wanted = new Map<string, { dir: string; recursive: boolean }>();
     const nowWaiting: InputRoot[] = [];
     for (const r of roots) {
@@ -192,18 +307,21 @@ export function watchRoots(
       log('watch', 'watch', e);
       let w: fs.FSWatcher;
       try {
-        w = fs.watch(e.dir, { recursive: e.recursive }, (eventType, filename) => onEvent(e.dir, eventType, filename));
+        w = watchFn(e.dir, { recursive: e.recursive }, (eventType, filename) => onEvent(e.dir, eventType, filename));
       } catch (err) {
-        if (!armed) throw err;   // at the start the caller hears it; later (inside an event) only the log does
-        log('watch', 'watch failed', { dir: e.dir, err: String(err) });
-        continue;
+        if (!armed) throw err;   // at the start the caller hears it; later (inside an event) polling takes over
+        startPolling(e.dir, err);
+        return;
       }
-      // a watched folder removed (or another watch error): drop that watcher and arm again (the root then waits)
+      // A watched folder removed: drop that watcher and arm again (the root then waits). Any other watch error (the
+      // folder is still there: EMFILE, ENOSPC, ...) would fail again at once (b1113: that loop spun a core): poll instead.
       w.on('error', (err) => {
         log('watch', 'error', { dir: e.dir, err: String(err) });
         w.close();
         watchers.delete(key);
-        if (!stopped) arm();
+        if (stopped || polling) return;
+        if (fs.existsSync(e.dir)) startPolling(e.dir, err);
+        else arm();
       });
       watchers.set(key, w);
     }
@@ -223,6 +341,8 @@ export function watchRoots(
     for (const w of watchers.values()) w.close();
     watchers.clear();
     waiting = [];
+    stopPoll?.();
+    stopPoll = null;
     if (debounceTimer !== null) {
       clearTimeout(debounceTimer);
       debounceTimer = null;

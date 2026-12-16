@@ -1,13 +1,18 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { EditError } from '../src/edit/errors';
 import { parseErrorCount } from '../src/edit/parseCheck';
-import { commitCodeEdit, planCodeEdit, readFileOutline, runCodeEdit } from '../src/services/codeEdit';
-import type { CodeEditRequest } from '../src/services/codeEdit';
+import { commitCodeAndPlan, commitCodeEdit, planCodeEdit, readFileOutline, runCodeEdit, uncommittedNotes } from '../src/services/codeEdit';
+import type { CodeEditRequest, PlanCommit, PlanWriter } from '../src/services/codeEdit';
+import { contentHash, extractParsed } from '../src/parseCache';
+import type { FileChange } from '../src/util/fsCommit';
+import type { PlanEdit } from '../src/services/planOps';
 import { cmdError, failedReport } from '../src/services/planState';
+import type { PlanState, WriteReport } from '../src/services/planState';
 import { makeRepo as makePlanRepo, writeSource } from './helpers/planEditHarness';
+import { tmpDir } from './helpers/tmp';
+import { gitInit } from './helpers/gitRepo';
 
 // Phase 32 (ED-2, ED-3): the code edit service, in process, on a temp repo.
 
@@ -42,13 +47,7 @@ function git(repo: string, args: string[], date = '2026-01-01T10:00:00Z'): void 
   execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore', env: gitEnv(date) });
 }
 
-function makeRepo(prefix: string): string {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  git(repo, ['init']);
-  git(repo, ['config', 'user.email', 't@t']);
-  git(repo, ['config', 'user.name', 't']);
-  return repo;
-}
+const makeRepo = (prefix: string): string => gitInit(tmpDir(prefix));
 
 /** The EditError code `fn` throws (undefined when it does not throw one). */
 function editErrorCode(fn: () => unknown): string | undefined {
@@ -67,10 +66,9 @@ describe('code edit service (ED-2)', () => {
   const read = () => fs.readFileSync(file(), 'utf8');
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-ce-'));
+    dir = tmpDir('c4pm-ce-');
     fs.writeFileSync(file(), A_TS);
   });
-  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
   const NEW_ADD = 'export function add(a: number, b: number): number {\n  return b + a;\n}\n';
   it.each<[string, CodeEditRequest, string]>([
@@ -149,6 +147,30 @@ describe('code edit service (ED-2)', () => {
     expect(editErrorCode(() => planCodeEdit(dir, {}, { op: 'insert', target: 'n.ts#outer.inner', where: 'into', text: 'x();' }))).toBe('invalid');
   });
 
+  it('b681: replace and remove of a value by name write the file and report a diff; insert --into a value is refused (invalid)', () => {
+    const vTs = 'export const LIMIT = 5;\n\nexport const H = defineLanguage({\n  a: 1,\n});\n';
+    const vFile = path.join(dir, 'v.ts');
+    fs.writeFileSync(vFile, vTs);
+    const dry = runCodeEdit(dir, {}, { op: 'replace', target: 'v.ts#H', text: 'export const H = 2;' }, {});
+    expect(dry).toMatchObject({ ok: true, dryRun: true, written: false });
+    expect(dry.files[0].diff).toContain('--- a/v.ts');
+    expect(runCodeEdit(dir, {}, { op: 'replace', target: 'v.ts#H', text: 'export const H = 2;' }, { yes: true })).toMatchObject({ ok: true, written: true });
+    expect(fs.readFileSync(vFile, 'utf8')).toBe('export const LIMIT = 5;\n\nexport const H = 2;\n');
+    expect(runCodeEdit(dir, {}, { op: 'remove', target: 'v.ts#H' }, { yes: true })).toMatchObject({ ok: true, written: true });
+    expect(fs.readFileSync(vFile, 'utf8')).toBe('export const LIMIT = 5;\n');
+    expect(runCodeEdit(dir, {}, { op: 'insert', target: 'v.ts#LIMIT', where: 'after', text: 'export const Z = 1;\n' }, { yes: true })).toMatchObject({ ok: true, written: true });
+    expect(fs.readFileSync(vFile, 'utf8')).toBe('export const LIMIT = 5;\n\nexport const Z = 1;\n');
+    expect(editErrorCode(() => planCodeEdit(dir, {}, { op: 'insert', target: 'v.ts#LIMIT', where: 'into', text: 'x();' }))).toBe('invalid');
+  });
+
+  it('b681: an edit that breaks the value\'s syntax is refused parse-worse (D6)', () => {
+    fs.writeFileSync(path.join(dir, 'v.ts'), 'export const LIMIT = 5;\n');
+    const r = runCodeEdit(dir, {}, { op: 'replace', target: 'v.ts#LIMIT', text: 'export const LIMIT = ;;( {' }, { yes: true });
+    expect(r.error?.code).toBe('parse-worse');
+    expect(r.written).toBe(false);
+    expect(fs.readFileSync(path.join(dir, 'v.ts'), 'utf8')).toBe('export const LIMIT = 5;\n');
+  });
+
   it('remove the last function of a file with no final newline: still none, no blank line left', () => {
     fs.writeFileSync(file(), A_TS.replace(/\n$/, ''));
     runCodeEdit(dir, {}, { op: 'remove', target: 'a.ts#sub' }, { yes: true });
@@ -161,18 +183,37 @@ describe('code edit service (ED-2)', () => {
     expect(read()).toBe(withLines(9, 9, ['  open(): boolean { return true; }']).replace(/\n/g, '\r\n'));
   });
 
+  const Z = 'export const z = 1;\n';
+  it.each<[string, CodeEditRequest, string]>([
+    ['b907: insert --after puts exactly one blank line above the new function', { op: 'insert', target: 'a.ts#add', where: 'after', text: Z },
+      withLines(7, 6, ['', 'export const z = 1;'])],
+    ['b907: a leading/trailing blank line in the text does not double up', { op: 'insert', target: 'a.ts#add', where: 'after', text: `\n${Z}\n` },
+      withLines(7, 6, ['', 'export const z = 1;'])],
+    ['b907: insert --after the last method of a class keeps the closing brace tight', { op: 'insert', target: 'a.ts#Box.open', where: 'after', text: '  close(): void {}\n' },
+      withLines(10, 9, ['', '  close(): void {}'])],
+    ['b907: insert --before leaves one blank line below the new text', { op: 'insert', target: 'a.ts#sub', where: 'before', text: Z },
+      withLines(12, 11, ['export const z = 1;', ''])],
+    ['b907: insert --before the first method of a class keeps the opening line tight', { op: 'insert', target: 'a.ts#Box.open', where: 'before', text: '  close(): void {}\n' },
+      withLines(9, 8, ['  close(): void {}', ''])],
+  ])('%s', (_label, req, expected) => {
+    expect(runCodeEdit(dir, {}, req, { yes: true })).toMatchObject({ ok: true, written: true });
+    expect(read()).toBe(expected);
+  });
+
+  it('b907: insert --after in a CRLF file keeps \\r\\n, one blank line', () => {
+    fs.writeFileSync(file(), A_TS.replace(/\n/g, '\r\n'));
+    runCodeEdit(dir, {}, { op: 'insert', target: 'a.ts#add', where: 'after', text: Z }, { yes: true });
+    expect(read()).toBe(withLines(7, 6, ['', 'export const z = 1;']).replace(/\n/g, '\r\n'));
+  });
+
   it('D4: a file with uncommitted changes gets a note; a clean one does not', () => {
     const repo = makeRepo('c4pm-ce-git-');
-    try {
-      fs.writeFileSync(path.join(repo, 'a.ts'), A_TS);
-      git(repo, ['add', '.']);
-      git(repo, ['commit', '-m', 'one']);
-      expect(planCodeEdit(repo, {}, { op: 'remove', target: 'a.ts#sub' }).report.notes).toEqual([]);
-      fs.appendFileSync(path.join(repo, 'a.ts'), '// more\n');
-      expect(planCodeEdit(repo, {}, { op: 'remove', target: 'a.ts#sub' }).report.notes).toEqual(['a.ts has uncommitted changes']);
-    } finally {
-      fs.rmSync(repo, { recursive: true, force: true });
-    }
+    fs.writeFileSync(path.join(repo, 'a.ts'), A_TS);
+    git(repo, ['add', '.']);
+    git(repo, ['commit', '-m', 'one']);
+    expect(planCodeEdit(repo, {}, { op: 'remove', target: 'a.ts#sub' }).report.notes).toEqual([]);
+    fs.appendFileSync(path.join(repo, 'a.ts'), '// more\n');
+    expect(planCodeEdit(repo, {}, { op: 'remove', target: 'a.ts#sub' }).report.notes).toEqual(['a.ts has uncommitted changes']);
   });
 });
 
@@ -226,7 +267,6 @@ describe('test edit service (ED-3): test-case targets and the plan in step (D7)'
     repo = makePlanRepo('c4pm-ce3-', { 'a.c4': PLAN });
     writeSource(repo.root, repo.planDir, 'test/a.test.ts', A_TEST);
   });
-  afterEach(() => fs.rmSync(repo.root, { recursive: true, force: true }));
 
   it.each<[string, string, string, number, number, string]>([
     ['a case of several lines (and the blank line after it: first in its block)', 'one', 'first', 2, 5, ''],
@@ -303,10 +343,9 @@ describe('test edit service (ED-3): test-case targets and the plan in step (D7)'
 describe('readFileOutline (T4a, b698): one repo file read and parsed once', () => {
   let dir: string;
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-rfo-')));
+    dir = tmpDir('c4pm-rfo-');
     fs.writeFileSync(path.join(dir, 'a.ts'), A_TS);
   });
-  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
   it('a code file: its text, real path and outline (functions, class, method)', () => {
     const f = readFileOutline(dir, {}, 'a.ts');
@@ -330,5 +369,90 @@ describe('readFileOutline (T4a, b698): one repo file read and parsed once', () =
     expect(f.outline.parseError).toBe(true);
     expect(parseErrorCount(f.tree)).toBeGreaterThan(0);
     expect(f.outline.elements.map((e) => e.name)).toEqual(expect.arrayContaining(['add', 'Box']));
+  });
+});
+
+describe('commitCodeAndPlan (b1002): several code files and the plan in one write', () => {
+  let dir: string;
+  const A = path.join('a.ts');
+  const B = path.join('b.ts');
+  const text = (rel: string): string => fs.readFileSync(path.join(dir, rel), 'utf8');
+  const changes = (): FileChange[] => [
+    { path: path.join(dir, A), before: 'a1\n', after: 'a2\n' },
+    { path: path.join(dir, B), before: 'b1\n', after: 'b2\n' },
+  ];
+  const report = (): WriteReport => ({
+    ok: true, command: 'edit replace', dryRun: true, written: false, target: null,
+    files: [{ file: A, diff: '' }, { file: B, diff: '' }], findings: { new: [], fixed: [] }, notes: [], error: null, headline: 'h',
+  });
+  const planPart = (write: PlanWriter): PlanCommit => ({ write, state: {} as PlanState, edit: {} as PlanEdit });
+  beforeEach(() => {
+    dir = tmpDir('c4pm-ccp-');
+    fs.writeFileSync(path.join(dir, A), 'a1\n');
+    fs.writeFileSync(path.join(dir, B), 'b1\n');
+  });
+
+  it('two files: both are written', () => {
+    const r = commitCodeAndPlan(changes(), () => null, null, report());
+    expect(r).toMatchObject({ ok: true, dryRun: false, written: true });
+    expect([text(A), text(B)]).toEqual(['a2\n', 'b2\n']);
+  });
+
+  it('the second file changed since it was read: neither is written (changed)', () => {
+    fs.writeFileSync(path.join(dir, B), 'b-other\n');
+    const r = commitCodeAndPlan(changes(), () => null, null, report());
+    expect(r).toMatchObject({ ok: false, written: false });
+    expect(r.error).toEqual({ code: 'changed', message: 'b.ts changed on disk since it was read, nothing written' });
+    expect([text(A), text(B)]).toEqual(['a1\n', 'b-other\n']);
+  });
+
+  it('verify refuses one written text: both are restored (rolled-back)', () => {
+    const r = commitCodeAndPlan(changes(), (_file, t) => (t === 'b2\n' ? 'bad text' : null), null, report());
+    expect(r).toMatchObject({ ok: false, written: false });
+    expect(r.error?.code).toBe('rolled-back');
+    expect(r.error?.message).toContain('bad text');
+    expect([text(A), text(B)]).toEqual(['a1\n', 'b1\n']);
+  });
+
+  it('a plan write that fails puts every code file back (rolled-back)', () => {
+    const r = commitCodeAndPlan(changes(), () => null, planPart((s) => failedReport(s.command, s.opts, cmdError('invalid', 'disk full'))), report());
+    expect(r).toMatchObject({ ok: false, written: false });
+    expect(r.error?.code).toBe('rolled-back');
+    expect(r.error?.message).toBe('the plan write failed (invalid: disk full); a.ts, b.ts were put back, nothing written');
+    expect([text(A), text(B)]).toEqual(['a1\n', 'b1\n']);
+  });
+});
+
+describe('uncommittedNotes (b1002)', () => {
+  let repo: string;
+
+  it('two files, one dirty: one note, for that file only; none dirty: no notes', () => {
+    repo = makeRepo('c4pm-un-git-');
+    fs.writeFileSync(path.join(repo, 'a.ts'), A_TS);
+    fs.writeFileSync(path.join(repo, 'b.ts'), A_TS);
+    git(repo, ['add', '.']);
+    git(repo, ['commit', '-m', 'one']);
+    expect(uncommittedNotes(repo, ['a.ts', 'b.ts'])).toEqual([]);
+    fs.appendFileSync(path.join(repo, 'b.ts'), '// more\n');
+    expect(uncommittedNotes(repo, ['a.ts', 'b.ts'])).toEqual(['b.ts has uncommitted changes']);
+    expect(uncommittedNotes(repo, [])).toEqual([]);
+  });
+
+  it('not a git repo: no notes', () => {
+    repo = tmpDir('c4pm-un-plain-');
+    fs.writeFileSync(path.join(repo, 'a.ts'), A_TS);
+    expect(uncommittedNotes(repo, ['a.ts'])).toEqual([]);
+  });
+});
+
+describe('contentHash (b1002)', () => {
+  it('CRLF and LF text of the same lines hash alike; other text differs; it is the FileOutline.hash of a parsed file', () => {
+    expect(contentHash(A_TS.replace(/\n/g, '\r\n'))).toBe(contentHash(A_TS));
+    expect(contentHash(A_TS + ' ')).not.toBe(contentHash(A_TS));
+    expect(contentHash(A_TS)).toMatch(/^[0-9a-f]{16}$/);
+    const dir = tmpDir('c4pm-ch-');
+    fs.writeFileSync(path.join(dir, 'a.ts'), A_TS);
+    const { handler } = readFileOutline(dir, {}, 'a.ts');
+    expect(extractParsed(handler, 'a.ts', A_TS, false).outline.hash).toBe(contentHash(A_TS));
   });
 });

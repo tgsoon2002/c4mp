@@ -2,8 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult, OpCall } from './helpers/viewer-harness';
+import { type HarnessResult, loadViewer, type OpCall, SETTINGS_IDS, settle } from './helpers/viewer-harness';
 
 // C1 C1 (b833): persons and externals drawn as the Phase 25 demo draws them (render.js drawPerson, drawExternal, shapePath), the
 // system open at the C1 Fit on any window shape (camera.js openness), and the tree in plan order (model.ts buildContextRoot).
@@ -73,15 +72,14 @@ interface Frame { ops: OpCall[]; text: string[]; arcs: Arc[]; dashes: Array<{ da
 
 function load(size?: { cw: number; ch: number }, html = page): { h: HarnessResult; w: any; frame: () => Frame } {
   const getComputedStyle = () => ({ getPropertyValue: (k: string) => COLORS[k] ?? '#888888' });
-  const h = runViewerScripts(html, { extraIds: ['btn-gear', 'settings-pop'], globals: { getComputedStyle, location: { href: 'file:///x.html#arch', hash: '#arch' } } });
-  const w = h.sandbox.window as any;
+  const h = loadViewer(html, { extraIds: SETTINGS_IDS, hash: '#arch', globals: { getComputedStyle } });
+  const w = h.w;
   if (size) {   // another window shape, then Fit again (map.js fitRoot: fitCam(root, 0.85))
     const map = w.C4PM_STATE.map;
     Object.assign(map, size);
     map.cam = w.C4PM_CAM.fitCam(w.C4PM_DATA.root, 0.85);
   }
-  h.frames.runToCompletion();
-  for (let i = 0; i < 60; i++) h.frames.flush();
+  settle(h);
   const frame = (): Frame => {
     const ctx = w.C4PM_STATE.map.ctx;
     const arcs: Arc[] = [];
@@ -354,8 +352,9 @@ describe('C1 B2 (b832): edit mode ignores the holder, the system and the actors'
   });
 });
 
-// b837: a second plan system (bank, holding its ledger) beside ours. The repo is named shop, so the plan system shop is ours
-// (mapNodeToElement, as the system title); bank is outside: a closed bubble with its name at the C1 Fit, a top tree row after ours.
+// b837: a second plan system (bank, holding its ledger) beside ours. The repo is named shop, so the plan system shop is the
+// system title (mapNodeToElement); bank is a top tree row after it. p42 L2 (b1231, K: every plan system is our own): at the
+// C1 Fit bank is open like shop (camera.js openness), no longer a closed bubble.
 describe('b837: another plan system at C1', () => {
   const BANK_PLAN = PLAN.replace(/\}\s*$/, [
     "  bank = system 'Bank' {",
@@ -369,7 +368,7 @@ describe('b837: another plan system at C1', () => {
   let bankPage: string;
   beforeAll(() => { bankPage = pageOf(BANK_PLAN, 'shop'); });
 
-  it('at the C1 Fit our system is open and bank is a closed bubble drawn with its name; its arrow carries its label', () => {
+  it('at the C1 Fit both systems are open (p42 L2: bank too) and bank is drawn with its name; its arrow carries its label', () => {
     const { w, frame } = load(undefined, bankPage);
     const CAM = w.C4PM_CAM;
     const ours = system(w);
@@ -378,8 +377,9 @@ describe('b837: another plan system at C1', () => {
     const bank = node(w, 'bank');
     expect(bank).toMatchObject({ kind: 'system', name: 'Bank' });
     expect(bank.children.map((c: any) => c.id)).toEqual(['bank.ledger']);
-    expect(CAM.openness(bank)).toBe(0);
+    expect(CAM.openness(bank)).toBe(1);
     const f = frame();
+    expect(w.C4PM_STATE.map.opens).toEqual(expect.arrayContaining([ours, bank]));   // render.js drew both as open regions
     expect(f.text).toContain('Bank');
     expect(f.text).toContain('posts');
   });
@@ -389,5 +389,150 @@ describe('b837: another plan system at C1', () => {
     const rows = (w.document.getElementById('left').querySelectorAll('.lt-row') as any[])
       .filter(r => r.dataset.id && r.style.paddingLeft === '8px').map(r => r.dataset.id);
     expect(rows).toEqual(['zoe', 'adam', system(w).id, 'bank', 'zbank', 'abank']);
+  });
+});
+
+// p42 L2 (b1231): every own system (kind 'system' under the holder) measures the holder's rect, so the C1 Fit opens them all
+// on any window shape; persons and plain externals stay bubbles. EXT-3 (b330, merged 2026-12-13): an external holding a
+// container (its own box beside the row) measures the holder's rect too, so it opens at the C1 Fit with the systems.
+describe('p42 L2 (b1231): the C1 Fit opens every own system', () => {
+  const TWO_PLAN = PLAN.replace(/\}\s*$/, [
+    "  bank = system 'Bank' {",
+    "    ledger = container 'Ledger' {",
+    '    }',
+    '  }',
+    "  card = external 'Card net' {",
+    "    gate = container 'Gate' {",
+    '    }',
+    '  }',
+    "  shop.api -> bank 'posts'",
+    "  shop.api -> card.gate 'charges'",
+    '}',
+  ].join('\n'));
+  let twoPage: string;
+  beforeAll(() => { twoPage = pageOf(TWO_PLAN, 'shop'); });
+  const systems = (w: any) => w.C4PM_DATA.root.children.filter((c: any) => c.kind === 'system');
+  const actors = (w: any) => w.C4PM_DATA.root.children.filter((c: any) => c.kind !== 'system');
+
+  it.each([
+    ['the default window', undefined],
+    ['a wide window', { cw: 2400, ch: 500 }],
+    ['a tall window', { cw: 500, ch: 1600 }],
+  ])('%s: both systems open, the external with a container open (EXT-3), every person and plain external closed', (_shape, size) => {
+    const { w, frame } = load(size, twoPage);
+    const CAM = w.C4PM_CAM;
+    expect(systems(w).map((s: any) => s.name)).toEqual(['Shop', 'Bank']);
+    systems(w).forEach((s: any) => expect(CAM.openness(s)).toBe(1));
+    expect(node(w, 'card').children.map((c: any) => c.id)).toEqual(['card.gate']);
+    expect(actors(w).map((a: any) => a.id)).toEqual(['zoe', 'adam', 'zbank', 'abank', 'card']);
+    actors(w).forEach((a: any) => expect(CAM.openness(a)).toBe(a.id === 'card' ? 1 : 0));
+    frame();
+    expect(w.C4PM_STATE.map.opens).toEqual(expect.arrayContaining(systems(w)));
+  });
+
+  it('zoomed out past the C1 Fit (Up): both systems close again together', () => {
+    const { w } = load(undefined, twoPage);
+    const CAM = w.C4PM_CAM, map = w.C4PM_STATE.map;
+    map.cam = { ...map.cam, s: map.cam.s * 0.3 };
+    systems(w).forEach((s: any) => expect(CAM.openness(s)).toBe(0));
+  });
+});
+
+// p42 L5a (b1237, K 2026-12-10 "arc over the row"): three own systems in a row (shop, bank, cloud). The arrow shop -> cloud would
+// run straight through bank, so it bends up and over the row (render.js edgeArc, arcOver): a cubic from the top of its source box
+// to the top of its target box, every point over bank ARC_CLEAR (16 px) above bank's top; its label sits on the curve. The
+// neighbour arrow shop -> bank and the arrow inside shop stay straight.
+describe('p42 L5a (b1237): an arrow across the row of systems arcs over it', () => {
+  const ROW_PLAN = PLAN.replace(/\}\s*$/, [
+    "  bank = system 'Bank' {",
+    "    ledger = container 'Ledger' {",
+    '    }',
+    '  }',
+    "  cloud = system 'Cloud' {",
+    "    store = container 'Store' {",
+    '    }',
+    '  }',
+    "  shop.api -> cloud.store 'syncs'",
+    "  shop.web -> bank.ledger 'posts'",
+    "  shop.api -> shop.web 'calls'",
+    '}',
+  ].join('\n'));
+  let rowPage: string;
+  beforeAll(() => { rowPage = pageOf(ROW_PLAN, 'shop'); });
+  interface P { x: number; y: number }
+  interface Seg { from: P; to: P; c1?: P; c2?: P }
+  /** drawEdges once, every path piece it strokes: a moveTo followed by a lineTo (straight) or a bezierCurveTo (curved). The
+   *  harness logs moveTo and lineTo in h.pathLog; bezierCurveTo is added to the same log here so the order holds. */
+  function paths(h: HarnessResult, w: any): Seg[] {
+    const segs: Seg[] = [];
+    const curves: Array<{ c1: P; c2: P }> = [];
+    w.C4PM_STATE.map.ctx.bezierCurveTo = (ax: number, ay: number, bx: number, by: number, x: number, y: number) => {
+      curves.push({ c1: { x: ax, y: ay }, c2: { x: bx, y: by } });
+      h.pathLog.push({ op: 'bezier' as any, x, y });
+    };
+    h.pathLog.length = 0;
+    w.C4PM_RENDER.edges.drawEdges(0);
+    let at: P = { x: 0, y: 0 }, k = 0;
+    h.pathLog.forEach(p => {
+      const to = { x: p.x, y: p.y };
+      if (p.op === 'lineTo') segs.push({ from: at, to });
+      else if ((p.op as string) === 'bezier') segs.push({ from: at, ...curves[k++], to });
+      at = to;
+    });
+    return segs;
+  }
+  const scr = (w: any, id: string) => w.C4PM_CAM.scr(node(w, id));
+  const inR = (p: P, r: { x: number; y: number; w: number; h: number }) => p.x >= r.x - 1e-6 && p.x <= r.x + r.w + 1e-6 && p.y >= r.y - 1e-6 && p.y <= r.y + r.h + 1e-6;
+  const mid = (r: { x: number; y: number; w: number; h: number }) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+
+  it('shop -> cloud arcs over bank: top of Shop API to top of Cloud Store, every point over bank above all three system tops', () => {
+    const { h, w } = load(undefined, rowPage);
+    const E = w.C4PM_RENDER.edges;
+    const [shop, bank, cloud] = w.C4PM_DATA.root.children.filter((c: any) => c.kind === 'system');
+    expect([shop.name, bank.name, cloud.name]).toEqual(['Shop', 'Bank', 'Cloud']);
+    const S = scr(w, shop.id), B = scr(w, bank.id), Cl = scr(w, cloud.id);
+    expect(S.x + S.w <= B.x && B.x + B.w <= Cl.x).toBe(true);   // one row, left to right
+    const ra = scr(w, 'shop.api'), rb = scr(w, 'cloud.store');
+    expect(E.segHitsRect(mid(ra), mid(rb), B)).toBe(true);   // the straight line would run through bank
+    const curves = paths(h, w).filter(s => s.c1);
+    expect(curves).toHaveLength(1);
+    const c = curves[0];
+    expect(c.from).toEqual({ x: ra.x + ra.w / 2, y: ra.y });
+    expect(c.to).toEqual({ x: rb.x + rb.w / 2, y: rb.y });
+    const top = Math.min(S.y, B.y, Cl.y);
+    const pts = Array.from({ length: 201 }, (_, i) => E.bezierAt({ p: c.from, c1: c.c1, c2: c.c2, q: c.to }, i / 200));
+    const over = pts.filter((p: P) => p.x >= B.x && p.x <= B.x + B.w);
+    expect(over.length).toBeGreaterThan(10);
+    over.forEach((p: P) => expect(p.y).toBeLessThanOrEqual(B.y - 16 + 1e-6));
+    over.forEach((p: P) => expect(p.y).toBeLessThan(top));
+    // its label 'syncs' sits on the curve (drawLabels tries the middle first)
+    const texts: Array<{ s: string; x: number; y: number }> = [];
+    w.C4PM_STATE.map.ctx.fillText = (s: string, x: number, y: number) => { texts.push({ s: String(s), x, y }); };
+    E.drawLabels([]);
+    const lab = texts.find(t => t.s === 'syncs')!;
+    expect(lab).toBeDefined();
+    const onCurve = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map(t => E.bezierAt({ p: c.from, c1: c.c1, c2: c.c2, q: c.to }, t));
+    expect(onCurve.some((q: P) => Math.abs(q.x - lab.x) < 1e-6 && Math.abs(q.y + 0.5 - lab.y) < 1e-6)).toBe(true);
+  });
+
+  it('the neighbour arrow shop -> bank and the arrow inside shop stay straight lines', () => {
+    const { h, w } = load(undefined, rowPage);
+    const segs = paths(h, w);
+    const straight = (a: string, b: string) => segs.some(s => !s.c1 && inR(s.from, scr(w, a)) && inR(s.to, scr(w, b)));
+    expect(straight('shop.web', 'bank.ledger')).toBe(true);
+    expect(straight('shop.api', 'shop.web')).toBe(true);
+    expect(w.C4PM_RENDER.edges.edgeArc(node(w, 'shop.web'), node(w, 'bank.ledger'), scr(w, 'shop.web'), scr(w, 'bank.ledger'),
+      mid(scr(w, 'shop.web')), mid(scr(w, 'bank.ledger')))).toBeNull();
+  });
+
+  it('segHitsRect: crossing, touching, missing and parallel segments', () => {
+    const { w } = load(undefined, rowPage);
+    const { segHitsRect } = w.C4PM_RENDER.edges;
+    const r = { x: 10, y: 10, w: 20, h: 10 };
+    expect(segHitsRect({ x: 0, y: 15 }, { x: 40, y: 15 }, r)).toBe(true);    // straight through
+    expect(segHitsRect({ x: 0, y: 0 }, { x: 10, y: 10 }, r)).toBe(true);     // ends on a corner
+    expect(segHitsRect({ x: 0, y: 0 }, { x: 40, y: 5 }, r)).toBe(false);     // passes above
+    expect(segHitsRect({ x: 0, y: 25 }, { x: 40, y: 25 }, r)).toBe(false);   // parallel, below
+    expect(segHitsRect({ x: 0, y: 15 }, { x: 5, y: 15 }, r)).toBe(false);    // stops short
   });
 });

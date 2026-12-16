@@ -1,16 +1,13 @@
 import { layoutView } from '../src/view/layout';
 import { ViewModel, ViewNode } from '../src/types';
+import { viewNode as mk, allNodes as all } from './helpers/viewModelBuild';
 
 // P-LAYOUT-1: every region is sized to fit its OWN contents (no sibling max), bubbles stay standard.
 
-const mk = (id: string, kind: ViewNode['kind'], children: ViewNode[] = []): ViewNode => ({
-  id, kind, name: id, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false,
-});
 const files = (p: string, n: number) => Array.from({ length: n }, (_, i) => mk(`${p}/f${i}`, 'file'));
 const model = (root: ViewNode): ViewModel => ({
   schemaVersion: 1, title: 't', subtitle: '', summary: '', repoPath: '/x', root, edges: [], drift: null, planFindings: [], files: [],
 });
-const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
 const get = (m: ViewModel, id: string) => all(m.root).find((n) => n.id === id)!;
 
 /** system > 3 containers (0, 1, 23 components) > components holding 1 / 4 / 75 files. */

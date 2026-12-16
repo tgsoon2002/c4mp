@@ -9,6 +9,7 @@
 //     (#header data-live) is red: 'stopped' for a lost server, 'failed' for a missing key or a bad answer.
 // (4) dirty(fn) registers an unsaved-edits check (SV8: controls.js layout edits, board-kanban.js pending moves);
 //     isDirty() is true when any check is true or throws (a broken check keeps the edits: never reload over them).
+// (5) b1224: a new '#t=<token>' that arrives later (hashchange) is taken the same way and the page reloads (onNewKey).
 (function () {
   const HEADER = 'X-C4PM-Token';
   const storeKey = 'c4mp.token:' + location.port;
@@ -16,15 +17,19 @@
   const NOT_RUNNING = 'c4mp serve is not running. Start it again: c4mp serve --repo <path>';
   const LOADING = 'Loading the map ...';
 
+  const hashParts = () => location.hash.replace(/^#/, '').split('&').filter(Boolean);
+  const isKey = p => p.slice(0, 2) === 't=';
+
   // The token from the hash (stored, then cut from the URL), else the one this tab stored before; '' when none.
-  function takeToken() {
-    const parts = location.hash.replace(/^#/, '').split('&').filter(Boolean);
-    const found = parts.find(p => p.slice(0, 2) === 't=');
+  // reloading (b1224): the page reloads next; with storage blocked the key then stays in the URL for that boot to take.
+  function takeToken(reloading) {
+    const parts = hashParts();
+    const found = parts.find(isKey);
     if (!found) {
       try { return sessionStorage.getItem(storeKey) || ''; } catch (err) { return ''; }
     }
     const token = decodeURIComponent(found.slice(2));
-    try { sessionStorage.setItem(storeKey, token); } catch (err) { /* storage blocked: the key lasts until a reload */ }
+    try { sessionStorage.setItem(storeKey, token); } catch (err) { if (reloading) return token; /* storage blocked: the key lasts until a reload */ }
     const rest = parts.filter(p => p !== found);
     history.replaceState(history.state, '', location.pathname + location.search + (rest.length ? '#' + rest.join('&') : ''));
     return token;
@@ -71,7 +76,18 @@
     return checks.some(f => { try { return !!f(); } catch (err) { return true; } });
   }
 
-  const token = takeToken();
+  let token = takeToken(false);
+
+  // b1224: the link of a (restarted) serve pasted into this tab changes only the hash. Take its key as at boot, then reload
+  // (live.js keeps the view state, and the page itself while edits are unsaved). This listener is the first one of the page:
+  // the viewer's own ones (the view, the selection) must not read the key as a view name.
+  function onNewKey(ev) {
+    if (!hashParts().some(isKey)) return;
+    if (ev && ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+    token = takeToken(true);
+    if (window.C4PM_LIVE && window.C4PM_LIVE.renew) window.C4PM_LIVE.renew(); else location.reload();
+  }
+  if (typeof window.addEventListener === 'function') window.addEventListener('hashchange', onNewKey);
 
   // One API call: the key header, a JSON body when given. Resolves { status, json } (json null when the answer is not JSON).
   function request(method, path, body) {

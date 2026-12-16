@@ -1,21 +1,21 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
 import { boardFileFor } from '../src/board/load';
 import { tryResolveProject } from '../src/outputs';
 import { initProject } from '../src/init';
-import type { ViewNode } from '../src/types';
+import { makeTree, tmpDir } from './helpers/tmp';
+import { findNode } from './helpers/viewModelBuild';
 
 // P16-B18: buildView carries the board (model.board) and the board scripts/styles are registered.
 const UID_APP = '00000000-0000-4000-8000-000000000001';
 
 function makeRepo(withBoard: boolean): string {
-  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-view-board-')));
+  const repo = makeTree(tmpDir('c4pm-view-board-'), {
+    'package.json': JSON.stringify({ name: 'board-demo' }),
+    'src/index.ts': 'export function a() { return 1; }\n',
+  });
   fs.mkdirSync(path.join(repo, '.git'));
-  fs.mkdirSync(path.join(repo, 'src'));
-  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'board-demo' }));
-  fs.writeFileSync(path.join(repo, 'src', 'index.ts'), 'export function a() { return 1; }\n');
   initProject(repo);
   // the project id comes from package.json (name 'board-demo'), so resolve the way the loader does
   const project = tryResolveProject(repo)!;
@@ -43,9 +43,6 @@ function makeRepo(withBoard: boolean): string {
   return repo;
 }
 
-const find = (n: ViewNode, id: string): ViewNode | undefined =>
-  n.id === id ? n : n.children.map((c) => find(c, id)).find(Boolean);
-
 describe('buildView and the board (P16-B18)', () => {
   it('a repo with a board file gets model.board, links and findings', () => {
     const { model, html } = buildView({ repo: makeRepo(true) });
@@ -53,7 +50,7 @@ describe('buildView and the board (P16-B18)', () => {
     expect(model.board!.boards[0].items[0].linked[0]).toMatchObject({ uid: UID_APP, nodeId: 'app.web.auth', kind: 'component', state: 'planned-no-code' });
     expect(model.board!.boards[0].items[1].deadLinks).toEqual(['nope']);
     expect(model.board!.findings.map((f) => f.rule)).toEqual(['board-dead-link']);
-    expect(find(model.root, 'app.web.auth')!.boardCount).toBe(1);
+    expect(findNode(model.root, 'app.web.auth')!.boardCount).toBe(1);
     expect(html).toContain('"board":{');
     expect((html.match(/<script>/g) ?? []).length).toBe(2);
   });

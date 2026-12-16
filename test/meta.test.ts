@@ -1,9 +1,9 @@
 import * as path from 'path';
-import * as os from 'os';
 import * as fs from 'fs';
 import { execFileSync } from 'child_process';
 import { readMeta, readRepoIdentity } from '../src/history/meta';
 import pkg from '../package.json';
+import { tmpDir } from './helpers/tmp';
 
 describe('readMeta', () => {
   it('reads repo name from package.json and git info from fixture', () => {
@@ -25,16 +25,12 @@ describe('readMeta', () => {
   });
 
   it('uses basename as repoName when package.json has no name field', () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-'));
-    try {
-      const meta = readMeta(tempDir);
+    const tempDir = tmpDir('c4pm-');
+    const meta = readMeta(tempDir);
 
-      expect(meta.repoName).toBe(path.basename(tempDir));
-      expect(meta.git).toBeNull();
-      expect(meta.tool).toBe(`c4mp@${pkg.version}`);
-    } finally {
-      fs.rmSync(tempDir, { recursive: true });
-    }
+    expect(meta.repoName).toBe(path.basename(tempDir));
+    expect(meta.git).toBeNull();
+    expect(meta.tool).toBe(`c4mp@${pkg.version}`);
   });
 
   it('uses provided date for createdAt', () => {
@@ -54,17 +50,13 @@ describe('readMeta', () => {
 
 describe('readRepoIdentity', () => {
   it('gives the repoPath and repoName readMeta gives (package.json name, else basename)', () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-'));
-    try {
-      fs.writeFileSync(path.join(tempDir, 'package.json'), '{"version":"1.0.0"}');
-      for (const root of [path.join(__dirname, 'fixtures/sample'), tempDir, path.relative(process.cwd(), tempDir)]) {
-        const { repoPath, repoName } = readMeta(root);
-        expect(readRepoIdentity(root)).toMatchObject({ repoPath, repoName });
-      }
-      expect(readRepoIdentity(tempDir).repoName).toBe(path.basename(tempDir));
-      expect(readRepoIdentity(path.join(__dirname, 'fixtures/sample')).repoName).toBe('sample-shop');
-    } finally {
-      fs.rmSync(tempDir, { recursive: true });
+    const tempDir = tmpDir('c4pm-');
+    fs.writeFileSync(path.join(tempDir, 'package.json'), '{"version":"1.0.0"}');
+    for (const root of [path.join(__dirname, 'fixtures/sample'), tempDir, path.relative(process.cwd(), tempDir)]) {
+      const { repoPath, repoName } = readMeta(root);
+      expect(readRepoIdentity(root)).toMatchObject({ repoPath, repoName });
     }
+    expect(readRepoIdentity(tempDir).repoName).toBe(path.basename(tempDir));
+    expect(readRepoIdentity(path.join(__dirname, 'fixtures/sample')).repoName).toBe('sample-shop');
   });
 });

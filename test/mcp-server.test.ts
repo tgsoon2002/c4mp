@@ -4,9 +4,41 @@ import { createMcpServer } from '../src/mcp/server';
 import { SPAWN_TIMEOUT_MS } from './helpers/runCli';
 
 const PROJECT = path.resolve(__dirname, '..');
-const ENTRY = path.join(__dirname, 'mcp-stub-server.ts');
-// Same ts-node resolution as the other CLI tests: node_modules/.bin/ts-node from the Project root.
-const TS_NODE = path.join(PROJECT, 'node_modules', 'ts-node', 'dist', 'bin.js');
+// Same tools as test/mcp-stub-server.ts, loaded from dist so the child is a plain node process.
+const STUB_SCRIPT = `
+const { createMcpServer } = require(${JSON.stringify(path.join(PROJECT, 'dist', 'src', 'mcp', 'server.js'))});
+const { log } = require(${JSON.stringify(path.join(PROJECT, 'dist', 'src', 'log.js'))});
+const server = createMcpServer({
+  name: 'stub',
+  version: '0.0.1',
+  tools: [
+    {
+      name: 'echo',
+      description: 'Echo the text argument',
+      inputSchema: { type: 'object', properties: { text: { type: 'string' } } },
+      handler: (args) => {
+        log('stub', 'echo called', args);
+        return String(args.text ?? '');
+      },
+    },
+    {
+      name: 'boom',
+      description: 'Always throws',
+      inputSchema: { type: 'object' },
+      handler: () => {
+        throw new Error('kaboom');
+      },
+    },
+  ],
+});
+server.serve(process.stdin, process.stdout).then(
+  () => process.exit(0),
+  (e) => {
+    process.stderr.write(String(e) + '\\n');
+    process.exit(1);
+  },
+);
+`;
 
 interface Run {
   stdoutLines: string[];
@@ -17,7 +49,7 @@ interface Run {
 /** Spawns the stub server, writes `input` verbatim to stdin, closes stdin, collects everything until exit. */
 function run(input: string, env: Record<string, string> = {}): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [TS_NODE, '--transpile-only', ENTRY], {
+    const child = spawn(process.execPath, ['-e', STUB_SCRIPT], {
       cwd: PROJECT,
       env: { ...process.env, ...env },
     });
@@ -34,7 +66,7 @@ function run(input: string, env: Record<string, string> = {}): Promise<Run> {
 const req = (id: unknown, method: string, params?: unknown): string => JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n';
 const parse = (lines: string[]): any[] => lines.map((l) => JSON.parse(l));
 
-jest.setTimeout(SPAWN_TIMEOUT_MS); // each test starts a node + ts-node child (macOS process-start stall, b628)
+jest.setTimeout(SPAWN_TIMEOUT_MS); // each test starts a node child (macOS process-start stall, b628)
 
 describe('MCP core over a real process', () => {
   test('initialize (two versions) -> ping -> tools/list -> tools/call; notifications unanswered; exit 0', async () => {
@@ -142,5 +174,52 @@ describe('handleLine in-process', () => {
   test('duplicate tool names are rejected at creation', () => {
     const t = { name: 'a', description: '', inputSchema: {}, handler: () => 1 };
     expect(() => createMcpServer({ name: 'n', version: '1', tools: [t, t] })).toThrow(/duplicate/);
+  });
+});
+
+describe('b1179: notifications/cancelled', () => {
+  const note = (method: string, params: unknown): string => JSON.stringify({ jsonrpc: '2.0', method, params });
+  /** A tool that waits until its call is cancelled (or 5 s), then says which. */
+  const waiting = {
+    name: 'wait',
+    description: 'waits',
+    inputSchema: { type: 'object' },
+    handler: (_a: Record<string, unknown>, call?: { signal: AbortSignal }) =>
+      new Promise<string>((resolve) => {
+        const t = setTimeout(() => resolve('done'), 5000);
+        call?.signal.addEventListener('abort', () => {
+          clearTimeout(t);
+          resolve('aborted');
+        });
+      }),
+  };
+
+  test('aborts the named running request, which is then not answered; other ids and kinds are untouched', async () => {
+    const s = createMcpServer({ name: 'n', version: '1', tools: [waiting], onLog: () => undefined });
+    const call = (id: unknown): Promise<string | null> => s.handleLine(req(id, 'tools/call', { name: 'wait' }).trim());
+    const seven = call(7);
+    const sevenText = call('7');
+    // a string "7" is another request than the number 7; an unknown id and a bad shape are ignored
+    expect(await s.handleLine(note('notifications/cancelled', { requestId: 99 }))).toBeNull();
+    expect(await s.handleLine(note('notifications/cancelled', { requestId: { x: 1 } }))).toBeNull();
+    expect(await s.handleLine(note('notifications/cancelled', { requestId: 7, reason: 'user' }))).toBeNull();
+    expect(await seven).toBeNull();
+    expect(await s.handleLine(note('notifications/cancelled', { requestId: '7' }))).toBeNull();
+    expect(await sevenText).toBeNull();
+    // a request after the cancel, with the same id, runs normally
+    const again = call(7);
+    await s.handleLine(note('notifications/cancelled', { requestId: 8 }));
+    const early = await Promise.race([again, new Promise<string>((r) => setTimeout(() => r('still running'), 100))]);
+    expect(early).toBe('still running');
+    await s.handleLine(note('notifications/cancelled', { requestId: 7 }));
+    expect(await again).toBeNull();
+  });
+
+  test('a call that ends before its cancel is answered as usual', async () => {
+    const quick = { name: 'quick', description: 'q', inputSchema: { type: 'object' }, handler: () => 'hi' };
+    const s = createMcpServer({ name: 'n', version: '1', tools: [quick], onLog: () => undefined });
+    const out = JSON.parse((await s.handleLine(req(1, 'tools/call', { name: 'quick' }).trim())) as string);
+    expect(out.result.content[0].text).toBe('hi');
+    expect(await s.handleLine(note('notifications/cancelled', { requestId: 1 }))).toBeNull();
   });
 });

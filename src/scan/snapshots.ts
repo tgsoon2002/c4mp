@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import { runSnapshot } from '../pipeline';
 import { runHistory } from './historyRun';
+import type { HistoryRunResult } from './historyRun';
 import { historyDir, loadFromHistory, loadManifest, resolveRef, saveToHistory } from '../history/store';
 import { compareSnapshots } from '../compare/index';
 import { DEFAULT_CONFIG } from '../config';
@@ -9,9 +10,11 @@ import { readRepoIdentity } from '../history/meta';
 import { ensureInternalDirFor, pickScanConfig, requireProject, tryResolveProject } from '../outputs';
 import { log } from '../log';
 import { isObj } from '../util/obj';
+import { readError } from '../util/fsAtomic';
 import { openProject } from './project';
 import type { C4pmConfig, FailOn, HistoryEntry, Snapshot, SnapshotDiff } from '../types';
 import { CMD_NAME } from '../constants';
+import { errorText } from '../util/text';
 
 /** What takeSnapshot built and, with `save`, the history entry it stored. */
 export interface TakenSnapshot {
@@ -49,13 +52,14 @@ export function takeSnapshot(
 
 /**
  * `c4pm history`: snapshot the newest `max` commits (since `since`) into the history store (required, init hint
- * otherwise; .c4pm prepared first). Prints one line per commit; returns the new entries.
+ * otherwise; .c4pm prepared first). Prints one line per commit; returns the new entries with `failed`, how many
+ * commits failed to record (b722: the command exits 1 when it is above 0).
  */
 export function recordHistory(
   repoRoot: string,
   cli: Partial<C4pmConfig> = {},
   opts: { max?: number; since?: string } = {},
-): HistoryEntry[] {
+): HistoryRunResult {
   const { config, store } = openProject(repoRoot, cli, { store: 'required', create: true });
   log('project', 'recordHistory store', { store });
   return runHistory({ repo: repoRoot, store, max: opts.max, since: opts.since, config: pickScanConfig(config) });
@@ -113,17 +117,23 @@ const SNAPSHOT_LISTS = ['containers', 'components', 'files', 'componentEdges', '
 /**
  * b710: a snapshot.json file given to `diff --a/--b`, read and shape-checked: a JSON object with a numeric schemaVersion,
  * a meta object, a stats object and the lists the compare reads. Anything else throws
- * `invalid: <file> is not a c4pm snapshot.json` (before: a raw TypeError deep in the compare). A missing file throws
- * the fs error unchanged.
+ * `<file> is not a c4pm snapshot.json` (before: a raw TypeError deep in the compare; the CLI prints it as
+ * `error: invalid: ...`). b736: a folder or a missing file throws readError (`cannot read <file>: it is a folder` /
+ * `no such file`), not Node's raw EISDIR / ENOENT text.
  */
 export function readSnapshotFile(file: string): Snapshot {
-  const text = fs.readFileSync(file, 'utf8');
-  const notSnapshot = (why: string): Error => new Error(`invalid: ${file} is not a ${CMD_NAME} snapshot.json (${why})`);
+  let text: string;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    throw readError(file, err as NodeJS.ErrnoException);   // b736: a folder or a missing file, named
+  }
+  const notSnapshot = (why: string): Error => new Error(`${file} is not a ${CMD_NAME} snapshot.json (${why})`);
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch (err) {
-    throw notSnapshot(`not JSON: ${err instanceof Error ? err.message : String(err)}`);
+    throw notSnapshot(`not JSON: ${errorText(err)}`);
   }
   if (!isObj(data)) throw notSnapshot('not a JSON object');
   const obj = data;

@@ -1,6 +1,5 @@
-import { renderViewHtml } from '../src/page/html';
 import type { ViewEdge, ViewModel, ViewNode } from '../src/types';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { loadViewer } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 
 // b896 (K 2026-11-19, option 2): file -> file arrows inside a box. A box with at most 20 file edges shows them all; a
@@ -37,7 +36,7 @@ function model(): ViewModel {
 }
 
 const m = model();
-const w = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'], globals: { location: { href: 'file:///x.html', hash: '' } } }).sandbox.window as any;
+const w = loadViewer(m, { extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'], hash: '' }).sandbox.window as any;
 const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
 
 /** visibleEdges with every node down to the file cards open (function cards closed) and `sel` selected. */

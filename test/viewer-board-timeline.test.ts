@@ -1,8 +1,7 @@
 import { boardPage, TODAY } from './helpers/viewer-board-fixture';
 import type { BoardPage } from './helpers/viewer-board-fixture';
 import type { ViewBoard, ViewBoardItem, ViewModel } from '../src/types';
-import { serializeText } from './helpers/viewer-harness';
-import type { FakeEl } from './helpers/viewer-harness';
+import { all, byClass, type FakeEl, serializeText } from './helpers/viewer-harness';
 
 // P16-B26b: the Timeline view in the fake DOM. 2 phases (P1, P2), 5 dated items (K1..K5, K2 is one day), 3 dependencies that
 // can be drawn (K2<-K1, K3<-K2, K5<-K4), one dependency on an item of another board, one undated item, one hostile title.
@@ -37,13 +36,6 @@ function board(_m: ViewModel): ViewBoard {
 let p: BoardPage;
 let B: any;
 const host = () => (p.sandbox.document as any).getElementById('board-drawer-body') as FakeEl;
-const all = (root: FakeEl, test: (n: FakeEl) => boolean): FakeEl[] => {
-  const out: FakeEl[] = [];
-  const walk = (n: FakeEl) => (n.children || []).forEach(c => { if (c.classList && test(c)) out.push(c); walk(c); });   // text nodes have no children
-  walk(root);
-  return out;
-};
-const byClass = (root: FakeEl, cls: string) => all(root, n => n.classList.contains(cls));
 const rowsText = () => byClass(host(), 'tl-lab').map(l => serializeText(l).trim());
 const barOf = (id: string) => all(host(), n => (n.classList.contains('tl-bar') || n.classList.contains('tl-ms')) && ((n as any).title || '').startsWith(id + ' ·'))[0];
 const labelOf = (id: string) => byClass(host(), 'tl-lab').find(l => serializeText(l).includes('Title ' + id))!;

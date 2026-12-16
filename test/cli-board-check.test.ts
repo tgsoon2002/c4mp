@@ -1,27 +1,16 @@
-import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
-import { tryResolveProject } from '../src/outputs';
-import { boardFileFor } from '../src/board/load';
 import { toId } from '../src/names';
-import { CLI_JS } from './helpers/runCli';
+import { runCli } from './helpers/runCli';
+import { makeBoardRepo } from './helpers/boardHarness';
+import { boardItem, oneBoardFile as boardOf } from './helpers/boardItems';
 
 // P16-B9: `c4pm check` runs the board rules through boardForView (the same function the page uses).
-// Real CLI via ts-node, like the other cli-*.test.ts files.
+// Real CLI (child process), like the other cli-*.test.ts files.
 
-const projectRoot = path.resolve(__dirname, '..');
+const check = (repo: string, extra: string[] = []) => runCli(['check', '--repo', repo, ...extra]);
 
-function check(repo: string, extra: string[] = []) {
-  return spawnSync(process.execPath, [CLI_JS, 'check', '--repo', repo, ...extra], { cwd: projectRoot, encoding: 'utf8' });
-}
-
-/** A tiny repo with a valid plan (no findings of its own) and an anchor (.c4pm) so a board file can live in it. */
-function buildRepo(board?: unknown | string): string {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-b9-'));
-  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
-  fs.mkdirSync(path.join(repo, '.c4pm'));
-  fs.writeFileSync(path.join(repo, 'src', 'architecture.c4'), `specification {
+/** A valid plan with no findings of its own. */
+const PLAN = `specification {
   element system
   element container
   element component
@@ -32,22 +21,12 @@ model {
     api = container 'API' { technology 'Node' }
   }
 }
-`);
-  if (board !== undefined) {
-    const file = boardFileFor(tryResolveProject(repo)!);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, typeof board === 'string' ? board : JSON.stringify(board));
-  }
-  return repo;
-}
+`;
 
-const item = (over: Record<string, unknown>) => ({ id: 'b1', title: 'T', kind: 'task', status: 'planned', dependsOn: [], links: [], tags: [], ...over });
-const boardOf = (items: unknown[]) => ({ schemaVersion: 1, boards: [{ id: 'main', name: 'Main', items }] });
+const item = (over: Record<string, unknown>) => boardItem('b1', { title: 'T', ...over });
 
 describe('c4pm check: board rules (P16-B9)', () => {
-  const repos: string[] = [];
-  afterAll(() => { for (const r of repos) fs.rmSync(r, { recursive: true, force: true }); });
-  const make = (board?: unknown | string) => { const r = buildRepo(board); repos.push(r); return r; };
+  const make = (board: unknown = null) => makeBoardRepo('c4pm-b9-', board, { plan: PLAN }).root;
 
   it('a dead link is reported, and --fail-on warning turns it into exit 1', () => {
     const repo = make(boardOf([item({ links: ['00000000-0000-4000-8000-000000000000'] })]));

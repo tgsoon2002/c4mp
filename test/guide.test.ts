@@ -2,8 +2,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { guideDir, listTopics, readGuide } from '../src/guide';
-import { CLI_JS, runCli as spawnCli } from './helpers/runCli';
-import { LANGUAGES } from '../src/languages/registry';
+import { CLI_JS, runCli } from './helpers/runCli';
+import { activeRegistry } from '../src/languages/registry';
+
+const LANGUAGES = activeRegistry();
 
 // P14-T42a: the guide module reads the copy in Project/guide/c4.md.
 
@@ -119,8 +121,6 @@ describe('guide module', () => {
 
 // P14-T42b-1: the `c4pm guide` command (spawns the CLI from Project/).
 const PROJECT = path.resolve(__dirname, '..');
-const runCli = (args: string[]) =>
-  spawnCli([...args], { cwd: PROJECT, encoding: 'utf8' });
 
 describe('c4pm guide command', () => {
   it('guide c4: exit 0, stdout contains the audience line and section 10', () => {
@@ -230,7 +230,7 @@ describe('AI guide commands', () => {
       else named.add(m[1]);
     }
     // P18-T17: the plan-editing commands are documented too (b252: under `c4pm plan`)
-    for (const c of ['find', 'show', 'outline', 'deps', 'mcp', 'guide', 'check']) {
+    for (const c of ['find', 'show', 'outline', 'deps', 'mcp', 'lsp', 'guide', 'check']) {
       expect(named.has(c)).toBe(true);
     }
     for (const c of ['tree', 'unplanned', 'add', 'set', 'link', 'relate', 'upgrade', 'path']) {   // b456: plan upgrade; b469: plan path
@@ -245,6 +245,15 @@ describe('AI guide commands', () => {
     for (const name of planNamed) {
       expect(planHelp).toMatch(new RegExp(`^  ${name}[ ]`, 'm'));
     }
+    // LP-5 (b1058): the language-pack subcommands are documented, and each is listed by `languages --help`.
+    const langNamed = new Set<string>();
+    for (const line of guide.split('\n')) {
+      const m = /^\| `c4mp languages ([a-z]+)/.exec(line);
+      if (m) langNamed.add(m[1]);
+    }
+    expect([...langNamed].sort()).toEqual(['add', 'check', 'list', 'remove']);
+    const langHelp = runCli(['languages', '--help']).stdout;
+    for (const name of langNamed) expect(langHelp).toMatch(new RegExp(`^  ${name}[ ]`, 'm'));
   }, 120000);
 });
 
@@ -273,7 +282,7 @@ describe('board guide', () => {
         continue;
       }
       if (!line.startsWith('| `')) continue;
-      for (const m of line.matchAll(/`(tree|board [a-z]+(?: [a-z]+)?)/g)) {
+      for (const m of line.matchAll(/`(tree|board [a-z][a-z-]*(?: [a-z][a-z-]*)?)/g)) {
         const words = m[1].split(' ');
         top.add(words[0]);
         if (words[0] !== 'board') continue;
@@ -284,7 +293,8 @@ describe('board guide', () => {
     const help = runCli(['--help']).stdout;
     for (const name of top) expect(help).toMatch(new RegExp(`^  ${name}[ ]`, 'm'));
     const boardHelp = runCli(['board', '--help']).stdout;
-    for (const name of sub) expect(boardHelp).toMatch(new RegExp(`^  ${name}[ ]`, 'm'));
+    // b442: a command with an alias is listed as `apply|batch`; either name counts
+    for (const name of sub) expect(boardHelp).toMatch(new RegExp(`^  (?:[a-z-]+\\|)?${name}[ |]`, 'm'));
     expect(boardHelp).toMatch(/^  group[ ]/m);
     const groupHelp = runCli(['board', 'group', '--help']).stdout;
     for (const name of groupSub) expect(groupHelp).toMatch(new RegExp(`^  ${name}[ ]`, 'm'));

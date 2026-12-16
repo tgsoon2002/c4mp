@@ -19,6 +19,8 @@ const SETTING_KEY = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
 const SETTING_VALUE = /^[a-z0-9-]{1,32}$/;
 const MAX_SETTINGS = 32;
 
+export const ME_FILE = 'me.json';
+
 /** The personal folder: off -> null; a path -> path.resolve(path); else <home>/.c4pm. Pure: pass env/home in tests. */
 export function userDir(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string | null {
   const override = readEnv('USER_DIR', env);

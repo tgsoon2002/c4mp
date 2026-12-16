@@ -1,12 +1,11 @@
-import type Parser from 'tree-sitter';
+import type { Tree } from '../syntax';
 import type { LanguageHandler } from '../types';
-import { noResolver, parseErrorCount, parseWithGrammar } from './treesitter';
+import { noResolver, parseErrorCount, parseWithGrammar, releaseTree } from './treesitter';
 
 /** One grammar check of `c4pm languages`: parse `snippet` cleanly and find every `want` node type. */
 export interface SmokeCheck {
   label?: string;        // smoke line label; default: the language id
-  pkg: string;           // grammar package
-  key?: string;          // export of the package to use; default: the module itself
+  grammar: string;       // b800: the grammar's wasm file name without `.wasm` (Project/grammars/<grammar>.wasm), for the report
   file?: string;         // file name the language parses the snippet as (picks the grammar when a language has several); default: smoke + first extension
   snippet: string;
   want: string[];
@@ -52,10 +51,14 @@ export interface TestRunnerSpec {
 export interface LanguageSpec {
   id: string;
   extensions: string[];
-  /** Grammar module, required statically inside the function so the binary bundler finds it. */
+  /**
+   * The grammar, as a GrammarHandle (packApi.ts): returns the loaded web-tree-sitter Language, called on the first
+   * parse. Built-in languages pass `builtinGrammar('<name>')` (webTreeSitter.ts: Project/grammars/<name>.wasm), a
+   * pack `host.grammar('<name>')`.
+   */
   grammar?: () => unknown;
   /** Own parse instead of `grammar` (TypeScript: two grammars, chosen by file extension). */
-  parse?: (code: string, file: string) => Parser.Tree;
+  parse?: (code: string, file: string) => Tree;
   /**
    * Known macros the grammar cannot read (there is no preprocessor), e.g. C++ `FMT_BEGIN_NAMESPACE`: each
    * match (a global regex) is replaced by spaces of the same length before the `grammar` parse, so every
@@ -66,14 +69,27 @@ export interface LanguageSpec {
    * Likely macros, tried only when the `grammar` parse has errors (b573), e.g. C++ `FMT_EXPORT class x`: each match
    * (a global regex) is blanked as with `blankMacros` (newlines kept) and the file parsed again; the parse with fewer
    * errors is kept. A file that parses cleanly is never changed by it. Not with an own `parse`.
+   * A function instead (b1172) returns the whole retry text itself (C++: macros found per file), or several to try
+   * (the one with the fewest errors is kept); each must keep every line and column, as blanking does.
    */
-  retryMacros?: RegExp;
+  retryMacros?: RegExp | ((code: string) => string | string[]);
   /** Manifest file name -> tech label, a container only when this language is selected. */
   manifests?: Record<string, string>;
   /** Manifest file-name suffix -> tech label (same gate as `manifests`). */
   suffixManifests?: Record<string, string>;
   /** Build output / third-party folders skipped at any depth when this language is selected (`*` allowed). */
   ignoreDirs?: string[];
+  /**
+   * Line-comment starts of the language (b591 H2). Default ['//']. Plan reading strips '//' from every file and '#'
+   * from the files of the languages listed here with '#' (registry `hashCommentExtensions`).
+   */
+  lineComment?: string[];
+  /**
+   * Test-file names of this language (b591 H3), in the ignore syntax of config `tests.globs` (`**\/test_*.py`). The
+   * default of `tests.globs` is the generic names (importer/testMatch.ts) plus these of every registered language
+   * (registry `languageTestGlobs`). Default: none (the generic names cover it).
+   */
+  testFiles?: string[];
   smoke: SmokeCheck[];
   outline: LanguageHandler['outline'];
   /**
@@ -85,14 +101,22 @@ export interface LanguageSpec {
   imports?: LanguageHandler['imports'];
   /** Default: noResolver (never asked when there are no imports). */
   resolver?: LanguageHandler['createResolver'];
-  /** Call sites: TypeScript/JavaScript (own reader) and Python (the kit's createCallsCollector, b592); default none. */
+  /** Call sites: TypeScript/JavaScript (own reader), Python, Rust and C# (the kit's createCallsCollector, b592, b593); default none. */
   calls?: LanguageHandler['calls'];
+  /** b1130 (LG-2c): the package scope of a file (Go: folder + package clause; Java: package + module); default none. */
+  packageScope?: LanguageHandler['packageScope'];
+  /** b1207: what the resolver reads about a file, from the scan's parse (kept in the parse cache); default none. */
+  resolverFacts?: LanguageHandler['resolverFacts'];
   /** Phase 26: how a test case looks (testCases.ts); the scan marks matches in role-test files as kind 'test'. */
   testCases?: TestCasePattern;
   /** Phase 26: test cases of a role-test file (default: none). */
   tests?: LanguageHandler['tests'];
   /** Phase 26 (T26-9): the test runners and how they name a case (default: none, so no run command without config). */
   testRunner?: TestRunnerSpec;
+  /** LP-3b: the names `edit rename` accepts (default: the TypeScript/JavaScript rule). */
+  identifier?: LanguageHandler['identifier'];
+  /** LP-3b: test cases named by describe titles ('title', default) or by the definition name ('dotted'). */
+  testCaseNames?: LanguageHandler['testCaseNames'];
 }
 
 /** A language: the LanguageHandler the pipeline calls, plus the data the registry derives constants from. */
@@ -100,32 +124,48 @@ export interface LanguageDescriptor extends LanguageHandler {
   manifests?: Record<string, string>;
   suffixManifests?: Record<string, string>;
   ignoreDirs?: string[];
+  lineComment: string[];
+  testFiles?: string[];
   testCases?: TestCasePattern;
   testRunner?: TestRunnerSpec;
   smoke: SmokeCheck[];
   outlineTypes: boolean;
 }
 
+/** Default `lineComment`: every outline language strips `//` (b591 H2). */
+const DEFAULT_LINE_COMMENT = ['//'];
+
 const noImports: LanguageHandler['imports'] = () => [];
 const noResolverFactory: LanguageHandler['createResolver'] = () => noResolver;
 
 /** Every match of the global regex `re` turned into spaces, newlines kept: each line and column stays. */
-function blankMatches(re: RegExp, code: string): string {
+export function blankMatches(re: RegExp, code: string): string {
   return code.replace(re, (m) => m.replace(/[^\n]/g, ' '));
 }
 
 /**
  * The default `grammar` parse: `blankMacros` blanked first; when that parse has errors and `retryMacros` matches,
  * a second parse with those blanked too, kept only when it has fewer errors (b573). A clean file is parsed once.
+ * A `retryMacros` function can give several retry texts (b1172): each is parsed, the tree with the fewest errors kept.
  */
-function parseBlanked(id: string, grammar: () => unknown, code: string, blankMacros?: RegExp, retryMacros?: RegExp): Parser.Tree {
+function parseBlanked(id: string, grammar: () => unknown, code: string, blankMacros?: RegExp,
+  retryMacros?: LanguageSpec['retryMacros']): Tree {
   const blanked = blankMacros ? blankMatches(blankMacros, code) : code;
-  const tree = parseWithGrammar(id, grammar, blanked);
-  if (!retryMacros || !tree.rootNode.hasError) return tree;
-  const again = blankMatches(retryMacros, blanked);
-  if (again === blanked) return tree;
-  const retry = parseWithGrammar(id, grammar, again);
-  return parseErrorCount(retry) < parseErrorCount(tree) ? retry : tree;
+  let kept = parseWithGrammar(id, grammar, blanked);
+  if (!retryMacros || !kept.rootNode.hasError) return kept;
+  const texts = typeof retryMacros === 'function' ? [retryMacros(blanked)].flat() : [blankMatches(retryMacros, blanked)];
+  let errors = parseErrorCount(kept);
+  for (const again of new Set(texts)) {
+    if (again === blanked || errors === 0) continue;
+    const retry = parseWithGrammar(id, grammar, again);
+    const retryErrors = parseErrorCount(retry);
+    // b800: the tree not returned is freed here.
+    if (retryErrors < errors) {
+      releaseTree(kept);
+      [kept, errors] = [retry, retryErrors];
+    } else releaseTree(retry);
+  }
+  return kept;
 }
 
 /** Turn a language module's spec into its descriptor, filling the defaults. */
@@ -142,13 +182,19 @@ export function defineLanguage(spec: LanguageSpec): LanguageDescriptor {
     outlineTypes: spec.outlineTypes,
     imports: spec.imports ?? noImports,
     ...(spec.calls && { calls: spec.calls }),
+    ...(spec.packageScope && { packageScope: spec.packageScope }),
+    ...(spec.resolverFacts && { resolverFacts: spec.resolverFacts }),
     ...(spec.tests && { tests: spec.tests }),
     createResolver: spec.resolver ?? noResolverFactory,
     ...(spec.manifests && { manifests: spec.manifests }),
     ...(spec.suffixManifests && { suffixManifests: spec.suffixManifests }),
     ...(spec.ignoreDirs && { ignoreDirs: spec.ignoreDirs }),
+    lineComment: spec.lineComment ?? DEFAULT_LINE_COMMENT,
+    ...(spec.testFiles && { testFiles: spec.testFiles }),
     ...(spec.testCases && { testCases: spec.testCases }),
     ...(spec.testRunner && { testRunner: spec.testRunner }),
+    ...(spec.identifier && { identifier: spec.identifier }),
+    ...(spec.testCaseNames && { testCaseNames: spec.testCaseNames }),
     smoke: spec.smoke,
   };
 }

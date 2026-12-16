@@ -1,4 +1,5 @@
 import type { PlanElement, SourcePos } from '../types';
+import { normalizeLoneCr } from '../util/text';
 
 /** Copies the blocks of the existing plan as the user wrote them (b397). Pure: the plan text comes from the caller. */
 export interface BlockCopier {
@@ -9,7 +10,12 @@ export interface BlockCopier {
    * is already true for everything inside this block when the caller builds the injected text.
    */
   copy(el: PlanElement, inject?: () => string): string | null;
-  /** True when `pos` lies inside a block `copy` returned earlier. */
+  /**
+   * b685: lines `line..end` of `file` as the user wrote them ('\n' at the end), registered like a copied block. Null when
+   * there is no text for the file or the range is not inside it.
+   */
+  copyLines(file: string, line: number, end: number): string | null;
+  /** True when `pos` lies inside a block `copy` or `copyLines` returned earlier. */
   covers(pos: SourcePos): boolean;
 }
 
@@ -18,7 +24,8 @@ export function blockCopier(planText?: (file: string) => string | undefined): Bl
   const ranges: { file: string; line: number; end: number }[] = [];
   const cache = new Map<string, string | undefined>();
   const textOf = (file: string): string | undefined => {
-    if (!cache.has(file)) cache.set(file, planText?.(file));
+    // b1212: a lone CR ends a line as in the reader (whose line numbers these are); it is copied as '\n' (generated text is LF)
+    if (!cache.has(file)) { const t = planText?.(file); cache.set(file, t === undefined ? t : normalizeLoneCr(t)); }
     return cache.get(file);
   };
   return {
@@ -32,6 +39,14 @@ export function blockCopier(planText?: (file: string) => string | undefined): Bl
       ranges.push({ file: el.source.file, line: el.source.line, end });
       const extra = inject?.() ?? '';
       return lines.slice(0, -1).join('\n') + '\n' + extra + lines[lines.length - 1] + '\n';
+    },
+    copyLines(file, line, end) {
+      const text = textOf(file);
+      if (text === undefined || line < 1 || end < line) return null;
+      const lines = text.split('\n').slice(line - 1, end);
+      if (lines.length !== end - line + 1) return null;
+      ranges.push({ file, line, end });
+      return lines.join('\n') + '\n';
     },
   };
 }

@@ -1,13 +1,12 @@
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 import { readDrizzleSchema } from '../src/schema';
 import type { Field, RecordType } from '../src/schema';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { fixture } from './helpers/fixtures';
 
 // P23-D3a (b267): the Drizzle reader on trimmed copies of the Acme schema (the answer key of b267),
 // plus a few small constructs Acme does not use. Fixtures: test/fixtures/schema-drizzle.
 
-const ROOT = path.join(__dirname, 'fixtures', 'schema-drizzle');
+const ROOT = fixture('schema-drizzle');
 const KELLA = ['users', 'classes', 'auth', 'students', 'enrollment', 'files', 'materials', 'center', 'index']
   .map((f) => `db/schema/${f}.ts`);
 const model = readDrizzleSchema(ROOT, [...KELLA, 'db/columns.ts']);
@@ -27,15 +26,7 @@ const index = (t: string, name: string) => {
   if (!i) throw new Error(`no index ${name}`);
   return i;
 };
-const withTempFile = (name: string, code: string, fn: (dir: string) => void) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-schema-'));
-  try {
-    fs.writeFileSync(path.join(dir, name), code);
-    fn(dir);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-};
+const withTempFile = (name: string, code: string, fn: (dir: string) => void) => fn(makeTree(tmpDir('c4pm-schema-'), { [name]: code }));
 
 describe('readDrizzleSchema: Acme answer key', () => {
   it('tables by SQL name, two in classes.ts, TS const names and files kept', () => {
@@ -50,8 +41,14 @@ describe('readDrizzleSchema: Acme answer key', () => {
     expect(model.unsupported).toEqual([]);
   });
 
-  it('classes.code: text, not null, unique', () => {
-    expect(field('classes', 'code')).toMatchObject({ key: 'code', type: 'text', nullable: false, unique: true, pk: false });
+  it.each<[string, string, string, object]>([
+    ['classes.code: text, not null, unique', 'classes', 'code', { key: 'code', type: 'text', nullable: false, unique: true, pk: false }],
+    ['classes.main_teacher_id: nullable fk to users.id, onDelete null; key camelCase', 'classes', 'main_teacher_id',
+      { key: 'mainTeacherId', type: 'uuid', nullable: true, fk: { table: 'users', column: 'id', onDelete: null } }],
+    ['multi-line .notNull().references() chain', 'classes', 'created_by', { nullable: false, fk: { table: 'users', column: 'id', onDelete: null } }],
+    ["numeric('target_band', {precision, scale}) -> numeric(2,1)", 'student_profiles', 'target_band', { type: 'numeric(2,1)', nullable: true }],
+  ])('%s', (_label, t, f, want) => {
+    expect(field(t, f)).toMatchObject(want);
   });
 
   it('classes.state: values from CLASS_STATES, default as written', () => {
@@ -59,19 +56,17 @@ describe('readDrizzleSchema: Acme answer key', () => {
     expect(field('classes', 'name').values).toBeNull();
   });
 
-  it('classes.main_teacher_id: nullable fk to users.id, onDelete null; key camelCase', () => {
-    expect(field('classes', 'main_teacher_id')).toMatchObject({
-      key: 'mainTeacherId', type: 'uuid', nullable: true, fk: { table: 'users', column: 'id', onDelete: null },
-    });
-  });
-
-  it('multi-line .notNull().references() chain', () => {
-    expect(field('classes', 'created_by')).toMatchObject({ nullable: false, fk: { table: 'users', column: 'id', onDelete: null } });
-  });
-
-  it('onDelete cascade: class_support_teachers.class_id and login_identities.user_id', () => {
-    expect(field('class_support_teachers', 'class_id').fk).toEqual({ table: 'classes', column: 'id', onDelete: 'cascade' });
-    expect(field('login_identities', 'user_id').fk).toEqual({ table: 'users', column: 'id', onDelete: 'cascade' });
+  // per test: [table, column, fk] rows, each fk exactly
+  it.each<[string, [string, string, object][]]>([
+    ['onDelete cascade: class_support_teachers.class_id and login_identities.user_id', [
+      ['class_support_teachers', 'class_id', { table: 'classes', column: 'id', onDelete: 'cascade' }],
+      ['login_identities', 'user_id', { table: 'users', column: 'id', onDelete: 'cascade' }]]],
+    ['self reference (AnyPgColumn form): users.created_by -> users.id', [['users', 'created_by', { table: 'users', column: 'id', onDelete: null }]]],
+    ['mutual references materials <-> material_versions (order independent)', [
+      ['materials', 'current_version_id', { table: 'material_versions', column: 'id', onDelete: null }],
+      ['material_versions', 'material_id', { table: 'materials', column: 'id', onDelete: null }]]],
+  ])('%s', (_label, fks) => {
+    for (const [t, f, want] of fks) expect(field(t, f).fk).toEqual(want);
   });
 
   it('center_pages.key: primary key with enum values', () => {
@@ -87,28 +82,15 @@ describe('readDrizzleSchema: Acme answer key', () => {
     expect(table('class_materials').primaryKey).toEqual(['class_id', 'material_id']);
   });
 
-  it("numeric('target_band', {precision, scale}) -> numeric(2,1)", () => {
-    expect(field('student_profiles', 'target_band')).toMatchObject({ type: 'numeric(2,1)', nullable: true });
-  });
-
-  it('self reference (AnyPgColumn form): users.created_by -> users.id', () => {
-    expect(field('users', 'created_by').fk).toEqual({ table: 'users', column: 'id', onDelete: null });
-  });
-
-  it('mutual references materials <-> material_versions (order independent)', () => {
-    expect(field('materials', 'current_version_id').fk).toEqual({ table: 'material_versions', column: 'id', onDelete: null });
-    expect(field('material_versions', 'material_id').fk).toEqual({ table: 'materials', column: 'id', onDelete: null });
-  });
-
-  it('partial unique index: classes_join_code_uniq with where text; plain index has no where', () => {
-    expect(index('classes', 'classes_join_code_uniq')).toEqual({ name: 'classes_join_code_uniq', unique: true, columns: ['join_code'], where: 'join_code IS NOT NULL' });
-    expect(index('classes', 'classes_state_idx')).toEqual({ name: 'classes_state_idx', unique: false, columns: ['state'], where: null });
-  });
-
-  it('enrollments_active_uniq: 2 columns + where', () => {
-    expect(index('enrollments', 'enrollments_active_uniq')).toEqual({
-      name: 'enrollments_active_uniq', unique: true, columns: ['class_id', 'student_profile_id'], where: 'left_at IS NULL',
-    });
+  // per test: [table, index] rows, each index (found by its name) exactly
+  it.each<[string, [string, { name: string; [k: string]: unknown }][]]>([
+    ['partial unique index: classes_join_code_uniq with where text; plain index has no where', [
+      ['classes', { name: 'classes_join_code_uniq', unique: true, columns: ['join_code'], where: 'join_code IS NOT NULL' }],
+      ['classes', { name: 'classes_state_idx', unique: false, columns: ['state'], where: null }]]],
+    ['enrollments_active_uniq: 2 columns + where', [
+      ['enrollments', { name: 'enrollments_active_uniq', unique: true, columns: ['class_id', 'student_profile_id'], where: 'left_at IS NULL' }]]],
+  ])('%s', (_label, indexes) => {
+    for (const [t, want] of indexes) expect(index(t, want.name)).toEqual(want);
   });
 
   it('.desc().nullsFirst() is stripped to plain column names', () => {
@@ -226,7 +208,7 @@ describe('readDrizzleSchema: other dialects, edge constructs, errors', () => {
 });
 
 describe('readDrizzleSchema: project helpers (D3b) on a different project', () => {
-  const shop = readDrizzleSchema(path.join(__dirname, 'fixtures', 'schema-drizzle-helpers', 'shop'), ['shop.ts']);
+  const shop = readDrizzleSchema(fixture('schema-drizzle-helpers/shop'), ['shop.ts']);
   const orders = shop.records[0];
   const col = (n: string): Field => orders.fields.find((f) => f.key === n) as Field;
 

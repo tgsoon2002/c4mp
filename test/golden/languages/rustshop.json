@@ -154,17 +154,19 @@
           "startLine": 43
         },
         {
+          "alias": "vat",
           "endLine": 50,
           "kind": "function",
           "lineCount": 3,
-          "name": "vat",
+          "name": "tax.vat",
           "startLine": 48
         },
         {
+          "alias": "exempt",
           "endLine": 54,
           "kind": "function",
           "lineCount": 3,
-          "name": "exempt",
+          "name": "tax.exempt",
           "startLine": 52,
           "stub": "todo"
         }

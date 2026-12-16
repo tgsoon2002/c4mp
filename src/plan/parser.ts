@@ -3,7 +3,7 @@ import * as path from 'path';
 import { tokenize, Token } from './lexer';
 import { parseLink } from './links';
 import { canonicalKind } from './renames';
-import type { PlanElement, PlanRelation, ParseIssue, Plan } from '../types';
+import type { PlanElement, PlanRelation, PlanExtend, ParseIssue, Plan } from '../types';
 import { log } from '../log';
 
 const TAG = 'c4parser';
@@ -13,10 +13,12 @@ interface P {
   pos: number;
   file: string;
   issues: ParseIssue[];
+  depth: number;   // open model, extend and element-body blocks (b720: capped at MAX_DEPTH)
+  extends: PlanExtend[];   // b727: every extend block read, in text order
 }
 
 function init(tokens: Token[], file: string): P {
-  return { tokens, pos: 0, file, issues: [] };
+  return { tokens, pos: 0, file, issues: [], depth: 0, extends: [] };
 }
 
 function cur(p: P): Token {
@@ -39,24 +41,75 @@ function issue(p: P, line: number, msg: string): void {
   p.issues.push({ file: p.file, line, message: msg });
 }
 
-function skipLine(p: P): void {
+/**
+ * Skip the rest of the current line. b1213: when the line opens more `{` than it closes (`style {`, `junk x = y 'Y' {`),
+ * the block goes too, to its balanced `}`; before, only the line went and the block's `}` closed the enclosing element,
+ * so later lines landed in the wrong parent. The edit walker in editMeta.ts (walk, skipLine) skips the same tokens.
+ * Returns the line of the block's `}` (the last line skipped) when a block was skipped, else null.
+ */
+function skipLine(p: P): number | null {
   const ln = cur(p).line;
-  while (cur(p).type !== 'eof' && cur(p).line === ln) next(p);
+  let d = 0;
+  while (cur(p).type !== 'eof' && cur(p).line === ln) {
+    const t = next(p);
+    if (t.type === 'lbrace') d++;
+    else if (t.type === 'rbrace' && d > 0) d--;
+  }
+  if (d === 0) return null;
+  skipBalanced(p, d);
+  return p.tokens[p.pos - 1].line;
 }
 
-function skipBalanced(p: P): void {
-  let d = 1;
+function skipBalanced(p: P, depth = 1): void {
+  const open = p.tokens[p.pos - 1].line;   // every caller has just read the { (skipLine: the last token of its line)
+  let d = depth;
   while (cur(p).type !== 'eof' && d > 0) {
     if (cur(p).type === 'lbrace') d++;
     else if (cur(p).type === 'rbrace') d--;
     if (d > 0) next(p);
   }
   if (d === 0) next(p);
+  else issue(p, cur(p).line, `unclosed { (opened at line ${open})`);   // b716: the end of the file came first
+}
+
+/** b718: read the `}` of a block opened at line `open`; without it, the issue `expected } (opened at line N)`. */
+function closeBrace(p: P, open: number): boolean {
+  if (expect(p, 'rbrace')) return true;
+  issue(p, cur(p).line, `expected } (opened at line ${open})`);
+  return false;
+}
+
+/** Deepest nesting of blocks (model, extend, element bodies) a file may have (b720). */
+const MAX_DEPTH = 500;
+
+/**
+ * b720: a block one level past MAX_DEPTH (its { just read, opened at `line`) is reported and skipped whole, so a very
+ * deep file reads on instead of overflowing the stack. True when the block was skipped.
+ */
+function tooDeep(p: P, line: number): boolean {
+  if (p.depth < MAX_DEPTH) return false;
+  issue(p, line, `nesting deeper than ${MAX_DEPTH} levels (line ${line})`);
+  skipBalanced(p);
+  return true;
 }
 
 function addRel(p: P, from: string, to: string, ln: number, label: string | null, rels: PlanRelation[]): void {
   rels.push({ from, to, label, source: { file: p.file, line: ln } });
   log(TAG, `relation`, { from, to });
+}
+
+/**
+ * b1106: append every item of `from` to `to`. Not `to.push(...from)`: a spread passes each item as an argument, and
+ * more than about 120,000 (one big plan) overflow the engine's call stack.
+ */
+function pushAll<T>(to: T[], from: readonly T[]): void {
+  for (const x of from) to.push(x);
+}
+
+/** b727: keep the target of an `extend` (its word at line `ln`), so check can report one that is no plan element. */
+function addExtend(p: P, fqn: string, ln: number): void {
+  p.extends.push({ fqn, source: { file: p.file, line: ln } });
+  log(TAG, `extend`, { fqn, line: ln });
 }
 
 function addElem(p: P, id: string, idLn: number, parent: string | null, els: PlanElement[], rels: PlanRelation[]): void {
@@ -92,28 +145,53 @@ function addElem(p: P, id: string, idLn: number, parent: string | null, els: Pla
   log(TAG, `element`, { id: fqn, kind });
 
   if (cur(p).type === 'lbrace') {
+    const open = cur(p).line;
     next(p);
-    parseBody(p, fqn, elem, els, rels);
-    if (cur(p).type === 'rbrace') {
-      elem.source.endLine = Math.max(idLn, cur(p).line);   // closing-brace line
-      next(p);
-    } else {
-      issue(p, cur(p).line, `expected }`);
+    if (!tooDeep(p, open)) {
+      p.depth++;
+      parseBody(p, fqn, elem, els, rels);
+      p.depth--;
+      const end = cur(p).line;
+      if (closeBrace(p, open)) elem.source.endLine = Math.max(idLn, end);   // closing-brace line
     }
   }
-  // No body, or unterminated body: fall back to the last token consumed (never before the identifier line).
+  // No body, unterminated or skipped body: fall back to the last token consumed (never before the identifier line).
   if (elem.source.endLine === undefined) {
     elem.source.endLine = Math.max(idLn, p.pos > 0 ? p.tokens[p.pos - 1].line : idLn);
   }
   log(TAG, `element end`, { id: fqn, line: idLn, endLine: elem.source.endLine });
 }
 
+/**
+ * b1104: skip a `specification { ... }` block (its { just read) as skipBalanced does, but a `model { }` or `extend x { }`
+ * block inside it (a brace moved by an edit) gives an issue: its elements are not read, and without the issue the whole
+ * model was lost with 0 issues. A kind named `model` (`element model { }`) is no such block: there a word comes first.
+ */
+function skipSpecification(p: P): void {
+  const open = p.tokens[p.pos - 1].line;
+  const start = p.pos;
+  const before = p.issues.length;
+  skipBalanced(p);
+  if (p.issues.length > before) return;   // unclosed: b716 already reports it (the model after it is in the block)
+  for (let i = start; i < p.pos; i++) {
+    const t = p.tokens[i];
+    if (t.type !== 'ident' || (t.value !== 'model' && t.value !== 'extend')) continue;
+    const prev = p.tokens[i - 1];
+    if (prev.type === 'ident' && prev.line === t.line) continue;   // `element model {`: a kind name
+    const brace = t.value === 'model' ? p.tokens[i + 1] : p.tokens[i + 2];
+    if (brace?.type !== 'lbrace') continue;
+    issue(p, t.line, `${t.value} block inside specification (opened at line ${open}): its elements are not read; close the specification block first`);
+  }
+}
+
 export function parseC4(text: string, file: string): {
   elements: PlanElement[];
   relations: PlanRelation[];
   issues: ParseIssue[];
+  extends: PlanExtend[];
 } {
-  const { tokens, errors } = tokenize(text);
+  // b719 (PS-3.1): one leading byte order mark is not part of the plan; the file reads as if it had none.
+  const { tokens, errors } = tokenize(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   const p = init(tokens, file);
   errors.forEach(e => issue(p, e.line, e.message));
 
@@ -133,7 +211,7 @@ export function parseC4(text: string, file: string): {
 
     if (kw === 'specification' || kw === 'views') {
       next(p);
-      if (expect(p, 'lbrace')) skipBalanced(p);
+      if (expect(p, 'lbrace')) (kw === 'specification' ? skipSpecification : skipBalanced)(p);   // b1104
       continue;
     }
 
@@ -141,8 +219,8 @@ export function parseC4(text: string, file: string): {
       next(p);
       if (expect(p, 'lbrace')) {
         const { els, rels } = parseTop(p, null);
-        elements.push(...els);
-        relations.push(...rels);
+        pushAll(elements, els);
+        pushAll(relations, rels);
       }
       continue;
     }
@@ -158,10 +236,11 @@ export function parseC4(text: string, file: string): {
       }
       const fqn = fqnTok.value;
       next(p);
+      addExtend(p, fqn, ln);
       if (expect(p, 'lbrace')) {
         const { els, rels } = parseTop(p, fqn);
-        elements.push(...els);
-        relations.push(...rels);
+        pushAll(elements, els);
+        pushAll(relations, rels);
       }
       continue;
     }
@@ -171,12 +250,45 @@ export function parseC4(text: string, file: string): {
   }
 
   log(TAG, `parsed ${file}`, { elements: elements.length, relations: relations.length, issues: p.issues.length });
-  return { elements, relations, issues: p.issues };
+  return { elements, relations, issues: p.issues, extends: p.extends };
+}
+
+/**
+ * b1103: a word (`id`, line `idLn`) followed on its line by more tokens, none of them `=` or `->` right after it. The
+ * line is skipped as before (tolerant reading, b178; the edit walker in editMeta.ts skips it the same way), but a
+ * skipped line that still looks like a declaration gives an issue instead of losing the element without a word: a stray
+ * word before it (`junk web = container 'Web'`: an `=` or `->` later on the line) or a missing `=` (`db container 'Db'`:
+ * a word, then a title).
+ */
+function skipOddLine(p: P, id: string, idLn: number): void {
+  const rest: Token[] = [];
+  for (let i = p.pos; i < p.tokens.length && p.tokens[i].type !== 'eof' && p.tokens[i].line === idLn; i++) rest.push(p.tokens[i]);
+  if (id === 'model' && rest.length === 1 && rest[0].type === 'lbrace') {
+    // b1213: `model {` inside a block is a missing } above it (two generated files run together); its elements are read
+    // into the enclosing block as before (only that line is skipped), now with an issue.
+    issue(p, idLn, `model block inside another block (a } is missing above it): its elements are read into the enclosing block`);
+    next(p);
+    return;
+  }
+  let reported = true;
+  if (rest.some(t => t.type === 'equals' || t.type === 'arrow')) issue(p, idLn, `stray word '${id}': expected = or -> after it`);
+  else if (rest[0]?.type === 'ident' && rest[1]?.type === 'string') issue(p, idLn, `expected = after '${id}' (before '${rest[0].value}')`);
+  else { reported = false; log(TAG, `skip`, { id }); }
+  const before = p.issues.length;
+  const end = skipLine(p);
+  // b1213: a block the line opens went with it; one issue names its lines, unless the line has its issue already, the
+  // block is unclosed (skipBalanced reported that) or it is a LikeC4 `style { }` block, which c4mp does not read.
+  if (end !== null && !reported && p.issues.length === before && id !== 'style') {
+    issue(p, idLn, `unknown block '${id}' (lines ${idLn}-${end}): skipped`);
+  }
 }
 
 function parseTop(p: P, parent: string | null): { els: PlanElement[]; rels: PlanRelation[] } {
   const els: PlanElement[] = [];
   const rels: PlanRelation[] = [];
+  const open = p.tokens[p.pos - 1].line;   // every caller has just read the { of this model or extend block
+  if (tooDeep(p, open)) return { els, rels };
+  p.depth++;
 
   while (cur(p).type !== 'rbrace' && cur(p).type !== 'eof') {
     if (cur(p).type !== 'ident') {
@@ -190,7 +302,7 @@ function parseTop(p: P, parent: string | null): { els: PlanElement[]; rels: Plan
 
     if (kw === 'specification' || kw === 'views') {
       next(p);
-      if (expect(p, 'lbrace')) skipBalanced(p);
+      if (expect(p, 'lbrace')) (kw === 'specification' ? skipSpecification : skipBalanced)(p);   // b1104
       continue;
     }
 
@@ -204,10 +316,11 @@ function parseTop(p: P, parent: string | null): { els: PlanElement[]; rels: Plan
       }
       const fqn = cur(p).value;
       next(p);
+      addExtend(p, fqn, ln);
       if (expect(p, 'lbrace')) {
         const { els: subEls, rels: subRels } = parseTop(p, fqn);
-        els.push(...subEls);
-        rels.push(...subRels);
+        pushAll(els, subEls);
+        pushAll(rels, subRels);
       }
       continue;
     }
@@ -244,12 +357,12 @@ function parseTop(p: P, parent: string | null): { els: PlanElement[]; rels: Plan
       // b178 (PS-3.18): a lone word on its line; report it and go on with the next line (skipLine here would drop that line).
       issue(p, idLn, `stray word '${id}': expected = or -> after it`);
     } else {
-      log(TAG, `skip`, { id });
-      skipLine(p);
+      skipOddLine(p, id, idLn);   // b1103
     }
   }
 
-  if (cur(p).type === 'rbrace') next(p);
+  p.depth--;
+  closeBrace(p, open);   // b718: a model or extend block that the end of the file cuts off is reported
   return { els, rels };
 }
 
@@ -320,6 +433,7 @@ function parseBody(p: P, fqn: string, elem: PlanElement, els: PlanElement[], rel
     if (kw === 'metadata') {
       next(p);
       if (expect(p, 'lbrace')) {
+        const open = p.tokens[p.pos - 1].line;
         while (cur(p).type !== 'rbrace' && cur(p).type !== 'eof') {
           if (cur(p).type !== 'ident') {
             skipLine(p);
@@ -335,16 +449,14 @@ function parseBody(p: P, fqn: string, elem: PlanElement, els: PlanElement[], rel
             skipLine(p);
           }
         }
-        if (!expect(p, 'rbrace')) {
-          issue(p, cur(p).line, `expected }`);
-        }
+        closeBrace(p, open);
       }
       continue;
     }
 
     if (kw === 'specification' || kw === 'views') {
       next(p);
-      if (expect(p, 'lbrace')) skipBalanced(p);
+      if (expect(p, 'lbrace')) (kw === 'specification' ? skipSpecification : skipBalanced)(p);   // b1104
       continue;
     }
 
@@ -358,10 +470,11 @@ function parseBody(p: P, fqn: string, elem: PlanElement, els: PlanElement[], rel
       }
       const extFqn = cur(p).value;
       next(p);
+      addExtend(p, extFqn, ln);
       if (expect(p, 'lbrace')) {
         const { els: subEls, rels: subRels } = parseTop(p, extFqn);
-        els.push(...subEls);
-        rels.push(...subRels);
+        pushAll(els, subEls);
+        pushAll(rels, subRels);
       }
       continue;
     }
@@ -405,8 +518,7 @@ function parseBody(p: P, fqn: string, elem: PlanElement, els: PlanElement[], rel
       // b178 (PS-3.18): same rule as parseTop.
       issue(p, idLn, `stray word '${id}': expected = or -> after it`);
     } else {
-      log(TAG, `skip`, { id });
-      skipLine(p);
+      skipOddLine(p, id, idLn);   // b1103
     }
   }
 }
@@ -421,7 +533,7 @@ function parseTest(p: P, elem: PlanElement): void {
   let caseId: string | null = null;
   let endLine = line;
   if (cur(p).type === 'lbrace') {
-    next(p);
+    const open = next(p).line;
     while (cur(p).type !== 'rbrace' && cur(p).type !== 'eof') {
       const t = cur(p);
       if (t.type === 'ident' && t.value === 'case' && p.tokens[p.pos + 1]?.type === 'string') {
@@ -435,8 +547,8 @@ function parseTest(p: P, elem: PlanElement): void {
       if (t.type === 'lbrace') { next(p); skipBalanced(p); continue; }
       next(p);
     }
-    if (cur(p).type === 'rbrace') { endLine = cur(p).line; next(p); }
-    else issue(p, cur(p).line, `expected }`);
+    const end = cur(p).line;
+    if (closeBrace(p, open)) endLine = end;
   }
   (elem.tests ??= []).push({ name, case: caseId, source: { file: p.file, line, endLine } });
   log(TAG, `test`, { element: elem.id, name, case: caseId });
@@ -460,7 +572,7 @@ export function parsePlan(repoRoot: string, files: string[]): Plan {
   // Keep the per-file order of issues (a read failure sits where that file would have been).
   const order = new Map(fileList.map((f, i) => [f, i]));
   const merged = [...issues, ...plan.issues].sort((a, b) => (order.get(a.file) ?? 0) - (order.get(b.file) ?? 0));
-  return { files: fileList, elements: plan.elements, relations: plan.relations, issues: merged };
+  return { files: fileList, elements: plan.elements, relations: plan.relations, issues: merged, ...(plan.extends ? { extends: plan.extends } : {}) };
 }
 
 /**
@@ -470,6 +582,7 @@ export function parsePlan(repoRoot: string, files: string[]): Plan {
 export function parsePlanTexts(repoRoot: string, texts: Map<string, string>): Plan {
   const els: PlanElement[] = [];
   const rels: PlanRelation[] = [];
+  const exts: PlanExtend[] = [];
   const issues: ParseIssue[] = [];
   const fileList = [...texts.keys()].sort();
 
@@ -488,14 +601,16 @@ export function parsePlanTexts(repoRoot: string, texts: Map<string, string>): Pl
         link.path = link.path.endsWith('/') && !rel.endsWith('/') ? rel + '/' : rel;
       }
     }
-    els.push(...res.elements);
-    rels.push(...res.relations);
-    issues.push(...res.issues);
+    pushAll(els, res.elements);
+    pushAll(rels, res.relations);
+    pushAll(exts, res.extends);
+    pushAll(issues, res.issues);
   }
 
   els.sort((a, b) => a.id.localeCompare(b.id));
 
-  log(TAG, `parsePlan`, { files: fileList.length, elements: els.length, relations: rels.length, issues: issues.length });
+  log(TAG, `parsePlan`, { files: fileList.length, elements: els.length, relations: rels.length, extends: exts.length, issues: issues.length });
 
-  return { files: fileList, elements: els, relations: rels, issues };
+  // b727: `extends` only when the plan has one, so a plan without extend blocks is the same object as before.
+  return { files: fileList, elements: els, relations: rels, issues, ...(exts.length ? { extends: exts } : {}) };
 }

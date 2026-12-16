@@ -1,12 +1,11 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { loadViewer } from './helpers/viewer-harness';
 import { loadSample, ioModel } from './helpers/nav-view';
 import type { ViewModel } from '../src/types';
 
 // P20-T5-D (b258): the left tree follows the mode: apps with their screens in io, the original rows in arch.
 
 function load(model: ViewModel) {
-  const h = runViewerScripts(renderViewHtml(model), { extraIds: ['btn-gear', 'settings-pop'] });
+  const h = loadViewer(model, { extraIds: ['btn-gear', 'settings-pop'] });
   const w = h.sandbox.window as any;
   // Architecture rows only: they carry data-id (Files rows carry data-path or data-dir).
   const rowEls = () => (w.document.getElementById('left').querySelectorAll('.lt-row') as any[]).filter(r => r.dataset.id);

@@ -1,22 +1,13 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
-import { runCli as spawnCli } from './helpers/runCli';
+import { runCli } from './helpers/runCli';
+import { tmpDir, makeTree } from './helpers/tmp';
 
 // P14-T24: `check`, `status`, `stubs` and `resolve-link` build the snapshot with the parsed plan,
 // exactly as `view` does (src/page/html.ts buildView). Before the fix they ran runSnapshot without
 // the plan, so a claim-mode plan's components were missing from their snapshot.
 
-const projectRoot = path.resolve(__dirname, '..');
 const sampleDir = path.resolve(__dirname, 'fixtures/sample');
-
-function runCli(args: string[]) {
-  return spawnCli([...args], {
-    cwd: projectRoot,
-    encoding: 'utf8',
-  });
-}
 
 /** Extract the embedded `window.C4PM_DATA = {...};` payload from a rendered view HTML file. */
 function extractViewData(html: string): any {
@@ -29,13 +20,8 @@ function extractViewData(html: string): any {
 
 /** Claim-mode plan: one container with one component whose link names a function. */
 function buildClaimModeRepo(status = 'in-progress'): string {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-t24-'));
-  const srcDir = path.join(tmpDir, 'src');
-  fs.mkdirSync(srcDir, { recursive: true });
-
-  fs.writeFileSync(
-    path.join(srcDir, 'architecture.c4'),
-    `specification {
+  return makeTree(tmpDir('c4mp-t24-'), {
+    'src/architecture.c4': `specification {
   element system
   element container
   element component
@@ -46,12 +32,8 @@ model {
     api = container 'API' { technology 'Node' }
   }
 }
-`
-  );
-
-  fs.writeFileSync(
-    path.join(srcDir, 'feature.c4'),
-    `model {
+`,
+    'src/feature.c4': `model {
   extend app.api {
     orders = component 'Orders' {
       technology 'TypeScript'
@@ -62,15 +44,9 @@ model {
     }
   }
 }
-`
-  );
-
-  fs.writeFileSync(
-    path.join(srcDir, 'orders.ts'),
-    'export function placeOrder(id: string): string {\n  return id;\n}\n'
-  );
-
-  return tmpDir;
+`,
+    'src/orders.ts': 'export function placeOrder(id: string): string {\n  return id;\n}\n',
+  });
 }
 
 /** The component count from the `Snapshot: ...` line that `status` prints. */
@@ -84,21 +60,17 @@ describe('P14-T24: check/status/stubs/resolve-link are plan-aware', () => {
   it('status and view report the same component count on a claim-mode repo', () => {
     const repo = buildClaimModeRepo();
     const outFile = path.join(repo, 'view.html');
-    try {
-      const status = runCli(['status', '--repo', repo]);
-      expect(status.status).toBe(0);
-      const statusCount = statusComponentCount(status.stdout);
+    const status = runCli(['status', '--repo', repo]);
+    expect(status.status).toBe(0);
+    const statusCount = statusComponentCount(status.stdout);
 
-      const view = runCli(['view', '--repo', repo, '--out', outFile]);
-      expect(view.status).toBe(0);
-      const data = extractViewData(fs.readFileSync(outFile, 'utf8'));
-      const viewCount = Number(data.summary.match(/(\d+) components/)[1]);
+    const view = runCli(['view', '--repo', repo, '--out', outFile]);
+    expect(view.status).toBe(0);
+    const data = extractViewData(fs.readFileSync(outFile, 'utf8'));
+    const viewCount = Number(data.summary.match(/(\d+) components/)[1]);
 
-      expect(statusCount).toBe(1);
-      expect(viewCount).toBe(statusCount);
-    } finally {
-      fs.rmSync(repo, { recursive: true, force: true });
-    }
+    expect(statusCount).toBe(1);
+    expect(viewCount).toBe(statusCount);
   });
 
   it('check on the sample fixture (no .c4 plan) prints the stored message', () => {
@@ -117,26 +89,16 @@ describe('P14-T24: check/status/stubs/resolve-link are plan-aware', () => {
   });
 
   it('check on a claim-mode repo with a done component finds its code (no missing-code)', () => {
-    const repo = buildClaimModeRepo('done');
-    try {
-      const result = runCli(['check', '--repo', repo, '--format', 'json']);
-      expect(result.status).toBe(0);
-      const findings = JSON.parse(result.stdout);
-      const missing = findings.filter((f: any) => f.rule === 'missing-code');
-      expect(missing).toEqual([]);
-    } finally {
-      fs.rmSync(repo, { recursive: true, force: true });
-    }
+    const result = runCli(['check', '--repo', buildClaimModeRepo('done'), '--format', 'json']);
+    expect(result.status).toBe(0);
+    const findings = JSON.parse(result.stdout);
+    const missing = findings.filter((f: any) => f.rule === 'missing-code');
+    expect(missing).toEqual([]);
   });
 
   it('resolve-link still resolves a function link on a claim-mode repo', () => {
-    const repo = buildClaimModeRepo();
-    try {
-      const result = runCli(['plan', 'resolve-link', 'src/orders.ts#placeOrder', '--repo', repo]);
-      expect(result.status).toBe(0);
-      expect(result.stdout).toContain('placeOrder');
-    } finally {
-      fs.rmSync(repo, { recursive: true, force: true });
-    }
+    const result = runCli(['plan', 'resolve-link', 'src/orders.ts#placeOrder', '--repo', buildClaimModeRepo()]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('placeOrder');
   });
 });

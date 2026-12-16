@@ -1,6 +1,6 @@
 import { Change, FailOn, PlanFinding, Severity, SnapshotDiff } from '../types';
 import { handlerExtensions } from '../languages';
-import { LANGUAGE_IDS } from '../languages/registry';
+import { loadedLanguageIds } from '../languages/registry';
 import { C4_EXTENSION, CMD_NAME } from '../constants';
 import { describe, endpointLabel } from '../compare/report';
 
@@ -37,14 +37,16 @@ function escapeGithubMessage(msg: string): string {
   return msg.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 }
 
-/** Every extension a scanned language's handler reads, and .c4. */
-const FILE_EXTENSIONS = [...handlerExtensions(LANGUAGE_IDS), C4_EXTENSION];
+/** Every extension a registered language's handler reads, and .c4. */
+function fileExtensions(): string[] {
+  return [...handlerExtensions(loadedLanguageIds()), C4_EXTENSION];
+}
 
 /**
  * Check if a finding id is a file path: it ends in a language or .c4 extension.
  */
 export function isFilePath(id: string): boolean {
-  return FILE_EXTENSIONS.some(ext => id.endsWith(ext));
+  return fileExtensions().some(ext => id.endsWith(ext));
 }
 
 /**

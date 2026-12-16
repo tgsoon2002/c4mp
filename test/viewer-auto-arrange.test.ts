@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { buildView, renderViewHtml } from '../src/page/html';
 import type { ViewModel, ViewNode } from '../src/types';
-import { runViewerScripts, type FakeEl, type HarnessResult } from './helpers/viewer-harness';
+import { loadViewer, type FakeEl, type HarnessResult } from './helpers/viewer-harness';
 import { runCli } from './helpers/runCli';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -64,7 +64,7 @@ const expectClose = (got: Record<string, number[]>, want: Record<string, number[
 
 /** The page of `model` in edit mode with api open. */
 function page(model: ViewModel) {
-  const h = runViewerScripts(renderViewHtml(model), { extraIds: ['btn-gear', 'settings-pop'] });
+  const h = loadViewer(model, { extraIds: ['btn-gear', 'settings-pop'] });
   h.frames.flush();
   const map = h.sandbox.C4PM_MAP as {
     nodeById: (id: string) => VN; flyTo: (id: string) => void; select: (id: string | null) => boolean;

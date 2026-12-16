@@ -1,5 +1,4 @@
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { fakeStorage, type HarnessResult, loadViewer, runViewerScripts } from './helpers/viewer-harness';
 import { simHtml, CREATE } from './helpers/sim-view';
 import { CLASSES } from './helpers/storage-view';
 
@@ -11,18 +10,10 @@ import { CLASSES } from './helpers/storage-view';
 
 const KEY = 'c4mp.simDepth';
 const IDS = ['btn-gear', 'settings-pop'];
-type Store = { __s: Record<string, string>; getItem: (k: string) => string | null; setItem: (k: string, v: string) => void };
-const STORE = (init: Record<string, string> = {}): Store => {
-  const s: Record<string, string> = { ...init };
-  return { __s: s, getItem: (k) => (k in s ? s[k] : null), setItem: (k, v) => { s[k] = String(v); } };
-};
+const STORE = (init: Record<string, string> = {}) => fakeStorage({ ...init });
 const BLOCKED = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
-function load(opts: { hash?: string; store?: unknown } = {}): HarnessResult {
-  const globals: Record<string, unknown> = {};
-  if (opts.store !== undefined) globals.localStorage = opts.store;
-  if (opts.hash !== undefined) globals.location = { href: 'file:///x.html' + opts.hash, hash: opts.hash };
-  return runViewerScripts(simHtml(), { extraIds: IDS, globals });
-}
+const load = (opts: { hash?: string; store?: unknown } = {}): HarnessResult =>
+  loadViewer(simHtml(), { extraIds: IDS, hash: opts.hash, globals: opts.store !== undefined ? { localStorage: opts.store } : {} });
 const SIM = (h: HarnessResult) => (h.sandbox.window as any).C4PM_SIM;
 const members = (flow: any[]) => flow.map((f) => f.members);
 

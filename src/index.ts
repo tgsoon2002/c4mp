@@ -7,6 +7,12 @@
  * the function to call instead. installHooks / uninstallHooks stay with Dev tooling (src/hooks.ts), an entry point.
  */
 
+// b800: await once before the first scan of a process (starts the WebAssembly tree-sitter runtime); the CLI does.
+// LP-4a: prepareLanguages(entries, { anchor }) does that and loads the language packs the entries name;
+// prepareProjectLanguages(repoRoot) does it for a project's config. ensureLanguagesReady = built-in languages only.
+export { ensureLanguagesReady, prepareLanguages, prepareProjectLanguages, PackLoadError } from './services/languageCheck';
+export type { PrepareLanguagesOptions, PreparedLanguages, LoadedPack } from './services/languageCheck';
+
 // Project & scan: open a project, snapshot, history, diff, watch
 export { openProject, setupProject, createConfig } from './scan/project';
 export type { OpenProjectOptions, OpenedProject, StoreNeed } from './scan/project';

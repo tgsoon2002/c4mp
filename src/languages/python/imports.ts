@@ -1,10 +1,10 @@
-import Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import { RawImport } from '../../types';
 import { collectImports } from '../treesitter';
 import type { ImportHit, ImportRule } from '../treesitter';
 
 /** `a.b.c` of a dotted_name node; also the specs of the calls reader's import bindings (calls.ts, b592). */
-export function getDottedNameSpec(node: Parser.SyntaxNode): string {
+export function getDottedNameSpec(node: SyntaxNode): string {
   // Extract the full dotted name like 'a.b.c' from a dotted_name node
   const parts: string[] = [];
   for (let i = 0; i < node.childCount; i++) {
@@ -17,7 +17,7 @@ export function getDottedNameSpec(node: Parser.SyntaxNode): string {
 }
 
 /** `.m`, `..x`, `.` of a relative_import node; also the specs of the calls reader's import bindings (calls.ts, b592). */
-export function getRelativeImportSpec(node: Parser.SyntaxNode): string {
+export function getRelativeImportSpec(node: SyntaxNode): string {
   // Extract the full spec from a relative_import node like '.m' or '..x'
   // relative_import contains import_prefix (with dots) and optionally dotted_name
   let dots = '';
@@ -109,6 +109,6 @@ const RULES: Record<string, ImportRule> = {
   },
 };
 
-export function extractPythonImports(tree: Parser.Tree): RawImport[] {
+export function extractPythonImports(tree: Tree): RawImport[] {
   return collectImports(tree, RULES, 'python-imports');
 }

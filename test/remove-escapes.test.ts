@@ -18,7 +18,6 @@ const PLAN = [
 
 let repo: ReturnType<typeof makeRepo>;
 beforeEach(() => { repo = makeRepo('c4pm-rmesc-', { 'a.c4': PLAN }); });
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const TITLES = [
   "it's // not a comment",

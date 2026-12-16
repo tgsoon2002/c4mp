@@ -5,6 +5,7 @@ import { loadPlanState, resolveTarget } from '../src/services/planState';
 import type { WriteReport } from '../src/cli/common';
 import { setElementMetadata } from '../src/c4/editMeta';
 import { makeRepo, listing } from './helpers/planEditHarness';
+import { captureConsole } from './helpers/cliCapture';
 
 // P18-T10: shared helpers of the plan-edit commands.
 const UID_A = '00000000-0000-4000-8000-000000000001';
@@ -30,7 +31,6 @@ const PLAN = [
 
 let repo: ReturnType<typeof makeRepo>;
 beforeEach(() => { repo = makeRepo('c4pm-common-', { 'a.c4': PLAN }); });
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const load = () => loadPlanState(repo.root)!;
 
@@ -45,7 +45,6 @@ describe('loadPlanState', () => {
     expect(listing(repo.root)).toEqual(before);
     const empty = makeRepo('c4pm-common-empty-', {});
     expect(loadPlanState(empty.root)).toBeNull();
-    fs.rmSync(empty.root, { recursive: true, force: true });
   });
   it('a repo that is not a folder throws', () => {
     expect(() => loadPlanState(path.join(repo.root, 'nope'))).toThrow(/not a directory/);
@@ -93,15 +92,7 @@ describe('emitResult / emitError', () => {
     ok: true, command: 'set', dryRun: true, written: false, target: { uid: UID_A, fqn: 'app.web.auth', kind: 'component' },
     files: [{ file: 'x.c4', diff: '--- a\n+++ b\n' }], findings: { new: [], fixed: [] }, notes: ['n1'], error: null,
   };
-  const capture = (fn: () => number) => {
-    const out: string[] = []; const err: string[] = [];
-    const l = console.log; const e = console.error;
-    console.log = (...a: unknown[]) => { out.push(a.join(' ')); };
-    console.error = (...a: unknown[]) => { err.push(a.join(' ')); };
-    let code: number;
-    try { code = fn(); } finally { console.log = l; console.error = e; }
-    return { out: out.join('\n'), err: err.join('\n'), code };
-  };
+  const capture = (fn: () => number) => { const r = captureConsole(fn); return { ...r, code: r.result }; };
   it('--json prints exactly the D15 keys as one object', () => {
     const r = capture(() => emitResult({ json: true }, report));
     expect(r.code).toBe(0);

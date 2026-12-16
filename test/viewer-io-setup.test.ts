@@ -1,6 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessOpts, HarnessResult } from './helpers/viewer-harness';
+import { fakeLocation, type HarnessOpts, type HarnessResult, loadViewer, win } from './helpers/viewer-harness';
 import { loadSample, ioModel } from './helpers/nav-view';
 import type { ViewModel } from '../src/types';
 
@@ -10,9 +8,8 @@ import type { ViewModel } from '../src/types';
 const IDS = ['btn-gear', 'settings-pop'];
 
 function load(model: ViewModel, opts: HarnessOpts = {}): HarnessResult {
-  return runViewerScripts(renderViewHtml(model), { extraIds: IDS, ...opts });
+  return loadViewer(model, { extraIds: IDS, ...opts });
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 
 describe('C4PM_MODE stub', () => {
   it('starts in arch; has() reflects navView; set() fires onChange once per real change, in order', () => {
@@ -56,7 +53,7 @@ describe('C4PM_MODE stub', () => {
   ])('start() with hash %j (navView %s) gives %s', (hash, withNav, want) => {
     const m = loadSample();
     if (!withNav) delete m.navView;
-    const h = load(m, { globals: { location: { href: 'file:///x.html' + hash, hash } } });
+    const h = load(m, { globals: { location: fakeLocation(hash) } });
     expect(win(h).C4PM_MODE.get()).toBe(want);
   });
 

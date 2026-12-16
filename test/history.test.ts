@@ -1,315 +1,280 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
 import { runHistory } from '../src/scan/historyRun';
+import { runSnapshot } from '../src/pipeline';
 import { loadManifest, loadFromHistory } from '../src/history/store';
+import * as store from '../src/history/store';
+import { LockBusyError } from '../src/util/fileLock';
 import { compareSnapshots } from '../src/compare/index';
 import { toId } from '../src/names';
+import { tmpDir, makeTree } from './helpers/tmp';
+import { git, gitInit, gitCommit } from './helpers/gitRepo';
+import { copyFixtureInto } from './helpers/fixtures';
 
 describe('history', () => {
   it('runHistory: creates temp git repo with sample and sample-v2, returns 2 entries', () => {
-    const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-history-'));
-    const tempStore = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-store-'));
+    const tempRepo = gitInit(tmpDir('c4pm-history-'));
+    const tempStore = tmpDir('c4pm-store-');
 
-    try {
-      // Initialize repo
-      execFileSync('git', ['-C', tempRepo, 'init'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'config', 'user.email', 'test@example.com'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'config', 'user.name', 'Test User'], { stdio: 'ignore' });
+    copyFixtureInto('sample', tempRepo);
+    gitCommit(tempRepo, 'initial: sample', { date: '2026-01-01T10:00:00Z' });
+    copyFixtureInto('sample-v2', tempRepo, { clear: true });   // everything but .git replaced
+    gitCommit(tempRepo, 'update: sample-v2', { date: '2026-01-02T10:00:00Z' });
 
-      // Copy sample fixture contents
-      const sampleSrc = path.join(__dirname, 'fixtures', 'sample');
-      const files = fs.readdirSync(sampleSrc);
-      for (const file of files) {
-        const src = path.join(sampleSrc, file);
-        const dest = path.join(tempRepo, file);
-        if (fs.statSync(src).isDirectory()) {
-          fs.cpSync(src, dest, { recursive: true });
-        } else {
-          fs.copyFileSync(src, dest);
-        }
-      }
+    // Run history
+    const entries = runHistory({
+      repo: tempRepo,
+      store: tempStore,
+      max: 20
+    });
 
-      // First commit with sample
-      execFileSync('git', ['-C', tempRepo, 'add', '-A'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'commit', '-m', 'initial: sample'], {
-        stdio: 'ignore',
-        env: {
-          ...process.env,
-          GIT_AUTHOR_DATE: '2026-01-01T10:00:00Z',
-          GIT_COMMITTER_DATE: '2026-01-01T10:00:00Z'
-        }
-      });
+    // Verify 2 entries created
+    expect(entries).toHaveLength(2);
+    expect(entries[0].stats.codeElements).toBeGreaterThan(0);
+    expect(entries[1].stats.codeElements).toBeGreaterThan(0);
 
-      // Delete everything except .git
-      const repoContents = fs.readdirSync(tempRepo);
-      for (const item of repoContents) {
-        if (item !== '.git') {
-          const itemPath = path.join(tempRepo, item);
-          if (fs.statSync(itemPath).isDirectory()) {
-            fs.rmSync(itemPath, { recursive: true });
-          } else {
-            fs.unlinkSync(itemPath);
-          }
-        }
-      }
+    // Verify manifest (sample fixture has package.json with name "sample-shop")
+    const repoId = toId('sample-shop');
+    const manifest = loadManifest(tempStore, repoId);
+    expect(manifest.entries).toHaveLength(2);
 
-      // Copy sample-v2 contents
-      const sampleV2Src = path.join(__dirname, 'fixtures', 'sample-v2');
-      const filesV2 = fs.readdirSync(sampleV2Src);
-      for (const file of filesV2) {
-        const src = path.join(sampleV2Src, file);
-        const dest = path.join(tempRepo, file);
-        if (fs.statSync(src).isDirectory()) {
-          fs.cpSync(src, dest, { recursive: true });
-        } else {
-          fs.copyFileSync(src, dest);
-        }
-      }
+    // Load and compare snapshots
+    const v1 = loadFromHistory(tempStore, repoId, manifest.entries[0]);
+    const v2 = loadFromHistory(tempStore, repoId, manifest.entries[1]);
 
-      // Second commit with sample-v2
-      execFileSync('git', ['-C', tempRepo, 'add', '-A'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'commit', '-m', 'update: sample-v2'], {
-        stdio: 'ignore',
-        env: {
-          ...process.env,
-          GIT_AUTHOR_DATE: '2026-01-02T10:00:00Z',
-          GIT_COMMITTER_DATE: '2026-01-02T10:00:00Z'
-        }
-      });
+    const diff = compareSnapshots(v1, v2);
 
-      // Run history
-      const entries = runHistory({
-        repo: tempRepo,
-        store: tempStore,
-        max: 20
-      });
+    // Verify summary matches expected structure (components, files, elements, edges, cycles, lines)
+    expect(diff.summary).toBeDefined();
+    expect(diff.summary.componentsAdded).toBeGreaterThanOrEqual(0);
+    expect(diff.summary.filesAdded).toBeGreaterThanOrEqual(0);
+    expect(diff.summary.elementsAdded).toBeGreaterThanOrEqual(0);
 
-      // Verify 2 entries created
-      expect(entries).toHaveLength(2);
-      expect(entries[0].stats.codeElements).toBeGreaterThan(0);
-      expect(entries[1].stats.codeElements).toBeGreaterThan(0);
-
-      // Verify manifest (sample fixture has package.json with name "sample-shop")
-      const repoId = toId('sample-shop');
-      const manifest = loadManifest(tempStore, repoId);
-      expect(manifest.entries).toHaveLength(2);
-
-      // Load and compare snapshots
-      const v1 = loadFromHistory(tempStore, repoId, manifest.entries[0]);
-      const v2 = loadFromHistory(tempStore, repoId, manifest.entries[1]);
-
-      const diff = compareSnapshots(v1, v2);
-
-      // Verify summary matches expected structure (components, files, elements, edges, cycles, lines)
-      expect(diff.summary).toBeDefined();
-      expect(diff.summary.componentsAdded).toBeGreaterThanOrEqual(0);
-      expect(diff.summary.filesAdded).toBeGreaterThanOrEqual(0);
-      expect(diff.summary.elementsAdded).toBeGreaterThanOrEqual(0);
-
-      // Run history again - should return 0 new entries
-      const entries2 = runHistory({
-        repo: tempRepo,
-        store: tempStore,
-        max: 20
-      });
-      expect(entries2).toHaveLength(0);
-    } finally {
-      fs.rmSync(tempRepo, { recursive: true, force: true });
-      fs.rmSync(tempStore, { recursive: true, force: true });
-    }
+    // Run history again - should return 0 new entries
+    const entries2 = runHistory({
+      repo: tempRepo,
+      store: tempStore,
+      max: 20
+    });
+    expect(entries2).toHaveLength(0);
   });
 
   it('runHistory: quiet:true prints nothing and still stores the entries', () => {
-    const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-history-quiet-'));
-    const tempStore = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-store-quiet-'));
-    try {
-      execFileSync('git', ['-C', tempRepo, 'init'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'config', 'user.email', 'test@example.com'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'config', 'user.name', 'Test User'], { stdio: 'ignore' });
-      fs.writeFileSync(path.join(tempRepo, 'package.json'), JSON.stringify({ name: 'test-quiet' }));
-      fs.writeFileSync(path.join(tempRepo, 'index.ts'), 'export const a = 1;\n');
-      execFileSync('git', ['-C', tempRepo, 'add', '-A'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'commit', '-m', 'first'], { stdio: 'ignore' });
+    const tempRepo = gitInit(makeTree(tmpDir('c4pm-history-quiet-'), {
+      'package.json': JSON.stringify({ name: 'test-quiet' }), 'index.ts': 'export const a = 1;\n',
+    }));
+    const tempStore = tmpDir('c4pm-store-quiet-');
+    gitCommit(tempRepo, 'first');
 
-      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      let entries;
-      try {
-        entries = runHistory({ repo: tempRepo, store: tempStore, quiet: true });
-      } finally {
-        logSpy.mockRestore();
-      }
-      expect(logSpy).not.toHaveBeenCalled();
-      expect(entries).toHaveLength(1);
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    let entries;
+    try {
+      entries = runHistory({ repo: tempRepo, store: tempStore, quiet: true });
     } finally {
-      fs.rmSync(tempRepo, { recursive: true, force: true });
-      fs.rmSync(tempStore, { recursive: true, force: true });
+      logSpy.mockRestore();
     }
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(entries).toHaveLength(1);
   });
 
   it('runHistory refs: records exactly those commits once, in the given order, skipping refs that name no commit; without refs the newest max', () => {
-    const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-history-refs-'));
-    const storeRefs = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-store-refs-'));
-    const storeMax = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-store-max-'));
-    const git = (...args: string[]) => execFileSync('git', ['-C', tempRepo, ...args], { encoding: 'utf8' }).trim();
-    try {
-      git('init', '-q');
-      git('config', 'user.email', 'test@example.com');
-      git('config', 'user.name', 'Test User');
-      fs.writeFileSync(path.join(tempRepo, 'package.json'), JSON.stringify({ name: 'test-refs' }));
-      const shas: string[] = [];
-      for (let i = 1; i <= 3; i++) {
-        fs.writeFileSync(path.join(tempRepo, `f${i}.ts`), `export function f${i}() { return ${i}; }\n`);
-        git('add', '-A');
-        git('commit', '-q', '-m', `c${i}`);
-        shas.push(git('rev-parse', 'HEAD'));
-      }
+    const storeRefs = tmpDir('c4pm-store-refs-');
+    const storeMax = tmpDir('c4pm-store-max-');
+    const tempRepo = commitsRepo('refs', 3);
+    const shas = git(tempRepo, ['rev-list', '--reverse', 'HEAD']).split('\n');
 
-      const entries = runHistory({ repo: tempRepo, store: storeRefs, refs: [shas[0], 'HEAD', 'ORIG_HEAD', shas[2]], collectCalls: 'tests', quiet: true });
-      expect(entries.map(e => e.commit)).toEqual([shas[0], shas[2]]);
-      expect(loadManifest(storeRefs, toId('test-refs')).entries.map(e => e.commit)).toEqual([shas[0], shas[2]]);
-      // stored commits are skipped
-      expect(runHistory({ repo: tempRepo, store: storeRefs, refs: ['HEAD'], quiet: true })).toHaveLength(0);
+    const entries = runHistory({ repo: tempRepo, store: storeRefs, refs: [shas[0], 'HEAD', 'ORIG_HEAD', shas[2]], collectCalls: 'tests', quiet: true });
+    expect(entries.map(e => e.commit)).toEqual([shas[0], shas[2]]);
+    expect(loadManifest(storeRefs, toId('test-refs')).entries.map(e => e.commit)).toEqual([shas[0], shas[2]]);
+    // stored commits are skipped
+    expect(runHistory({ repo: tempRepo, store: storeRefs, refs: ['HEAD'], quiet: true })).toHaveLength(0);
 
-      // without refs: unchanged, the newest `max` first-parent commits, oldest first
-      expect(runHistory({ repo: tempRepo, store: storeMax, max: 2, quiet: true }).map(e => e.commit)).toEqual([shas[1], shas[2]]);
-    } finally {
-      for (const d of [tempRepo, storeRefs, storeMax]) fs.rmSync(d, { recursive: true, force: true });
-    }
+    // without refs: unchanged, the newest `max` first-parent commits, oldest first
+    expect(runHistory({ repo: tempRepo, store: storeMax, max: 2, quiet: true }).map(e => e.commit)).toEqual([shas[1], shas[2]]);
   });
 
   it('runHistory: removes c4pm-export-* dirs older than 24 h, keeps a fresh one and other names', () => {
-    const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-history-sweep-'));
-    const tempStore = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-store-sweep-'));
-    const stale = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-export-'));
-    const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-export-'));
-    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-xyz-'));
-    try {
-      fs.writeFileSync(path.join(stale, 'left.ts'), 'export const x = 1;\n');
-      const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
-      for (const d of [stale, other]) fs.utimesSync(d, twoDaysAgo, twoDaysAgo);
-      execFileSync('git', ['-C', tempRepo, 'init'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'config', 'user.email', 'test@example.com'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'config', 'user.name', 'Test User'], { stdio: 'ignore' });
-      fs.writeFileSync(path.join(tempRepo, 'package.json'), JSON.stringify({ name: 'test-sweep' }));
-      execFileSync('git', ['-C', tempRepo, 'add', '-A'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'commit', '-m', 'first'], { stdio: 'ignore' });
-
-      expect(runHistory({ repo: tempRepo, store: tempStore, quiet: true })).toHaveLength(1);
-      expect(fs.existsSync(stale)).toBe(false);
-      expect(fs.existsSync(fresh)).toBe(true);
-      expect(fs.existsSync(other)).toBe(true);
-    } finally {
-      for (const d of [tempRepo, tempStore, stale, fresh, other]) fs.rmSync(d, { recursive: true, force: true });
-    }
+    const tempRepo = gitInit(makeTree(tmpDir('c4pm-history-sweep-'), { 'package.json': JSON.stringify({ name: 'test-sweep' }) }));
+    const tempStore = tmpDir('c4pm-store-sweep-');
+    const [stale, fresh, other] = [tmpDir('c4pm-export-'), tmpDir('c4pm-export-'), tmpDir('c4pm-xyz-')];
+    gitCommit(tempRepo, 'first');
+    fs.writeFileSync(path.join(stale, 'left.ts'), 'export const x = 1;\n');
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    for (const d of [stale, other]) fs.utimesSync(d, twoDaysAgo, twoDaysAgo);
+    expect(runHistory({ repo: tempRepo, store: tempStore, quiet: true })).toHaveLength(1);
+    expect(fs.existsSync(stale)).toBe(false);
+    expect(fs.existsSync(fresh)).toBe(true);
+    expect(fs.existsSync(other)).toBe(true);
   });
 
   it('runHistory: throws for non-git repo', () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-nogit-'));
-    const tempStore = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-store-'));
-
-    try {
-      expect(() => runHistory({
-        repo: tempDir,
-        store: tempStore
-      })).toThrow('Not a git repository');
-    } finally {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-      fs.rmSync(tempStore, { recursive: true, force: true });
-    }
+    expect(() => runHistory({ repo: tmpDir('c4pm-nogit-'), store: tmpDir('c4pm-store-') })).toThrow('Not a git repository');
+  });
+  it('b1125: a repo with no commits yet (unborn HEAD) says so, not "Not a git repository"', () => {
+    const tempRepo = gitInit(tmpDir('c4pm-history-unborn-'));
+    expect(() => runHistory({ repo: tempRepo, store: tmpDir('c4pm-store-'), quiet: true })).toThrow(`No commits yet in ${tempRepo}`);
+    git(tempRepo, ['commit', '-q', '--allow-empty', '-m', 'first']);
+    git(tempRepo, ['checkout', '-q', '--orphan', 'fresh']);
+    expect(() => runHistory({ repo: tempRepo, store: tmpDir('c4pm-store-'), quiet: true })).toThrow(`No commits yet in ${tempRepo}`);
   });
 
   it('runHistory: honors config.ignore to exclude files from snapshots', () => {
-    const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-history-ignore-'));
-    const tempStoreWithIgnore = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-store-ignore-'));
-    const tempStoreWithoutIgnore = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-store-noignore-'));
+    const tempRepo = gitInit(makeTree(tmpDir('c4pm-history-ignore-'), {
+      'package.json': JSON.stringify({ name: 'test-ignore' }, null, 2),   // required for repo name
+      'app/a.ts': `export function hello() { return 'hello'; }`,
+      'fixtures/x/package.json': JSON.stringify({ name: 'fixture' }, null, 2),
+      'fixtures/x/b.ts': `export function fixture() { return 'fixture'; }`,
+    }));
+    const tempStoreWithIgnore = tmpDir('c4pm-store-ignore-');
+    const tempStoreWithoutIgnore = tmpDir('c4pm-store-noignore-');
 
-    try {
-      // Initialize repo
-      execFileSync('git', ['-C', tempRepo, 'init'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'config', 'user.email', 'test@example.com'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'config', 'user.name', 'Test User'], { stdio: 'ignore' });
+    gitCommit(tempRepo, 'initial', { date: '2026-01-01T10:00:00Z' });
 
-      // Create package.json (required for repo name)
-      fs.writeFileSync(path.join(tempRepo, 'package.json'), JSON.stringify({ name: 'test-ignore' }, null, 2));
+    // Run history WITH ignore config
+    const entriesWithIgnore = runHistory({
+      repo: tempRepo,
+      store: tempStoreWithIgnore,
+      max: 1,
+      config: { ignore: ['fixtures'] }
+    });
 
-      // Create directory structure: app/a.ts and fixtures/x/b.ts, fixtures/x/package.json
-      fs.mkdirSync(path.join(tempRepo, 'app'), { recursive: true });
-      fs.mkdirSync(path.join(tempRepo, 'fixtures', 'x'), { recursive: true });
+    // Run history WITHOUT ignore config
+    const entriesWithoutIgnore = runHistory({
+      repo: tempRepo,
+      store: tempStoreWithoutIgnore,
+      max: 1
+    });
 
-      fs.writeFileSync(
-        path.join(tempRepo, 'app', 'a.ts'),
-        `export function hello() { return 'hello'; }`
-      );
+    // Verify both returned entries
+    expect(entriesWithIgnore).toHaveLength(1);
+    expect(entriesWithoutIgnore).toHaveLength(1);
 
-      fs.writeFileSync(
-        path.join(tempRepo, 'fixtures', 'x', 'package.json'),
-        JSON.stringify({ name: 'fixture' }, null, 2)
-      );
+    // Load snapshots
+    const repoId = toId('test-ignore');
+    const manifestWithIgnore = loadManifest(tempStoreWithIgnore, repoId);
+    const manifestWithoutIgnore = loadManifest(tempStoreWithoutIgnore, repoId);
 
-      fs.writeFileSync(
-        path.join(tempRepo, 'fixtures', 'x', 'b.ts'),
-        `export function fixture() { return 'fixture'; }`
-      );
+    const snapshotWithIgnore = loadFromHistory(tempStoreWithIgnore, repoId, manifestWithIgnore.entries[0]);
+    const snapshotWithoutIgnore = loadFromHistory(tempStoreWithoutIgnore, repoId, manifestWithoutIgnore.entries[0]);
 
-      // Commit
-      execFileSync('git', ['-C', tempRepo, 'add', '-A'], { stdio: 'ignore' });
-      execFileSync('git', ['-C', tempRepo, 'commit', '-m', 'initial'], {
-        stdio: 'ignore',
-        env: {
-          ...process.env,
-          GIT_AUTHOR_DATE: '2026-01-01T10:00:00Z',
-          GIT_COMMITTER_DATE: '2026-01-01T10:00:00Z'
-        }
-      });
+    // With ignore: should NOT have fixtures files
+    const filesWithIgnore = snapshotWithIgnore.files.map(f => f.file);
+    const hasFixturesWithIgnore = filesWithIgnore.some(f => f.startsWith('fixtures/'));
+    expect(hasFixturesWithIgnore).toBe(false);
 
-      // Run history WITH ignore config
-      const entriesWithIgnore = runHistory({
-        repo: tempRepo,
-        store: tempStoreWithIgnore,
-        max: 1,
-        config: { ignore: ['fixtures'] }
-      });
+    // Without ignore: should have fixtures files
+    const filesWithoutIgnore = snapshotWithoutIgnore.files.map(f => f.file);
+    const hasFixturesWithoutIgnore = filesWithoutIgnore.some(f => f.startsWith('fixtures/'));
+    expect(hasFixturesWithoutIgnore).toBe(true);
 
-      // Run history WITHOUT ignore config
-      const entriesWithoutIgnore = runHistory({
-        repo: tempRepo,
-        store: tempStoreWithoutIgnore,
-        max: 1
-      });
+    // With ignore: should still have app/a.ts
+    expect(filesWithIgnore).toContain('app/a.ts');
 
-      // Verify both returned entries
-      expect(entriesWithIgnore).toHaveLength(1);
-      expect(entriesWithoutIgnore).toHaveLength(1);
+    // Verify file counts differ
+    expect(snapshotWithIgnore.stats.files).toBeLessThan(snapshotWithoutIgnore.stats.files);
+  });
 
-      // Load snapshots
-      const repoId = toId('test-ignore');
-      const manifestWithIgnore = loadManifest(tempStoreWithIgnore, repoId);
-      const manifestWithoutIgnore = loadManifest(tempStoreWithoutIgnore, repoId);
-
-      const snapshotWithIgnore = loadFromHistory(tempStoreWithIgnore, repoId, manifestWithIgnore.entries[0]);
-      const snapshotWithoutIgnore = loadFromHistory(tempStoreWithoutIgnore, repoId, manifestWithoutIgnore.entries[0]);
-
-      // With ignore: should NOT have fixtures files
-      const filesWithIgnore = snapshotWithIgnore.files.map(f => f.file);
-      const hasFixturesWithIgnore = filesWithIgnore.some(f => f.startsWith('fixtures/'));
-      expect(hasFixturesWithIgnore).toBe(false);
-
-      // Without ignore: should have fixtures files
-      const filesWithoutIgnore = snapshotWithoutIgnore.files.map(f => f.file);
-      const hasFixturesWithoutIgnore = filesWithoutIgnore.some(f => f.startsWith('fixtures/'));
-      expect(hasFixturesWithoutIgnore).toBe(true);
-
-      // With ignore: should still have app/a.ts
-      expect(filesWithIgnore).toContain('app/a.ts');
-
-      // Verify file counts differ
-      expect(snapshotWithIgnore.stats.files).toBeLessThan(snapshotWithoutIgnore.stats.files);
-    } finally {
-      fs.rmSync(tempRepo, { recursive: true, force: true });
-      fs.rmSync(tempStoreWithIgnore, { recursive: true, force: true });
-      fs.rmSync(tempStoreWithoutIgnore, { recursive: true, force: true });
+  /** A git repo `test-<name>` with `n` commits, each adding one file. */
+  const commitsRepo = (name: string, n: number): string => {
+    const repo = gitInit(makeTree(tmpDir(`c4pm-history-${name}-`), { 'package.json': JSON.stringify({ name: `test-${name}` }) }));
+    for (let i = 1; i <= n; i++) {
+      makeTree(repo, { [`f${i}.ts`]: `export function f${i}() { return ${i}; }\n` });
+      gitCommit(repo, `c${i}`);
     }
+    return repo;
+  };
+
+  const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  (asRoot ? it.skip : it)('b722: runHistory returns the failed count with the entries (read-only store: every commit fails)', () => {
+    const tempRepo = commitsRepo('readonly', 2);
+    const tempStore = tmpDir('c4pm-store-readonly-');
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      fs.chmodSync(tempStore, 0o555);
+      const entries = runHistory({ repo: tempRepo, store: tempStore });
+      expect(entries).toHaveLength(0);
+      expect(entries.failed).toBe(2);
+      // the summary line keeps its text
+      expect(logSpy).toHaveBeenCalledWith(`History: 0 new, 0 already stored, 2 failed → ${path.join(tempStore, 'test-readonly', 'history')}`);
+    } finally {
+      logSpy.mockRestore();
+      fs.chmodSync(tempStore, 0o755);
+    }
+  });
+
+  it('b722: a run with no failure returns failed 0', () => {
+    const tempRepo = commitsRepo('nofail', 1);
+    const tempStore = tmpDir('c4pm-store-nofail-');
+    const entries = runHistory({ repo: tempRepo, store: tempStore, quiet: true });
+    expect(entries).toHaveLength(1);
+    expect(entries.failed).toBe(0);
+  });
+
+  it('b733: an empty manifest.lock older than 5 s (a taker killed before its write) is taken over at once: every commit records, failed 0', () => {
+    const tempRepo = commitsRepo('emptylock', 2);
+    const tempStore = tmpDir('c4pm-store-emptylock-');
+    const histDir = path.join(tempStore, 'test-emptylock', 'history');
+    fs.mkdirSync(histDir, { recursive: true });
+    const lock = path.join(histDir, 'manifest.lock');
+    fs.writeFileSync(lock, '');
+    const old = (Date.now() - 10_000) / 1000;
+    fs.utimesSync(lock, old, old);
+
+    const start = Date.now();
+    const entries = runHistory({ repo: tempRepo, store: tempStore, quiet: true });
+    expect(entries).toHaveLength(2);
+    expect(entries.failed).toBe(0);
+    expect(Date.now() - start).toBeLessThan(30_000);   // before: each commit waited 60 s, then failed
+    expect(fs.existsSync(lock)).toBe(false);
+    expect(loadManifest(tempStore, 'test-emptylock').entries).toHaveLength(2);
+  });
+  it('b1112: a busy history lock stops the run after the first commit: one wait, not one per commit; the rest count as failed', () => {
+    const tempRepo = commitsRepo('busylock', 3);
+    const tempStore = tmpDir('c4pm-store-busylock-');
+    const busy = new LockBusyError('/x/manifest.lock', null, 60_000, 'not a lock');
+    const save = jest.spyOn(store, 'saveToHistory').mockImplementation(() => { throw busy; });
+    const lines: string[] = [];
+    const out = jest.spyOn(console, 'log').mockImplementation((l: string) => { lines.push(l); });
+    try {
+      const entries = runHistory({ repo: tempRepo, store: tempStore });
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(entries).toHaveLength(0);
+      expect(entries.failed).toBe(3);
+      expect(lines.join('\n')).toContain("lock file is not in the '<pid> <time>' form");
+      expect(lines.join('\n')).toContain('2 more commit(s) not tried');
+      expect(lines.join('\n')).toContain('3 failed');
+    } finally {
+      save.mockRestore();
+      out.mockRestore();
+    }
+  });
+
+  it('b1123: without a package.json name, history snapshots get the live snapshot ids (repo folder, not the temp export dir); diff oldest..live shows only the real changes', () => {
+    const tempRepo = gitInit(makeTree(tmpDir('c4pm-history-ids-'), { 'src/a.ts': 'export function a() { return 1; }\n' }));
+    const tempStore = tmpDir('c4pm-store-ids-');
+    gitCommit(tempRepo, 'one', { date: '2026-01-01T10:00:00Z' });
+    makeTree(tempRepo, { 'src/b.ts': 'export function b() { return 2; }\n' });
+    gitCommit(tempRepo, 'two', { date: '2026-01-02T10:00:00Z' });
+    makeTree(tempRepo, { 'src/a.ts': 'export function a() { return 1; }\nexport function a2() { return 3; }\n' });
+    gitCommit(tempRepo, 'three', { date: '2026-01-03T10:00:00Z' });
+
+    const entries = runHistory({ repo: tempRepo, store: tempStore, quiet: true });
+    expect(entries).toHaveLength(3);
+    const live = runSnapshot({ repo: tempRepo, write: false, quiet: true });
+    const repoId = toId(live.meta.repoName);
+    const manifest = loadManifest(tempStore, repoId);
+    const history = manifest.entries.map((e) => loadFromHistory(tempStore, repoId, e));
+    const folderId = toId(path.basename(tempRepo));
+    expect(live.containers.map((c) => c.id)).toEqual([folderId]);
+    for (const snap of history) {
+      expect(snap.containers.map((c) => [c.id, c.name])).toEqual(live.containers.map((c) => [c.id, c.name]));
+      expect(snap.components.map((c) => c.id)).toEqual(live.components.map((c) => c.id));
+    }
+
+    const diff = compareSnapshots(history[0], live);
+    expect(diff.changes.filter((c) => c.type === 'container')).toEqual([]);
+    expect(diff.summary).toMatchObject({ componentsAdded: 0, componentsRemoved: 0, filesAdded: 1, filesRemoved: 0, elementsAdded: 2, elementsRemoved: 0 });
+    // the newest history snapshot is the live tree: no change at all
+    expect(compareSnapshots(history[2], live).changes).toEqual([]);
   });
 });

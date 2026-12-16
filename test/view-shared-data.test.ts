@@ -1,7 +1,6 @@
-import { parseC4 } from '../src/plan/parser';
 import { buildViewModel } from '../src/view/model';
-import { buildSnapshot } from '../src/snapshot/build';
-import { Plan, BuildInput, Container, FileOutline, SnapshotMeta, ViewNode, ViewModel } from '../src/types';
+import { ViewNode, ViewModel } from '../src/types';
+import { allNodes, fn, outline, planFrom, snapshotFor } from './helpers/viewModelBuild';
 
 // P14-T6b: origins / emptyFiles / importedBy on shared + unassigned nodes, ViewFile.noFunctions.
 const C4_FILE = 'c4/arch.c4';
@@ -17,41 +16,14 @@ const C4_TEXT = [
   '}',
 ].join('\n');
 
-function planFrom(text: string): Plan {
-  const r = parseC4(text, C4_FILE);
-  return { files: [C4_FILE], elements: r.elements.sort((a, b) => a.id.localeCompare(b.id)), relations: r.relations, issues: r.issues };
-}
-
-const fn = (name: string, s: number, e: number) => ({ name, kind: 'function' as const, startLine: s, endLine: e, lineCount: e - s + 1 });
-
 function build(withEmpty: boolean): ViewModel {
-  const plan = planFrom(C4_TEXT);
-  const meta: SnapshotMeta = { tool: 'c4pm@0.1.0', repoPath: '/test/repo', repoName: 'Claim App', createdAt: '2026-01-01T00:00:00.000Z', git: null };
-  const containers: Container[] = [{ id: 'web', name: 'Web', path: '.', tech: 'Node.js', manifest: 'package.json' }];
-  const outlines: FileOutline[] = [
-    { file: 'src/util.ts', lineCount: 5, parseError: false, elements: [fn('formatDate', 1, 5)] },
-    { file: 'src/shared.ts', lineCount: 5, parseError: false, elements: [fn('helper', 1, 5)] },
-    { file: 'lib/lonely.ts', lineCount: 5, parseError: false, elements: [fn('orphan', 1, 5)] },
-  ];
-  if (withEmpty) {
-    outlines.push({ file: 'src/types.ts', lineCount: 3, parseError: false, elements: [] });
-    outlines.push({ file: 'public/a.js', lineCount: 3, parseError: false, elements: [] });
-  }
-  const input: BuildInput = {
-    meta, containers, components: [], outlines, imports: [], componentEdges: [],
-    fileEdges: [{ from: 'src/util.ts', to: 'src/shared.ts' }],
-  };
-  return buildViewModel(buildSnapshot(input, plan), 's', plan);
+  const plan = planFrom(C4_TEXT, C4_FILE);
+  const outlines = [outline('src/util.ts', [fn('formatDate', 1, 5)]), outline('src/shared.ts', [fn('helper', 1, 5)]), outline('lib/lonely.ts', [fn('orphan', 1, 5)])];
+  if (withEmpty) outlines.push(outline('src/types.ts', [], 3), outline('public/a.js', [], 3));
+  return buildViewModel(snapshotFor(plan, { outlines, fileEdges: [{ from: 'src/util.ts', to: 'src/shared.ts' }] }), 's', plan);
 }
 
-function find(n: ViewNode, pred: (x: ViewNode) => boolean): ViewNode | undefined {
-  if (pred(n)) return n;
-  for (const c of n.children) {
-    const f = find(c, pred);
-    if (f) return f;
-  }
-  return undefined;
-}
+const find = (n: ViewNode, pred: (x: ViewNode) => boolean): ViewNode | undefined => allNodes(n).find(pred);
 
 describe('P14-T6b shared/unassigned data', () => {
   const m = build(true);

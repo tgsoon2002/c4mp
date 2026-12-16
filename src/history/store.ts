@@ -4,9 +4,14 @@ import { Snapshot, HistoryEntry, Manifest } from '../types';
 import { log } from '../log';
 import { withFileLock } from '../util/fileLock';
 import { writeAtomic } from '../util/fsAtomic';
+import { BOARD_DATE_RE, isBoardDate } from '../util/dates';
+import { CMD_NAME } from '../constants';
 
 /** How long a save waits for another process's manifest update (a save holds the lock for well under a second). */
 const MANIFEST_LOCK_WAIT_MS = 60_000;
+
+/** b732: how many snapshot ids an unknown-ref error lists (the newest; `c4mp snapshots` lists all). */
+const MAX_LISTED_REFS = 5;
 
 /**
  * Returns the history directory path for a given repo
@@ -82,7 +87,7 @@ function saveLocked(storeRoot: string, histDir: string, s: Snapshot): HistoryEnt
 
   // Write snapshot to file
   const snapshotPath = path.join(histDir, entry.file);
-  writeAtomic(snapshotPath, JSON.stringify({ ...s, calls: undefined, imports: undefined }, null, 2));   // calls and imports stay in memory (Snapshot.calls, .imports)
+  writeAtomic(snapshotPath, JSON.stringify({ ...s, calls: undefined, scopes: undefined, imports: undefined }, null, 2));   // calls and imports stay in memory (Snapshot.calls, .imports)
   log('store', 'save', { id, path: snapshotPath });
 
   // Update manifest: upsert by id (replace if exists)
@@ -179,12 +184,18 @@ export function loadFromHistory(storeRoot: string, repoId: string, e: HistoryEnt
  *   - exact id match
  *   - commit prefix (4-40 hex chars): must match exactly one entry
  *   - date in YYYY-MM-DD format: last entry on or before that day
+ * b732: each failure says what is wrong: an empty store (`no snapshots yet: run c4mp history`), a hash with no
+ * snapshot (`no snapshot for commit <x>`), a date that is not a real day (`not a real date: 2026-02-30`), a date
+ * before the oldest snapshot; anything else (branch, tag, HEAD, a typo) lists the ref kinds above and only the
+ * MAX_LISTED_REFS newest ids. A hash prefix is compared lowercased (git accepts uppercase too).
+ * b1129: an ambiguous prefix keeps that first sentence, then names the matches (id and short commit, newest first,
+ * at most MAX_LISTED_REFS, with the count when there are more) and says to use a longer prefix or a snapshot id.
  */
 export function resolveRef(m: Manifest, ref: string): HistoryEntry {
   const { entries } = m;
 
   if (entries.length === 0) {
-    throw new Error(`Unknown snapshot ref '${ref}'. Known: <none>`);
+    throw new Error(`no snapshots yet: run ${CMD_NAME} history`);
   }
 
   // Handle named refs
@@ -213,22 +224,34 @@ export function resolveRef(m: Manifest, ref: string): HistoryEntry {
     return exactMatch;
   }
 
-  // Try commit prefix (4-40 hex chars)
-  if (/^[0-9a-f]{4,40}$/.test(ref)) {
-    const matches = entries.filter(e => e.commit && e.commit.startsWith(ref));
+  // Try commit prefix (4-40 hex chars, either case: git prints lowercase, people may type uppercase)
+  const hex = ref.toLowerCase();
+  if (/^[0-9a-f]{4,40}$/.test(hex)) {
+    const matches = entries.filter(e => e.commit && e.commit.toLowerCase().startsWith(hex));
     if (matches.length === 0) {
-      const ids = entries.map(e => e.id).join(', ');
-      throw new Error(`Unknown snapshot ref '${ref}'. Known: ${ids}`);
+      throw new Error(`no snapshot for commit ${ref}: run ${CMD_NAME} history`);
     }
     if (matches.length > 1) {
-      throw new Error(`Ambiguous commit prefix '${ref}' matches ${matches.length} snapshots`);
+      // b1129: same cap and newest-first order as the unknown-ref list; the short commit is the 7 shown by `snapshots`
+      const listed = matches.slice(-MAX_LISTED_REFS).reverse().map(e => {
+        const commit = e.commit as string;
+        const short = commit.length > 7 ? `${commit.slice(0, 7)}...` : commit;
+        return `${e.id} (${short})`;
+      }).join(', ');
+      const more = matches.length > MAX_LISTED_REFS
+        ? ` (${matches.length} in all: ${CMD_NAME} snapshots lists them)`
+        : '';
+      throw new Error(
+        `Ambiguous commit prefix '${ref}' matches ${matches.length} snapshots: ${listed}${more}; use a longer prefix or a snapshot id`,
+      );
     }
     log('store', 'resolve', { ref, id: matches[0].id });
     return matches[0];
   }
 
   // Try date (YYYY-MM-DD format)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(ref)) {
+  if (BOARD_DATE_RE.test(ref)) {
+    if (!isBoardDate(ref)) throw new Error(`not a real date: ${ref}`);   // 2026-02-30, 2026-13-45 (was: rolled over)
     // Find the last entry whose commitDate/createdAt is <= that day at 23:59:59.999Z
     const targetDate = new Date(ref);
     targetDate.setUTCHours(23, 59, 59, 999);
@@ -245,14 +268,17 @@ export function resolveRef(m: Manifest, ref: string): HistoryEntry {
     }
 
     if (!match) {
-      const ids = entries.map(e => e.id).join(', ');
-      throw new Error(`Unknown snapshot ref '${ref}'. Known: ${ids}`);
+      throw new Error(`no snapshot on or before ${ref}: the oldest is ${entries[0].id}`);
     }
     log('store', 'resolve', { ref, id: match.id });
     return match;
   }
 
-  // No match
-  const ids = entries.map(e => e.id).join(', ');
-  throw new Error(`Unknown snapshot ref '${ref}'. Known: ${ids}`);
+  // No match: a branch, tag, HEAD, a too-short prefix or a typo. Say which refs exist; list only the newest ids.
+  const newest = entries.slice(-MAX_LISTED_REFS).reverse().map(e => e.id).join(', ');
+  const more = entries.length > MAX_LISTED_REFS ? ` (${entries.length} in all: ${CMD_NAME} snapshots lists them)` : '';
+  throw new Error(
+    `Unknown snapshot ref '${ref}': use prev, latest, oldest, a snapshot id, a commit hash prefix (4-40 hex digits) ` +
+      `or a date YYYY-MM-DD; branch and tag names (and HEAD) are not refs\nnewest snapshots: ${newest}${more}`,
+  );
 }

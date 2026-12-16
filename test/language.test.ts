@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'fs';
-import { grammarFor, parseSource, fixOptionalChainDigit } from '../src/languages/typescript/language';
+import { grammarFor, parseSource, fixOptionalChainDigit, fixNewerTsSyntax } from '../src/languages/typescript/language';
 import { extractOutline } from '../src/languages/typescript/outline';
 
 const fixtureDir = path.join(__dirname, 'fixtures/sample');
@@ -117,5 +117,50 @@ describe('b225: ternary with a decimal (w?.82:1)', () => {
 
   it('a broken file that also holds ?.digit keeps parseError', () => {
     expect(outlineOf('const a = ; const b=w?.82:1;', 'a.ts').parseError).toBe(true);
+  });
+});
+
+describe('b1173: newer TypeScript syntax the grammar does not know', () => {
+  const outlineOf = (code: string, file: string) => {
+    const { tree } = parseSource(code, file);
+    return extractOutline(tree, file, code);
+  };
+
+  it.each([
+    ['export type *', 'export type * from "./a";\nexport function f() {}'],
+    ['export type * as', 'export type * as ns from "./a";\nexport function f() {}'],
+    ['out variance', 'export class NodeHandle<out T extends N = N> {\n  m() {}\n}\nexport function f() {}'],
+    ['in out variance', 'type X<in out T> = T;\nexport function f() {}'],
+    ['keyword tuple label in type arguments', 'export function f() {\n  return g<[symbol: Symbol], T>(x);\n}'],
+    ['keyword tuple labels', 'type Q = [a: A, string?: S, number: N];\nexport function f() {}'],
+    ['array of an import type', 'export function f(): import("./s").K[] {\n  return [];\n}'],
+    ['all of them, on several lines', 'export type * from "./a";\nclass C<in T> {}\nexport function f(): import("./s").K[][] {\n  return g<[symbol: S]>();\n}'],
+  ])('%s parses clean, and the outline keeps its functions', (_label, code) => {
+    for (const file of ['a.ts', 'a.tsx']) {
+      const o = outlineOf(code, file);
+      expect(o.parseError).toBe(false);
+      expect(o.elements.map((e) => e.name)).toContain('f');
+    }
+  });
+
+  it('rewrites only the given rows, keeping the length', () => {
+    const code = 'export type * from "./a";\nexport type * from "./b";';
+    const fixed = fixNewerTsSyntax(code, new Set([1]));
+    expect(fixed).toBe('export type * from "./a";\nexport      * from "./b";');
+    expect(fixed.length).toBe(code.length);
+    expect(fixNewerTsSyntax(code, new Set())).toBe(code);
+  });
+
+  it.each([
+    'for (const k in obj) { f(k, out); }',
+    'const t: [string, number] = ["a", 1];',
+    'const x = a < b, c = d > e;',
+    'import("./m").then((m) => m.f[0]);',
+  ])('leaves clean code alone: %s', (code) => {
+    expect(fixNewerTsSyntax(code, new Set([0]))).toBe(code);
+  });
+
+  it('a broken file with newer syntax keeps parseError', () => {
+    expect(outlineOf('export type * from "./a";\nconst a = ;', 'a.ts').parseError).toBe(true);
   });
 });

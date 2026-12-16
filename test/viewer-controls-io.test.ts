@@ -1,6 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { byId as el, fakeLocation, type HarnessResult, loadViewer, serializeText, SETTINGS_IDS, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { ViewModel } from '../src/types';
 
@@ -8,12 +6,8 @@ import type { ViewModel } from '../src/types';
 
 const EDIT_BTNS = ['btn-edit', 'btn-reset', 'btn-arrange', 'btn-undo', 'btn-redo', 'btn-export'];
 
-function load(model: ViewModel, loc: { href: string; hash: string }): HarnessResult {
-  return runViewerScripts(renderViewHtml(model), { extraIds: ['btn-gear', 'settings-pop'], globals: { location: loc } });
-}
-const at = (hash: string) => ({ href: 'file:///x.html' + hash, hash });
-const win = (h: HarnessResult) => h.sandbox.window as any;
-const el = (h: HarnessResult, id: string) => (h.sandbox.document as any).getElementById(id);
+const load = (model: ViewModel, loc: { href: string; hash: string }) => loadViewer(model, { extraIds: SETTINGS_IDS, globals: { location: loc } });
+const at = fakeLocation;
 const hidden = (h: HarnessResult) => EDIT_BTNS.map(id => !!el(h, id).hidden);
 
 describe('top bar per view', () => {
@@ -65,6 +59,22 @@ describe('top bar per view', () => {
     loc.hash = '#io';
     h.fireWindowEvent('hashchange');
     expect(el(h, 'title').textContent).toBe('IO view');
+  });
+
+  it('b992: the browser tab reads "C4MP: <project name>" in arch, at #io, and after io -> arch', () => {
+    const m = loadSample();
+    const tab = (h: HarnessResult) => (h.sandbox.document as any).title;
+    const arch = load(m, at(''));
+    const name = el(arch, 'title').textContent;   // arch header shows data.title
+    expect(name).toBeTruthy();
+    expect(tab(arch)).toBe('C4MP: ' + name);
+    const loc = at('#io');
+    const h = load(m, loc);
+    expect(el(h, 'title').textContent).toBe('IO view');
+    expect(tab(h)).toBe('C4MP: ' + name);
+    loc.hash = '';
+    h.fireWindowEvent('hashchange');
+    expect(tab(h)).toBe('C4MP: ' + name);
   });
 
   it('edit mode on, then switch to io: edit turns off and the buttons are hidden', () => {

@@ -1,37 +1,13 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { loadQueryContext, fileOf, elementsOf } from '../src/query/context';
 import { QueryError } from '../src/query/errors';
 import { errorJson, formatError } from '../src/query/format';
 import { readerExtensions } from '../src/schema/readers';
+import { listing, makeTree, tmpDir } from './helpers/tmp';
+import { fixture } from './helpers/fixtures';
 
-const FIX = path.join(__dirname, 'fixtures');
-
-function tempRepo(files: Record<string, string>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-qctx-'));
-  for (const [rel, text] of Object.entries(files)) {
-    const fp = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(fp), { recursive: true });
-    fs.writeFileSync(fp, text);
-  }
-  return dir;
-}
-
-/** Sorted "relpath:mtimeMs" lines of every entry under dir. */
-function listing(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (d: string): void => {
-    for (const name of fs.readdirSync(d)) {
-      const fp = path.join(d, name);
-      const st = fs.statSync(fp);
-      out.push(`${path.relative(dir, fp)}:${st.mtimeMs}`);
-      if (st.isDirectory()) walk(fp);
-    }
-  };
-  walk(dir);
-  return out.sort();
-}
+const tempRepo = (files: Record<string, string>): string => makeTree(tmpDir('c4pm-qctx-'), files);
 
 function catchQueryError(fn: () => unknown): QueryError {
   try {
@@ -45,7 +21,7 @@ function catchQueryError(fn: () => unknown): QueryError {
 
 describe('loadQueryContext', () => {
   it('folder mode (sample): no plan, no ownership', () => {
-    const ctx = loadQueryContext(path.join(FIX, 'sample'));
+    const ctx = loadQueryContext(fixture('sample'));
     expect(ctx.plan).toBeNull();
     expect(ctx.ownership).toBeNull();
     expect(ctx.claimMode).toBe(false);
@@ -58,7 +34,7 @@ describe('loadQueryContext', () => {
   });
 
   it('claim mode (level4): claims and ownership present', () => {
-    const ctx = loadQueryContext(path.join(FIX, 'level4'));
+    const ctx = loadQueryContext(fixture('level4'));
     expect(ctx.plan).not.toBeNull();
     expect(ctx.claimMode).toBe(true);
     expect(ctx.claims.some((c) => c.kind === 'function')).toBe(true);
@@ -66,7 +42,7 @@ describe('loadQueryContext', () => {
   });
 
   it('plan with only file/line links (phofast): plan set, ownership null', () => {
-    const ctx = loadQueryContext(path.join(FIX, 'phofast'));
+    const ctx = loadQueryContext(fixture('phofast'));
     expect(ctx.plan).not.toBeNull();
     expect(ctx.claimMode).toBe(false);
     expect(ctx.ownership).toBeNull();
@@ -77,13 +53,13 @@ describe('loadQueryContext', () => {
       'src/a.ts': 'export function a(): number { return 1; }\n',
       'plan.c4': "model {\n  sys = system 'S' {\n    c = component 'C' {\n      link ./src/a.ts 'a'\n    }\n  }\n}\n",
     });
-    const before = listing(dir);
+    const before = listing(dir, { mtime: true });
     const ctx = loadQueryContext(dir);
     expect(ctx.plan).not.toBeNull();
     expect(ctx.claimMode).toBe(false);
     expect(ctx.ownership).toBeNull();
     expect(fs.existsSync(path.join(dir, '.c4pm'))).toBe(false);
-    expect(listing(dir)).toEqual(before);
+    expect(listing(dir, { mtime: true })).toEqual(before);
   });
 
   it('plan issues are returned, not thrown', () => {
@@ -141,7 +117,7 @@ describe('loadQueryContext', () => {
 });
 
 describe('fileOf / elementsOf', () => {
-  const ctx = loadQueryContext(path.join(FIX, 'level4'));
+  const ctx = loadQueryContext(fixture('level4'));
 
   it('fileOf matches the exact path only', () => {
     const f = ctx.snapshot.files.find((x) => x.elements.length > 0)!;

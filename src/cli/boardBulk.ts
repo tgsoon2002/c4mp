@@ -9,6 +9,7 @@ import * as path from 'path';
 import type { Opts } from './common';
 import { addItemsFromFile } from '../services/boardEdit';
 import { emitFailure, runGuardedWrite } from './common';
+import { commitNeedsYes } from './boardCommit';
 import { optionFlag } from '../util/text';
 
 /** Options of the single-item `board add` that mean nothing together with --from-file. */
@@ -17,6 +18,8 @@ const SINGLE_ITEM_OPTIONS = ['title', 'kind', 'owner', 'parent', 'depends', 'tag
 /** Returns the exit code. */
 export function runBulkAdd(opts: Opts): number {
   const command = 'board add';
+  const needsYes = commitNeedsYes(opts);   // b1166: before the file is read
+  if (needsYes) return emitFailure(opts, command, needsYes);
   const clash = SINGLE_ITEM_OPTIONS.filter((k) => opts[k] !== undefined);
   if (clash.length > 0) return emitFailure(opts, command, `--from-file describes the items itself; do not combine it with ${clash.map(optionFlag).join(', ')}`);
 
@@ -29,5 +32,5 @@ export function runBulkAdd(opts: Opts): number {
     return emitFailure(opts, command, `${file} is not valid JSON (${(err as Error).message})`);
   }
 
-  return runGuardedWrite(opts, command, (repo, yes) => addItemsFromFile(repo, spec, typeof opts.board === 'string' ? opts.board : undefined, yes, typeof opts.boardName === 'string' ? opts.boardName : undefined));
+  return runGuardedWrite(opts, command, (repo, yes) => addItemsFromFile(repo, spec, typeof opts.board === 'string' ? opts.board : undefined, yes, typeof opts.boardName === 'string' ? opts.boardName : undefined), path.basename(file));
 }

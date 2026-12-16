@@ -1,7 +1,5 @@
-import { renderViewHtml } from '../src/page/html';
 import { buildNavView } from '../src/view/navLayout';
-import { runViewerScripts, serializeText } from './helpers/viewer-harness';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
+import { type FakeEl, type HarnessResult, loadViewer, SEARCH_IDS, serializeText, SETTINGS_IDS, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { NavEntry, NavPart, NavWireframe, ViewModel } from '../src/types';
 
@@ -39,10 +37,7 @@ function model(wireframes: boolean): ViewModel {
   return m;
 }
 
-function load(m: ViewModel): HarnessResult {
-  return runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'], globals: { location: { href: 'file:///x.html#io', hash: '#io' } } });
-}
-const win = (h: HarnessResult) => h.sandbox.window as any;
+const load = (m: ViewModel) => loadViewer(m, { extraIds: [...SETTINGS_IDS, ...SEARCH_IDS], hash: '#io' });
 const select = (h: HarnessResult, id: string) => { win(h).C4PM_MAP.select(id); return h.panel; };
 const wireSec = (h: HarnessResult) => h.panel.querySelectorAll('.pn-section').find(s => serializeText(s).startsWith('Wireframe'));
 const notes = (el: FakeEl) => el.querySelectorAll('.pn-note').map(n => n.textContent);

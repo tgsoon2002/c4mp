@@ -1,5 +1,9 @@
 import { getHandlers, handlerExtensions, handlerFor, wantsFileOnly } from '../src/languages';
-import { LANGUAGES, LANGUAGE_IDS, SOURCE_EXTENSIONS } from '../src/languages/registry';
+import { activeRegistry, loadedLanguageIds } from '../src/languages/registry';
+import { builtinTypescriptExtensions } from '../src/languages/builtin';
+
+const LANGUAGES = activeRegistry();
+const SOURCE_EXTENSIONS = builtinTypescriptExtensions();
 
 describe('languages', () => {
   describe('getHandlers', () => {
@@ -39,12 +43,11 @@ describe('languages', () => {
       expect(wantsFileOnly(['typescript'])).toBe(false);
     });
 
-    it('throws on unknown language', () => {
-      expect(() => getHandlers(['unknown'])).toThrow('Unknown language: unknown');
-    });
-
-    it('throws on mixed known and unknown', () => {
-      expect(() => getHandlers(['typescript', 'fortran'])).toThrow('Unknown language: fortran');
+    it.each([
+      ['throws on unknown language', ['unknown'], 'Unknown language: unknown'],
+      ['throws on mixed known and unknown', ['typescript', 'fortran'], 'Unknown language: fortran'],
+    ])('%s', (_title, ids, message) => {
+      expect(() => getHandlers(ids)).toThrow(message);
     });
   });
 
@@ -54,7 +57,7 @@ describe('languages', () => {
       ['id order, each handler in its own order', ['python', 'typescript'], ['.py', ...SOURCE_EXTENSIONS]],
       ['the file-only id adds nothing', ['files', 'rust'], ['.rs']],
       ['a repeated id repeats its extensions', ['rust', 'rust'], ['.rs', '.rs']],
-      ['every id: the registry extensions, flattened', LANGUAGE_IDS, Object.values(LANGUAGES.extensions).flat()],
+      ['every id: the registry extensions, flattened', loadedLanguageIds(), Object.values(LANGUAGES.extensions).flat()],
     ])('%s', (_label, ids, expected) => {
       expect(handlerExtensions(ids)).toEqual(expected);
     });
@@ -65,28 +68,15 @@ describe('languages', () => {
   });
 
   describe('handlerFor', () => {
-    it('returns TypeScript handler for .ts file', () => {
-      const handlers = getHandlers(['typescript', 'python']);
-      const handler = handlerFor('src/index.ts', handlers);
-      expect(handler?.id).toBe('typescript');
-    });
-
-    it('returns TypeScript handler for .tsx file', () => {
-      const handlers = getHandlers(['typescript', 'python']);
-      const handler = handlerFor('src/App.tsx', handlers);
-      expect(handler?.id).toBe('typescript');
-    });
-
-    it('returns TypeScript handler for .js file', () => {
-      const handlers = getHandlers(['typescript', 'python']);
-      const handler = handlerFor('src/utils.js', handlers);
-      expect(handler?.id).toBe('typescript');
-    });
-
-    it('returns Python handler for .py file', () => {
-      const handlers = getHandlers(['typescript', 'python']);
-      const handler = handlerFor('src/main.py', handlers);
-      expect(handler?.id).toBe('python');
+    it.each([
+      ['returns TypeScript handler for .ts file', ['typescript', 'python'], 'src/index.ts', 'typescript'],
+      ['returns TypeScript handler for .tsx file', ['typescript', 'python'], 'src/App.tsx', 'typescript'],
+      ['returns TypeScript handler for .js file', ['typescript', 'python'], 'src/utils.js', 'typescript'],
+      ['returns Python handler for .py file', ['typescript', 'python'], 'src/main.py', 'python'],
+      // the first handler with the extension wins: typescript (it has .ts), though python comes first
+      ['prioritizes first matching handler', ['python', 'typescript'], 'src/file.ts', 'typescript'],
+    ])('%s', (_title, ids, file, id) => {
+      expect(handlerFor(file, getHandlers(ids))?.id).toBe(id);
     });
 
     it('returns null for unknown extension', () => {
@@ -98,13 +88,6 @@ describe('languages', () => {
     it('returns null when no handlers provided', () => {
       const handler = handlerFor('src/index.ts', []);
       expect(handler).toBeNull();
-    });
-
-    it('prioritizes first matching handler', () => {
-      const handlers = getHandlers(['python', 'typescript']);
-      const handler = handlerFor('src/file.ts', handlers);
-      // Should be typescript since it has .ts extension
-      expect(handler?.id).toBe('typescript');
     });
   });
 });

@@ -1,6 +1,6 @@
 import { log } from '../log';
 import { defaultIndentUnit, textCursor } from './textEdit';
-import { locateElement, quoteC4String, setElementMetadata, type BodyLineSpans, type Span } from './editMeta';
+import { locateElement, quoteC4String, setElementMetadata, unquoteC4Token, type BodyLineSpans, type Span } from './editMeta';
 
 /** Keys written by other commands only: `uid` by ids/add, `layout` by apply-layout. */
 const FORBIDDEN_KEYS = new Set(['uid', 'layout']);
@@ -8,18 +8,6 @@ const FORBIDDEN_KEYS = new Set(['uid', 'layout']);
 const BODY_KEYS = new Set(['title', 'description', 'technology']);
 
 export interface SetField { key: string; value: string }
-
-// Value of a quoted token as the lexer reads it: \<quote> and \\ are the only escapes.
-function unquote(token: string): string {
-  const q = token[0];
-  let out = '';
-  for (let i = 1; i < token.length - 1; i++) {
-    const c = token[i];
-    const n = token[i + 1];
-    if (c === '\\' && i + 1 < token.length - 1 && (n === q || n === '\\')) { out += n; i++; } else out += c;
-  }
-  return out;
-}
 
 /** Set one title / description / technology on the element. Text unchanged when nothing needs to change. */
 function setBodyField(fileText: string, fqn: string, key: string, value: string): { text: string; changed: boolean } {
@@ -36,7 +24,7 @@ function setBodyField(fileText: string, fqn: string, key: string, value: string)
   else if (key === 'description') target = spans.headerDescription;
 
   if (target) {
-    if (unquote(fileText.slice(target.start, target.end)) === value) return unchanged;
+    if (unquoteC4Token(fileText.slice(target.start, target.end)) === value) return unchanged;
     return { text: fileText.slice(0, target.start) + quoted + fileText.slice(target.end), changed: true };
   }
 

@@ -1,26 +1,16 @@
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import { hookBlock, installHooks, uninstallHooks } from '../src/hooks';
 import { HOOK_BEGIN, HOOK_END, LEGACY_HOOK_BEGIN, LEGACY_HOOK_END } from '../src/constants';
+import { tmpDir } from './helpers/tmp';
+import { git, gitInit } from './helpers/gitRepo';
 
 describe('hooks', () => {
   let tempDir: string;
 
-  beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-hooks-test-'));
-    // Initialize a git repo
-    execFileSync('git', ['init'], { cwd: tempDir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempDir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tempDir, stdio: 'ignore' });
-  });
-
-  afterEach(() => {
-    if (fs.existsSync(tempDir)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
-  });
+  // A fresh git repo for every test
+  beforeEach(() => { tempDir = gitInit(tmpDir('c4mp-hooks-test-')); });
 
   describe('hookBlock', () => {
     it.each(['post-commit', 'post-merge'] as const)('%s: root target, no store, no fallback', kind => {
@@ -86,34 +76,27 @@ describe('hooks', () => {
 
     /** Run the block with sh (after `sh -n`) and a stand-in c4mp that writes its arguments; returns them. */
     async function argsOfBlock(kind: 'post-commit' | 'post-merge', cmd = 'c4mp'): Promise<string[]> {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-hooksh-'));
-      try {
-        const out = path.join(dir, 'args.txt');
-        fs.writeFileSync(path.join(dir, cmd), `#!/bin/sh\nprintf '%s\\n' "$@" > "${out}.tmp" && mv "${out}.tmp" "${out}"\n`);
-        fs.chmodSync(path.join(dir, cmd), 0o755);
-        const script = path.join(dir, 'hook.sh');
-        fs.writeFileSync(script, hookBlock(kind, { targetRel: '' }) + '\n');
-        execFileSync('sh', ['-n', script]);
-        // the old-name run keeps PATH to the stand-in plus system folders, so a real c4mp on this machine cannot win
-        const searchPath = cmd === 'c4mp' ? `${dir}:${process.env.PATH}` : `${dir}:/usr/bin:/bin:/usr/local/bin`;
-        execFileSync('sh', [script], { cwd: tempDir, stdio: 'ignore', env: { ...process.env, PATH: searchPath } });
-        // the block starts c4mp in the background, and macOS can hold a new process for seconds: wait for its file
-        const deadline = Date.now() + 90000;
-        while (!fs.existsSync(out) && Date.now() < deadline) await new Promise(r => setTimeout(r, 200));
-        return fs.readFileSync(out, 'utf8').trim().split('\n');
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
+      const dir = tmpDir('c4mp-hooksh-');
+      const out = path.join(dir, 'args.txt');
+      fs.writeFileSync(path.join(dir, cmd), `#!/bin/sh\nprintf '%s\\n' "$@" > "${out}.tmp" && mv "${out}.tmp" "${out}"\n`);
+      fs.chmodSync(path.join(dir, cmd), 0o755);
+      const script = path.join(dir, 'hook.sh');
+      fs.writeFileSync(script, hookBlock(kind, { targetRel: '' }) + '\n');
+      execFileSync('sh', ['-n', script]);
+      // the old-name run keeps PATH to the stand-in plus system folders, so a real c4mp on this machine cannot win
+      const searchPath = cmd === 'c4mp' ? `${dir}:${process.env.PATH}` : `${dir}:/usr/bin:/bin:/usr/local/bin`;
+      execFileSync('sh', [script], { cwd: tempDir, stdio: 'ignore', env: { ...process.env, PATH: searchPath } });
+      // the block starts c4mp in the background, and macOS can hold a new process for seconds: wait for its file
+      const deadline = Date.now() + 90000;
+      while (!fs.existsSync(out) && Date.now() < deadline) await new Promise(r => setTimeout(r, 200));
+      return fs.readFileSync(out, 'utf8').trim().split('\n');
     }
-    const commitTwice = () => {
-      execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'one'], { cwd: tempDir, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'two'], { cwd: tempDir, stdio: 'ignore' });
-    };
-    const rev = (ref: string) => execFileSync('git', ['rev-parse', ref], { cwd: tempDir, encoding: 'utf8' }).trim();
+    const commitTwice = () => { for (const m of ['one', 'two']) git(tempDir, ['commit', '-q', '--allow-empty', '-m', m]); };
+    const rev = (ref: string) => git(tempDir, ['rev-parse', ref]);
 
     it.each(['post-commit', 'post-merge'] as const)('%s: sh passes the shas it read as --head / --orig-head', async kind => {
       commitTwice();
-      execFileSync('git', ['update-ref', 'ORIG_HEAD', 'HEAD~1'], { cwd: tempDir, stdio: 'ignore' });
+      git(tempDir, ['update-ref', 'ORIG_HEAD', 'HEAD~1']);
       const want = ['hook', kind, '--repo', fs.realpathSync(tempDir), '--head', rev('HEAD')];
       if (kind === 'post-merge') want.push('--orig-head', rev('HEAD~1'));
       expect(await argsOfBlock(kind)).toEqual(want);
@@ -223,12 +206,8 @@ describe('hooks', () => {
     });
 
     it('throws for non-git repository', () => {
-      const nonGitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-not-git-'));
-      try {
-        expect(() => installHooks(nonGitDir, { store: '/tmp/store' })).toThrow(/not a git repository/i);
-      } finally {
-        fs.rmSync(nonGitDir, { recursive: true, force: true });
-      }
+      const nonGitDir = tmpDir('c4mp-not-git-');
+      expect(() => installHooks(nonGitDir, { store: '/tmp/store' })).toThrow(/not a git repository/i);
     });
 
     it('throws for bad store path', () => {
@@ -311,12 +290,8 @@ describe('hooks', () => {
     });
 
     it('throws for non-git repository', () => {
-      const nonGitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-not-git-'));
-      try {
-        expect(() => uninstallHooks(nonGitDir)).toThrow(/not a git repository/i);
-      } finally {
-        fs.rmSync(nonGitDir, { recursive: true, force: true });
-      }
+      const nonGitDir = tmpDir('c4mp-not-git-');
+      expect(() => uninstallHooks(nonGitDir)).toThrow(/not a git repository/i);
     });
 
     it('handles install and uninstall of mixed hooks', () => {

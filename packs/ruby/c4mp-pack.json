@@ -1,0 +1,13 @@
+{
+  "name": "@c4mp/lang-ruby",
+  "version": "0.1.1",
+  "apiVersion": 1,
+  "engines": { "c4mp": ">=0.11.0" },
+  "main": "dist/index.js",
+  "languages": ["ruby"],
+  "grammars": [
+    { "name": "ruby", "file": "grammars/ruby.wasm", "sha256": "781f5bc2e9d8661cace36efe1dc99d4c215a335872d79ec92c20782ffda0ccc3" }
+  ],
+  "description": "Ruby language pack for c4mp: outline, imports, resolver (load paths, gemspec, constants), calls, RSpec and Minitest cases and runners",
+  "license": "Apache-2.0"
+}

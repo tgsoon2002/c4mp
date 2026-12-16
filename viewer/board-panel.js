@@ -129,6 +129,7 @@
   // Real dead links, from the same check `c4mp check` runs (rule board-dead-link, id = the item, message
   // "<id>: link '<uid>' matches no plan element"). Keys are item id + NUL + uid in a Set (ids may be any word).
   const unknownUids = new Set();
+  const boardNoCode = !!(window.C4PM_DATA && window.C4PM_DATA.noCode);
   const boardData = (window.C4PM_DATA && window.C4PM_DATA.board) || {};
   (boardData.findings || []).forEach(f => {
     if (!f || f.rule !== 'board-dead-link' || typeof f.message !== 'string') return;
@@ -211,6 +212,15 @@
       b.title = 'The page cannot open repo files: copy the path';
       b.addEventListener('click', () => copyPath(d.path, b));
       li.appendChild(b);
+      // E9 S3: in a VS Code host a repo-relative path doc also gets an Open button (never a url: doc, never an absolute path).
+      const H = window.C4PM_HOST;
+      if (H && H.kind !== 'browser' && !/^\//.test(d.path)) {
+        const o = el('button', 'bd-copy bd-open', 'Open');
+        o.type = 'button';
+        o.title = 'Open this file in the editor';
+        o.addEventListener('click', () => H.openSource(d.path, 1));
+        li.appendChild(o);
+      }
     }
     return li;
   }
@@ -311,7 +321,8 @@
     (it.deadLinks || []).forEach(uid => {
       const unknown = unknownUids.has(it.id + '\u0000' + uid);
       const dead = el('span', 'pn-dep-chip ' + (unknown ? 'bd-dead' : 'bd-undrawn'), (unknown ? '✗ ' : '○ ') + uid);
-      dead.title = unknown ? 'Unknown uid: no plan element has it (dead link)' : 'No node on the map for this uid (the plan element exists but is not drawn)';
+      // b1265: on a page with no code read the check did not run, so it is not known which of the two it is
+      dead.title = unknown ? 'Unknown uid: no plan element has it (dead link)' : boardNoCode ? 'No node on the map for this uid' : 'No node on the map for this uid (the plan element exists but is not drawn)';
       chips.appendChild(dead);
     });
     if (!chips.children.length) chips.appendChild(el('span', 'bd-none', 'no c-items linked'));
@@ -397,7 +408,7 @@
     const kind = el('span', 'bd-kind' + (/^[a-z-]+$/.test(r.item.kind) ? ' bk-' + r.item.kind : ''), (r.item.kind || '?').charAt(0).toUpperCase());
     btn.appendChild(kind);
     btn.appendChild(el('span', 'bd-id', r.item.id));
-    btn.appendChild(el('span', 'bd-t', r.item.title));
+    btn.appendChild(el('span', 'bd-t ui-ellipsis', r.item.title));
     btn.appendChild(el('span', 'bd-st', r.item.status));
     btn.addEventListener('click', () => { B.open(); B.select(r.item.id); });
     return btn;

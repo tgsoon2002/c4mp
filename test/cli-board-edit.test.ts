@@ -4,17 +4,15 @@ import { Command } from 'commander';
 import { registerBoardCommands } from '../src/cli/board';
 import { runBoardCli, makeBoardRepo } from './helpers/boardHarness';
 import type { BoardRepo } from './helpers/boardHarness';
-import type { BoardFile, BoardItem } from '../src/types';
+import type { BoardItem } from '../src/types';
 
 // Phase 24 board CLI round 2: field edits of board add / board set. In-process on a tmp repo (START_BOARD).
 
 let repo: BoardRepo;
 beforeEach(() => { repo = makeBoardRepo('c4pm-p24-'); });
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const run = (...args: string[]) => runBoardCli([...args, '--repo', repo.root]);
-const read = (): BoardFile => JSON.parse(repo.text()) as BoardFile;
-const itemOf = (id: string): BoardItem => read().boards.flatMap((b) => b.items).find((i) => i.id === id)!;
+const itemOf = (id: string): BoardItem => repo.data().boards.flatMap((b) => b.items).find((i) => i.id === id)!;
 
 describe('--tags and the old --tag (b219)', () => {
   it('add: --tags and --tag give the same item', async () => {
@@ -70,7 +68,7 @@ describe('board add --json (b445)', () => {
     const r = await run('add', '--title', 'A', '--kind', 'task', '--board', 'main', '--tags', 'x', '--json', '--yes');
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout)).toMatchObject({ ok: true, dryRun: false, written: true, minted: [{ index: 0, id: 'b7' }] });
-    expect(read().boards[0].items.map((i) => i.id)).toContain('b7');
+    expect(repo.data().boards[0].items.map((i) => i.id)).toContain('b7');
     expect(itemOf('b7').tags).toEqual(['x']);
   });
 
@@ -161,7 +159,7 @@ describe('add and remove list values (b441)', () => {
     expect(bad.code).toBe(1);
     expect(bad.stderr).toMatch(/--add-depends 'zz' is not an item/);
     expect(repo.text()).toBe(before);
-    const f = read();
+    const f = repo.data();
     f.boards[0].items.find((i) => i.id === 'b5')!.dependsOn = ['ghost'];
     fs.writeFileSync(repo.file, JSON.stringify(f, null, 2) + '\n');
     expect((await run('set', 'b5', '--remove-depends', 'ghost', '--yes')).code).toBe(0);

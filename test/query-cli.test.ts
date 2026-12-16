@@ -1,46 +1,22 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import { runCli as spawnCli } from './helpers/runCli';
+import { folderClaimRepo } from './helpers/folderClaimRepo';
+import { tmpDir, listing } from './helpers/tmp';
+import { copyFixtureInto } from './helpers/fixtures';
 
 // P15-T5b: the real CLI (ts-node bin/cli.ts) on COPIES of fixtures. Checks stdout, stderr, exit code,
 // and that the repo is untouched (read-only, Decision 1).
 
-const projectRoot = path.resolve(__dirname, '..');
-const fixtures = path.resolve(__dirname, 'fixtures');
-
 interface Run { status: number | null; stdout: string; stderr: string; }
 
 function runCli(args: string[], env: Record<string, string> = {}): Run {
-  const r = spawnCli([...args], {
-    cwd: projectRoot,
-    encoding: 'utf8',
-    env: { ...process.env, ...env },
-  });
+  const r = spawnCli(args, { env: { ...process.env, ...env } });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
-function copyFixture(name: string, dest: string): string {
-  const to = path.join(dest, name);
-  fs.cpSync(path.join(fixtures, name), to, { recursive: true });
-  return to;
-}
-
-/** Every path under root (dirs included) with mtime and size, sorted. */
-function listing(root: string): string[] {
-  const out: string[] = [];
-  const walk = (dir: string): void => {
-    for (const name of fs.readdirSync(dir).sort()) {
-      const p = path.join(dir, name);
-      const st = fs.lstatSync(p);
-      out.push(`${path.relative(root, p)}|${st.isDirectory() ? 'd' : 'f'}|${st.mtimeMs}|${st.size}`);
-      if (st.isDirectory()) walk(p);
-    }
-  };
-  walk(root);
-  return out;
-}
+/** A copy of fixture `name` in a folder of the same name under `dest`. */
+const copyFixture = (name: string, dest: string): string => copyFixtureInto(name, path.join(dest, name));
 
 /** stdout must be exactly one JSON object followed by a newline. */
 function parseOneObject(stdout: string): any {
@@ -60,11 +36,11 @@ describe('find / show / outline / deps through the real CLI', () => {
   const before: Record<string, string[]> = {};
 
   beforeAll(() => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-t5b-'));
+    tmp = tmpDir('c4pm-t5b-');
     sample = copyFixture('sample', tmp);
     level4 = copyFixture('level4', tmp);
     // A repo that already has a .c4pm folder: it must come out byte- and mtime-identical.
-    withAnchor = copyFixture('sample', path.join(fs.mkdtempSync(path.join(tmp, 'anchor-')), '.'));
+    withAnchor = copyFixture('sample', fs.mkdtempSync(path.join(tmp, 'anchor-')));
     fs.mkdirSync(path.join(withAnchor, '.c4pm'));
     fs.writeFileSync(path.join(withAnchor, '.c4pm', 'note.txt'), 'keep\n');
     // Python property pair: the setter repeats the getter's name, so it is Box.size#2 (b138).
@@ -74,12 +50,8 @@ describe('find / show / outline / deps through the real CLI', () => {
       ['class Box:', '    @property', '    def size(self):', '        return 1', '', '    @size.setter', '    def size(self, v):', '        pass', '',
         'class Crate:', '    def size(self):', '        return 2', ''].join('\n'),
     );
-    for (const [k, p] of Object.entries({ sample, level4, withAnchor })) before[k] = listing(p);
+    for (const [k, p] of Object.entries({ sample, level4, withAnchor })) before[k] = listing(p, { mtime: true });
   }, 60000);
-
-  afterAll(() => {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  });
 
   it('find: text, --kind, --limit with truncation hint', () => {
     const r = runCli(['find', 'order', '--repo', sample, '--limit', '3']);
@@ -134,7 +106,7 @@ describe('find / show / outline / deps through the real CLI', () => {
     const cut = runCli(['show', 'api/src/services/orderService.ts', '--repo', sample, '--max-lines', '3']);
     expect(cut.status).toBe(0);
     expect(cut.stdout.trimEnd().split('\n')).toHaveLength(5); // header + 3 lines + truncation hint
-    expect(cut.stdout).toContain('... truncated, 17 lines in total');
+    expect(cut.stdout).toContain('... truncated: showing 1-3 of 1-17 (3 lines; 17 in the file); the rest: c4mp show api/src/services/orderService.ts#L4-L17');
 
     const j = runCli(['show', target, '--repo', sample, '--json']);
     const obj = parseOneObject(j.stdout);
@@ -186,6 +158,19 @@ describe('find / show / outline / deps through the real CLI', () => {
     expect(nf.stderr).toMatch(/^error: not-found: /);
   }, 120000);
 
+  it('deps <folder>: the claiming element, a "folder -> id" line, viaFolder in --json (b902b)', () => {
+    const made = folderClaimRepo();
+    const r = runCli(['deps', 'api/src/data', '--repo', made.repo]);
+    expect(r.status).toBe(0);
+    expect(r.stdout.split('\n').slice(0, 2)).toEqual([
+      'shop.api.store  component  Store  (resolved from fqn)',
+      'folder api/src/data -> shop.api.store',
+    ]);
+    const obj = parseOneObject(runCli(['deps', 'api/src/data', '--repo', made.repo, '--json']).stdout);
+    expect(obj).toMatchObject({ id: 'shop.api.store', viaFolder: 'api/src/data' });
+    expect(runCli(['deps', 'docs', '--repo', made.repo]).status).toBe(1);
+  }, 120000);
+
   it('deps: text, --json, not-found lists candidates on stderr', () => {
     const r = runCli(['deps', 'api', '--repo', sample]);
     expect(r.status).toBe(0);
@@ -225,7 +210,7 @@ describe('find / show / outline / deps through the real CLI', () => {
     fs.mkdirSync(path.join(repo, '.c4pm'), { recursive: true });
     const sub = path.join(repo, 'sub', 'deeper');
     fs.mkdirSync(sub, { recursive: true });
-    const viaSub = spawnCli(['find', 'order', '--json'], { cwd: sub, encoding: 'utf8' });
+    const viaSub = spawnCli(['find', 'order', '--json'], { cwd: sub });
     const explicit = runCli(['find', 'order', '--json', '--repo', repo]);
     expect(viaSub.status).toBe(0);
     expect(viaSub.stdout).toBe(explicit.stdout);
@@ -290,11 +275,11 @@ describe('find / show / outline / deps through the real CLI', () => {
     runCli(['deps', 'api', '--repo', withAnchor]);
     runCli(['find', 'built', '--repo', level4]);
     runCli(['deps', 'level4', '--repo', level4, '--json']);
-    const afterSample = listing(sample);
+    const afterSample = listing(sample, { mtime: true });
     // dup.py was created before the snapshot in `before`, so equal lists prove nothing was written
     expect(afterSample).toEqual(before.sample);
-    expect(listing(level4)).toEqual(before.level4);
-    expect(listing(withAnchor)).toEqual(before.withAnchor);
+    expect(listing(level4, { mtime: true })).toEqual(before.level4);
+    expect(listing(withAnchor, { mtime: true })).toEqual(before.withAnchor);
     expect(fs.existsSync(path.join(sample, '.c4pm'))).toBe(false);
     expect(fs.existsSync(path.join(level4, '.c4pm'))).toBe(false);
   }, 120000);

@@ -25,6 +25,54 @@
     return ul;
   }
 
+  // b1265: a page made from the plan texts alone (C4PM_DATA.noCode): no finding counts, which would read as a clean check.
+  function noCodeSection() {
+    const sec = document.createElement('div');
+    sec.className = 'pn-summary-section pn-no-code';
+    const text = document.createElement('div');
+    text.className = 'ui-sub';
+    text.textContent = 'Drawn from the plan. The code was not read or checked.';
+    sec.appendChild(text);
+    return sec;
+  }
+
+  // b1265: what such a page could not read or draw (C4PM_DATA.notices): the count, the first lines, a button for the rest; null
+  // without any. The lines quote a stranger's repo: textContent only.
+  const NOTICES_SHOWN = 5;
+  function noticesSection() {
+    const notices = Array.isArray(data.notices) ? data.notices : [];
+    if (!notices.length) return null;
+    const box = document.createElement('details');
+    box.className = 'pn-summary-section pn-notices';
+    box.open = true;
+    const head = document.createElement('summary');
+    head.className = 'pn-summary-title';
+    head.textContent = 'Not read or not drawn (' + notices.length + ')';
+    box.appendChild(head);
+    const addLine = (t) => {
+      const line = document.createElement('div');
+      line.className = 'pn-notice ui-sub';
+      line.textContent = String(t);
+      box.appendChild(line);
+    };
+    notices.slice(0, NOTICES_SHOWN).forEach(addLine);
+    if (notices.length > NOTICES_SHOWN) {
+      const more = document.createElement('button');
+      more.className = 'pn-tests-more';
+      more.textContent = 'Show ' + (notices.length - NOTICES_SHOWN) + ' more';
+      more.onclick = () => { box.removeChild(more); notices.slice(NOTICES_SHOWN).forEach(addLine); };
+      box.appendChild(more);
+    }
+    return box;
+  }
+
+  function addNoCodeNotes(box) {
+    if (!data.noCode) return;
+    box.appendChild(noCodeSection());
+    const notices = noticesSection();
+    if (notices) box.appendChild(notices);
+  }
+
   function renderSummary(panel) {
     // P20-T5-E (b259): the architecture summary (findings, drift, build notes) says nothing about screens (or, STOR-6b, records):
     // another tree gets a title and one line, not the repo name (P20-T5-P, b263)
@@ -33,18 +81,16 @@
         const box = document.createElement('div');
         box.className = 'pn-summary';
         const h2 = document.createElement('h2');
-        h2.style.fontSize = '15px';
-        h2.style.fontWeight = '600';
-        h2.style.margin = '0';
+        h2.className = 'ui-title';
         h2.textContent = title;
         box.appendChild(h2);
         const line = document.createElement('div');
-        line.style.fontSize = '13px';
-        line.style.color = 'var(--muted)';
+        line.className = 'pn-summary-text';
         line.textContent = text;
         box.appendChild(line);
         const note = simsNote();
         if (note) box.appendChild(note);
+        addNoCodeNotes(box);
         panel.appendChild(box);
       };
       const entries = ioEntries(root());   // entries: screens, commands, routes, tools
@@ -66,19 +112,15 @@
     const titleSection = document.createElement('div');
     titleSection.className = 'pn-summary-section';
     const titleH2 = document.createElement('h2');
-    titleH2.style.fontSize = '15px';
-    titleH2.style.fontWeight = '600';
-    titleH2.style.margin = '0';
+    titleH2.className = 'ui-title';
     titleH2.textContent = data.title;
     titleSection.appendChild(titleH2);
     const subtitleDiv = document.createElement('div');
-    subtitleDiv.style.fontSize = '12px';
-    subtitleDiv.style.color = 'var(--muted)';
+    subtitleDiv.className = 'ui-sub';
     subtitleDiv.textContent = data.subtitle;
     titleSection.appendChild(subtitleDiv);
     const summaryText = document.createElement('div');
-    summaryText.style.fontSize = '13px';
-    summaryText.style.color = 'var(--muted)';
+    summaryText.className = 'pn-summary-text';
     summaryText.textContent = data.summary; // refined below once counts are known (T12c)
     titleSection.appendChild(summaryText);
     summary.appendChild(titleSection);
@@ -108,30 +150,32 @@
     summaryText.textContent = String(data.summary == null ? '' : data.summary)
       .replace(/\b(\d+) (component edge|component|file|code element|unresolved import)s?\b/g, (m, n, w) => `${n} ${plural(n, w)}`);
     console.debug(PANEL_TAG, 'summary header line', { raw: data.summary, shown: summaryText.textContent });
-    const howSec = document.createElement('div');
-    howSec.className = 'pn-summary-section pn-how';
-    const howTitle = document.createElement('div');
-    howTitle.className = 'pn-summary-title';
-    howTitle.textContent = 'How this map is built';
-    howSec.appendChild(howTitle);
-    const howText = document.createElement('div');
-    howText.style.fontSize = '12px';
-    howText.style.color = 'var(--muted)';
-    howText.textContent = 'Each box is a piece of the system, from the whole system down to single functions. Click a box to open it and read its details here. Components own files and functions; anything no component claims is listed as Unassigned.';
-    howSec.appendChild(howText);
-    const countsRow = document.createElement('div');
-    countsRow.className = 'pn-counts';
-    [
-      [counts.container, 'container', 1], [counts.component, 'component', 1], [counts.fn, 'function', 1],
-      [sev.critical, 'critical', 0], [sev.warning, 'warning', 0], [sev.info, 'info', 0],
-    ].forEach(([n, label, pl]) => {
-      const b = document.createElement('span');
-      b.className = 'pn-badge pn-count';
-      b.textContent = `${n} ${pl ? plural(n, label) : label}`;
-      countsRow.appendChild(b);
-    });
-    howSec.appendChild(countsRow);
-    summary.appendChild(howSec);
+    if (!data.noCode) {
+      const howSec = document.createElement('div');
+      howSec.className = 'pn-summary-section pn-how';
+      const howTitle = document.createElement('div');
+      howTitle.className = 'pn-summary-title';
+      howTitle.textContent = 'How this map is built';
+      howSec.appendChild(howTitle);
+      const howText = document.createElement('div');
+      howText.className = 'ui-sub';
+      howText.textContent = 'Each box is a piece of the system, from the whole system down to single functions. Click a box to open it and read its details here. Components own files and functions; anything no component claims is listed as Unassigned.';
+      howSec.appendChild(howText);
+      const countsRow = document.createElement('div');
+      countsRow.className = 'pn-counts';
+      [
+        [counts.container, 'container', 1], [counts.component, 'component', 1], [counts.fn, 'function', 1],
+        [sev.critical, 'critical', 0], [sev.warning, 'warning', 0], [sev.info, 'info', 0],
+      ].forEach(([n, label, pl]) => {
+        const b = document.createElement('span');
+        b.className = 'pn-badge pn-count';
+        b.textContent = `${n} ${pl ? plural(n, label) : label}`;
+        countsRow.appendChild(b);
+      });
+      howSec.appendChild(countsRow);
+      summary.appendChild(howSec);
+    }
+    addNoCodeNotes(summary);
 
     // Drift summary
     if (data.drift) {
@@ -142,8 +186,7 @@
       driftTitle.textContent = 'Drift';
       driftSection.appendChild(driftTitle);
       const driftText = document.createElement('div');
-      driftText.style.fontSize = '12px';
-      driftText.style.color = 'var(--muted)';
+      driftText.className = 'ui-sub';
       driftText.textContent = data.drift.summary;
       driftSection.appendChild(driftText);
 
@@ -151,7 +194,6 @@
       if (data.drift.removed && data.drift.removed.length > 0) {
         const removedDiv = document.createElement('div');
         removedDiv.className = 'pn-removed-list';
-        removedDiv.style.marginTop = '6px';
         data.drift.removed.forEach(item => {
           const itemDiv = document.createElement('div');
           itemDiv.className = 'pn-removed-item';
@@ -188,7 +230,7 @@
         findingEl.appendChild(rule);
         if (owner) {
           const link = document.createElement('button');
-          link.className = 'pn-finding-node';
+          link.className = 'pn-finding-node ui-link';
           link.title = owner.id;
           link.textContent = owner.name;
           link.onclick = () => { console.debug(PANEL_TAG, 'finding node click', { id: owner.id }); goTo(owner.id); };

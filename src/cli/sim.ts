@@ -20,6 +20,7 @@ import type { SimOpOutcome } from '../services/simEdit';
 import { planNoScan } from '../scan/planScan';
 import { emitError, emitFailure, runGuardedWrite } from './common';
 import type { Opts } from './common';
+import { errorText } from '../util/text';
 
 const YES_TEXT = 'write the change; without it only the change is printed';
 const JSON_TEXT = 'print one JSON object instead of text';
@@ -149,7 +150,7 @@ function read(opts: Opts, command: string, body: () => number): void {
   try {
     setExit(body());
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     setExit(emitError(opts, command, simReadError(command, { error: message }, 'invalid').error));
   }
 }

@@ -1,0 +1,8 @@
+<html>
+<body>
+<h1><?php echo clean_text($title ?? ''); ?></h1>
+<?php foreach ($items as $item): ?>
+  <p><?= Util::trim_all([$item])[0] ?></p>
+<?php endforeach; ?>
+</body>
+</html>

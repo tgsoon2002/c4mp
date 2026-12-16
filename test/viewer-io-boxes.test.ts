@@ -1,5 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { loadViewer, SETTINGS_IDS } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { ViewModel } from '../src/types';
 
@@ -24,8 +23,7 @@ function setup(): { win: any; band: any; ids: string[] } {
   const m = loadSample() as ViewModel & any;
   m.nav.groups.push({ fqn: 'c', title: 'CLI', technology: 'commander', word: 'CLI', entries: ENTRIES.map(x => x.e) });
   m.navView.root.children.push({ id: 'c', kind: 'container', name: 'CLI', detail: '', weight: 1, x: 0, y: 0, w: 1, h: 1, children: ENTRIES.map(x => ({ id: x.e.fqn, kind: 'screen', name: x.e.title, detail: '', weight: 1, children: [], x: 0, y: 0, w: 1, h: 1, io: x.io })) });
-  const h = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop'] });
-  const win = h.sandbox.window as any;
+  const { w: win } = loadViewer(m, { extraIds: SETTINGS_IDS });
   const band = { family: 'command', group: m.nav.groups[2], entries: ENTRIES.map(x => x.e), io: Object.fromEntries(ENTRIES.map(x => [x.e.fqn, x.io])), edges: [], word: 'CLI', w: 0, h: 0, local: {} as Record<string, any>, x: 0, y: 0 };
   win.C4PM_IO_BOXES.measure(band);
   return { win, band, ids: Object.keys(band.local) };

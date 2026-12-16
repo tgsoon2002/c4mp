@@ -1,17 +1,14 @@
 import { layoutView } from '../src/view/layout';
 import { layoutTree } from '../src/view/layoutTree';
 import { ViewEdge, ViewModel, ViewNode } from '../src/types';
+import { viewNode as mk, allNodes as all } from './helpers/viewModelBuild';
 
 // P14-I17: layoutView passes model.edges to layoutTree, so edges decide the order of the children.
 
-const mk = (id: string, kind: ViewNode['kind'], children: ViewNode[] = []): ViewNode => ({
-  id, kind, name: id, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false,
-});
 const files = (p: string, n: number) => Array.from({ length: n }, (_, i) => mk(`${p}/f${i}`, 'file'));
 const model = (root: ViewNode, edges: ViewEdge[] = []): ViewModel => ({
   schemaVersion: 1, title: 't', subtitle: '', summary: '', repoPath: '/x', root, edges, drift: null, planFindings: [], files: [],
 });
-const all = (n: ViewNode): ViewNode[] => [n, ...n.children.flatMap(all)];
 const get = (m: ViewModel, id: string) => all(m.root).find((n) => n.id === id)!;
 
 /** sys > k > [a, b, c], each component holding 2 files. */

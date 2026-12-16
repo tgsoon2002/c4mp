@@ -1,8 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { FakeEl, HarnessResult } from './helpers/viewer-harness';
+import { type FakeEl, fakeStorage, type HarnessResult, runViewerScripts, win } from './helpers/viewer-harness';
 import { storageModel } from './helpers/storage-view';
 import { simHtml, simModel } from './helpers/sim-view';
 
@@ -13,11 +12,10 @@ import { simHtml, simModel } from './helpers/sim-view';
 // the default depth is code, so the tests below the depth block compare with SIM.flow() / SIM.lanes(), not sim.steps / sim.lanes.
 
 const IDS = ['seq-drawer', 'seq-drawer-edge', 'seq-bar', 'seq-body', 'center', 'simbar', 'view-toast', 'btn-gear', 'settings-pop'];
-const STORE = () => { const s: Record<string, string> = {}; return { __s: s, getItem: (k: string) => (k in s ? s[k] : null), setItem: (k: string, v: string) => { s[k] = String(v); } }; };
+const STORE = () => fakeStorage();
 function load(opts: { html?: string; globals?: Record<string, unknown> } = {}): HarnessResult {
   return runViewerScripts(opts.html ?? simHtml(), { extraIds: IDS, globals: { localStorage: STORE(), ...(opts.globals || {}) } });
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const SIM = (h: HarnessResult) => win(h).C4PM_SIM;
 const $ = (h: HarnessResult, id: string) => (h.sandbox.document as any).getElementById(id) as FakeEl & { hidden?: boolean };
 const has = (e: FakeEl, c: string) => e.classList.contains(c);
@@ -338,6 +336,14 @@ describe('own window (UI14)', () => {
     ]);
     expect(focus).toHaveBeenCalledTimes(3);
     expect($(h, 'view-toast').hidden).not.toBe(false);
+  });
+
+  it('b1268: a page of a GitHub repo keeps the repo in the address and in the name of the window', () => {
+    const { h, calls } = at('#arch&gh=octo/sample', () => ({ focus() {} }));
+    Object.assign((h.sandbox.window as any).C4PM_DATA, { keepHash: 'gh=octo/sample', stateName: 'github:gh=octo/sample' });
+    open(h);
+    ownBtn(h).click();
+    expect(calls[0].slice(0, 2)).toEqual(['file:///x.html?a=1#arch&seqonly&sim=s-1&depth=code&gh=octo/sample', 'c4pm-seq:github:gh=octo/sample']);
   });
 
   it('b853 S5: #arch&seqonly&sim=s-1&depth=container opens the own window at container: 5 rows', () => {

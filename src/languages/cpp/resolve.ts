@@ -36,7 +36,8 @@ export function readCompileCommandsIncludeDirs(repoRoot: string): string[] | nul
       const args: string[] = Array.isArray(entry?.arguments)
         ? entry.arguments.map(String)
         : typeof entry?.command === 'string' ? splitCommand(entry.command) : [];
-      const baseDir = typeof entry?.directory === 'string' ? entry.directory : repoRoot;
+      // b1192: a relative `directory` is relative to the folder of compile_commands.json, not to the process cwd.
+      const baseDir = typeof entry?.directory === 'string' ? path.resolve(path.dirname(file), entry.directory) : repoRoot;
       for (let i = 0; i < args.length; i++) {
         // "-I dir", "-Idir", "-isystem dir" (the separate-argument form for the others)
         const flag = INCLUDE_FLAGS.find((f) => args[i] === f || (f === '-I' && args[i].startsWith('-I')));

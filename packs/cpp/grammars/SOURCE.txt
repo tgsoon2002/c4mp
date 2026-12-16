@@ -1,0 +1,9 @@
+# grammars/cpp.wasm: copied unchanged from Project/grammars/cpp.wasm (b799, scripts/build-grammars.sh).
+file: cpp.wasm
+package: tree-sitter-cpp@0.23.4 (its committed src/parser.c, not regenerated)
+abi: 14
+bytes: 3470627
+built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+sha256: e88220362f1672c1aae5064caccba8079fd4aaab5c5aa5acf4022cb9b05ed5c8  (also in c4mp-pack.json and Project/grammars/SHA256SUMS)
+licence: LICENSE.tree-sitter-cpp (MIT)
+external scanner: raw string literals (R"delim(...)delim"); tested by test/grammar.test.ts (100 parses per sample in one process, flat heap).

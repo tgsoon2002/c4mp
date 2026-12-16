@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { SyntaxNode } from '../../syntax';
 import type { StubKind } from '../../types';
 
 /**
@@ -6,10 +6,10 @@ import type { StubKind } from '../../types';
  * statement, or expression body `=> throw new NotImplementedException()`) is a 'throws' stub.
  * Anything else, including an empty body, is not.
  */
-export function csharpStubKind(fn: Parser.SyntaxNode): StubKind | null {
+export function csharpStubKind(fn: SyntaxNode): StubKind | null {
   const body = fn.childForFieldName('body');
   if (!body) return null;
-  let thrown: Parser.SyntaxNode | undefined;
+  let thrown: SyntaxNode | undefined;
   if (body.type === 'block') {
     const statements = body.namedChildren.filter((c) => c.type !== 'comment');
     if (statements.length === 1 && statements[0].type === 'throw_statement') thrown = statements[0].namedChildren[0];

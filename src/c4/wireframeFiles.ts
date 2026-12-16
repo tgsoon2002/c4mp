@@ -85,20 +85,93 @@ export function loadWireframes(repoRoot: string, planDir: string | null, screenF
     return ioProblem(files, orphans, ioDir, rel, `io/ cannot be listed: ${(err as Error).message}`);
   }
 
+  // Symlinks and folders are not wireframes; they are skipped, not reported (C7).
+  const isFile = (name: string): boolean => {
+    try { return fs.lstatSync(path.join(ioDir, name)).isFile(); } catch { return false; }
+  };
+  const source: WireframeSource = {
+    names: () => names.filter((n) => !n.endsWith('.html') || isFile(n)),
+    read: (name) => readGuarded(path.join(ioDir, name)),
+    readSheet: (href) => readSheet(ioDir, href),
+  };
+  const load = loadWireframesFrom(source, rel(ioDir), screenFqns);
+  if (load.status !== 'ok') return load;
+  log('wireframes', 'loaded', { planDir, screens: screenFqns.length, files: load.files.size, orphans: load.orphans.length });
+  return { ...load, hasIo: true };   // an empty io/ folder is still a folder (K2)
+}
+
+/**
+ * Where the files of an io/ folder come from: the disk (loadWireframes) or file texts (textWireframeSource). `names` are the
+ * entries of the folder; `read` gives a file's text, null when there is none, {error} when it exists but cannot be used.
+ * `readSheet` (optional) reads a stylesheet by its href, which may name a sub-folder; without it `read` is used for sheets.
+ */
+export interface WireframeSource {
+  names(): string[];
+  read(name: string): string | { error: string } | null;
+  readSheet?(href: string): { css: string } | { reason: string };
+}
+
+/**
+ * loadWireframes on any source. `io` is the repo-relative posix path of the io folder (it shapes the reported paths); the source
+ * holds the folder. A source with no names has no io/ folder (hasIo false). Never touches fs: the disk work is in the source.
+ */
+export function loadWireframesFrom(source: WireframeSource, io: string, screenFqns: string[]): WireframeLoad {
+  const files = new Map<string, WireframeFile>();
+  const orphans: string[] = [];
+  const names = source.names();
+  const sheetOf = source.readSheet ?? ((href: string) => sheetFromText(source.read(href)));
   const wanted = new Set(screenFqns);
   for (const fqn of screenFqns) {
-    const entry = loadOne(ioDir, fqn, rel);
+    const entry = loadOne(source, sheetOf, io, fqn);
     if (entry) files.set(fqn, entry);
   }
-  for (const name of names.sort()) {
+  for (const name of [...names].sort()) {
     if (!name.endsWith('.html') || wanted.has(name.slice(0, -'.html'.length))) continue;
-    // Symlinks and folders are not wireframes; they are skipped, not reported (C7).
-    let st: fs.Stats;
-    try { st = fs.lstatSync(path.join(ioDir, name)); } catch { continue; }
-    if (st.isFile()) orphans.push(rel(path.join(ioDir, name)));
+    orphans.push(`${io}/${name}`);
   }
-  log('wireframes', 'loaded', { planDir, screens: screenFqns.length, files: files.size, orphans: orphans.length });
-  return { status: 'ok', io: rel(ioDir), hasIo: true, files, orphans };
+  return { status: 'ok', io, hasIo: names.length > 0, files, orphans };
+}
+
+/**
+ * A source over file texts (repo-relative path -> text), for a browser: no fs, no Buffer. It holds the files directly in `io`
+ * (a path under a deeper folder is not in the folder). A name with a slash, a backslash or `..`, or an absolute one, is refused
+ * with an error, never looked up. Same size cap as the disk source.
+ */
+export function textWireframeSource(texts: ReadonlyMap<string, string>, io: string): WireframeSource {
+  const inIo = new Map<string, string>();
+  const prefix = `${io}/`;
+  for (const [p, text] of texts) {
+    if (p.startsWith(prefix) && !p.includes('/', prefix.length)) inIo.set(p.slice(prefix.length), text);
+  }
+  const read = (name: string): string | { error: string } | null => {
+    if (name === '' || name.includes('/') || name.includes('\\') || name.includes('..')) return { error: 'is not a plain file name inside io/' };
+    const text = inIo.get(name);
+    if (text === undefined) return null;
+    const bytes = new TextEncoder().encode(text).length;
+    if (bytes > WIREFRAME_MAX_BYTES) return { error: tooBig(bytes) };
+    return text;
+  };
+  return {
+    names: () => [...inIo.keys()],
+    read,
+    // Like the disk reader, "." and empty parts of the href are dropped ("./site.css" is "site.css"); a name still in a sub-folder is refused.
+    readSheet(href) {
+      const parts = href.split('/').filter((s) => s !== '' && s !== '.');
+      if (parts.length !== 1) return { reason: 'a file in a sub-folder of io/ is not read on this page' };
+      return sheetFromText(read(parts[0]));
+    },
+  };
+}
+
+const tooBig = (bytes: number): string => `is ${Math.ceil(bytes / 1024)} KB, over the ${WIREFRAME_MAX_BYTES / 1024} KB cap`;
+
+/** The sheet text of a plain read (the text source), or the reason it cannot be inlined. */
+function sheetFromText(got: string | { error: string } | null): { css: string } | { reason: string } {
+  if (got === null) return { reason: 'file does not exist' };
+  if (typeof got !== 'string') return { reason: got.error };
+  // Text in a <style> element ends at the first </style; refuse a sheet that would break out of it.
+  if (/<\/style/i.test(got)) return { reason: 'contains "</style"' };
+  return { css: got };
 }
 
 function ioProblem(files: Map<string, WireframeFile>, orphans: string[], ioDir: string, rel: (abs: string) => string, ioError: string): WireframeLoad {
@@ -107,23 +180,22 @@ function ioProblem(files: Map<string, WireframeFile>, orphans: string[], ioDir: 
 }
 
 /** The wireframe of one screen, or null when it has no file. A file that exists but cannot be used comes back with `error`. */
-function loadOne(ioDir: string, fqn: string, rel: (abs: string) => string): WireframeFile | null {
+function loadOne(source: WireframeSource, sheetOf: (href: string) => { css: string } | { reason: string }, io: string, fqn: string): WireframeFile | null {
   if (!FQN_RE.test(fqn)) {
     // The name would go into a path: never build one from a string outside the charset.
     return { fqn, file: `io/${fqn}.html`, error: `screen fqn ${JSON.stringify(fqn)} has characters a wireframe file name cannot hold`, inlined: [], badLinks: [] };
   }
-  const abs = path.join(ioDir, `${fqn}.html`);
-  const out: WireframeFile = { fqn, file: rel(abs), inlined: [], badLinks: [] };
-  const text = readGuarded(abs);
+  const out: WireframeFile = { fqn, file: `${io}/${fqn}.html`, inlined: [], badLinks: [] };
+  const text = source.read(`${fqn}.html`);
   if (text === null) return null;
   if (typeof text !== 'string') { out.error = text.error; return out; }
   const styles = countInlineStyles(text);
   out.styleAttrs = styles.attrs;
   out.styleBlocks = styles.blocks;
-  const r = inlineSheets(ioDir, text);
+  const r = inlineSheetsWith(text, sheetOf);
   out.inlined = r.inlined;
   out.badLinks = r.badLinks;
-  if (Buffer.byteLength(r.html, 'utf8') > WIREFRAME_MAX_BYTES) {
+  if (new TextEncoder().encode(r.html).length > WIREFRAME_MAX_BYTES) {
     out.error = `wireframe with its stylesheets is over ${WIREFRAME_MAX_BYTES / 1024} KB`;
     return out;
   }
@@ -145,7 +217,7 @@ function readGuarded(abs: string): string | { error: string } | null {
   }
   if (st.isSymbolicLink()) return { error: 'is a symbolic link, not followed' };
   if (!st.isFile()) return { error: 'is not a regular file' };
-  if (st.size > WIREFRAME_MAX_BYTES) return { error: `is ${Math.ceil(st.size / 1024)} KB, over the ${WIREFRAME_MAX_BYTES / 1024} KB cap` };
+  if (st.size > WIREFRAME_MAX_BYTES) return { error: tooBig(st.size) };
   try {
     return fs.readFileSync(abs, 'utf8');
   } catch (err) {
@@ -218,12 +290,7 @@ function readSheet(ioDir: string, href: string): { css: string } | { reason: str
   }
   const relReal = path.relative(fs.realpathSync(ioDir), real);
   if (relReal.startsWith('..') || path.isAbsolute(relReal)) return { reason: 'a path outside io/' };
-  const got = readGuarded(abs);
-  if (got === null) return { reason: 'file does not exist' };
-  if (typeof got !== 'string') return { reason: got.error };
-  // Text in a <style> element ends at the first </style; refuse a sheet that would break out of it.
-  if (/<\/style/i.test(got)) return { reason: 'contains "</style"' };
-  return { css: got };
+  return sheetFromText(readGuarded(abs));
 }
 
 /**
@@ -231,6 +298,11 @@ function readSheet(ioDir: string, href: string): { css: string } | { reason: str
  * stylesheet link is removed and listed in badLinks. Links inside HTML comments are left alone.
  */
 export function inlineSheets(ioDir: string, html: string): { html: string; inlined: string[]; badLinks: WireframeBadLink[] } {
+  return inlineSheetsWith(html, (href) => readSheet(ioDir, href));
+}
+
+/** inlineSheets with the sheet reader given: `sheetOf(href)` is the sheet text or the reason it cannot be inlined. */
+function inlineSheetsWith(html: string, sheetOf: (href: string) => { css: string } | { reason: string }): { html: string; inlined: string[]; badLinks: WireframeBadLink[] } {
   const inlined: string[] = [];
   const badLinks: WireframeBadLink[] = [];
   const out = html.replace(LINK_OR_COMMENT_RE, tag => {
@@ -243,7 +315,7 @@ export function inlineSheets(ioDir: string, html: string): { html: string; inlin
     if (href === null) return bad('no href');
     const problem = hrefProblem(href);
     if (problem) return bad(problem);
-    const sheet = readSheet(ioDir, href);
+    const sheet = sheetOf(href);
     if ('reason' in sheet) return bad(sheet.reason);
     inlined.push(href);
     return `<style>/* ${href.replace(/\*\//g, '')} */\n${sheet.css}\n</style>`;

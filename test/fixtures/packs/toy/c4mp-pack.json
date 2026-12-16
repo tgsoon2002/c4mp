@@ -1,0 +1,13 @@
+{
+  "name": "@c4mp/lang-toy",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": { "c4mp": ">=0.11.0" },
+  "main": "index.js",
+  "languages": ["toy"],
+  "grammars": [
+    { "name": "python", "file": "grammars/python.wasm", "sha256": "c9e846584468ad3cc35cd69629df32b77c896b27df562c0a7dbb31165a78e50d" }
+  ],
+  "description": "Test pack (LP-4a b1056): the language 'toy' (.toy files) read with the python grammar and python's outline rules. grammars/python.wasm links to Project/grammars/python.wasm.",
+  "license": "Apache-2.0"
+}

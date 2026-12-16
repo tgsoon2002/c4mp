@@ -1,8 +1,6 @@
-import { renderViewHtml } from '../src/page/html';
 import { buildNavView } from '../src/view/navLayout';
 import { buildViewSims } from '../src/view/simModel';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { fakeLocation, type HarnessResult, loadViewer, win } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import { CREATE } from './helpers/sim-view';
 import type { NavEntry, NavModel, NavPart, SimItem } from '../src/types';
@@ -54,16 +52,15 @@ function load(): HarnessResult {
   m.navView = buildNavView(NAV);
   m.sims = buildViewSims(m, { items: SIMS, findings: [], fileOf: id => `.c4pm/projects/x/sim/${id}.json`, keysOf: ref => ({ uid: null, ids: [ref] }) });
   const getComputedStyle = () => ({ getPropertyValue: (k: string) => COLORS[k] ?? '#888888' });
-  const h = runViewerScripts(renderViewHtml(m), {
+  const h = loadViewer(m, {
     extraIds: ['btn-gear', 'settings-pop', 'search-mode', 'search-hint'],
-    globals: { getComputedStyle, location: { href: 'file:///x.html#io', hash: '#io' } },
+    globals: { getComputedStyle, location: fakeLocation('#io') },
   });
   h.frames.runToCompletion();
   const w = win(h);
   w.C4PM_STATE.map.cam = w.C4PM_CAM.fitCam(w.C4PM_MAP.nodeById('w'), 0.9);   // the web app fills the view
   return h;
 }
-const win = (h: HarnessResult) => h.sandbox.window as any;
 const SIM = (h: HarnessResult) => win(h).C4PM_SIM;
 
 interface Circle { x: number; y: number; r: number; fill: string }

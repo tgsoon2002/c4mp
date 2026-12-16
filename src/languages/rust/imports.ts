@@ -1,4 +1,4 @@
-import type Parser from 'tree-sitter';
+import type { Tree, SyntaxNode } from '../../syntax';
 import type { RawImport } from '../../types';
 import { collectImports } from '../treesitter';
 import type { ImportHit, ImportRule } from '../treesitter';
@@ -13,7 +13,7 @@ import type { ImportHit, ImportRule } from '../treesitter';
 //   relative to the file's module ('super' in `mod tests { use super::*; }` is the file itself -> no import).
 
 /** Path segments of a use-tree node, one array per imported path (braces expand to several). */
-function flatten(node: Parser.SyntaxNode, prefix: string[]): string[][] {
+function flatten(node: SyntaxNode, prefix: string[]): string[][] {
   switch (node.type) {
     case 'identifier':
     case 'crate':
@@ -51,7 +51,7 @@ function flatten(node: Parser.SyntaxNode, prefix: string[]): string[][] {
 }
 
 /** Names of the inline modules (`mod m { }`) around a node, outermost first. */
-function inlineModules(node: Parser.SyntaxNode): string[] {
+export function inlineModules(node: SyntaxNode): string[] {
   const chain: string[] = [];
   for (let p = node.parent; p; p = p.parent) {
     if (p.type === 'mod_item' && p.childForFieldName('body')) {
@@ -63,7 +63,7 @@ function inlineModules(node: Parser.SyntaxNode): string[] {
 }
 
 /** Rewrite `self`/`super` written inside inline modules so the path starts at the file's module. */
-function relativeToFile(segs: string[], chain: string[]): string[] {
+export function relativeToFile(segs: string[], chain: string[]): string[] {
   if (!chain.length) return segs;
   if (segs[0] === 'self') return ['self', ...chain, ...segs.slice(1)];
   if (segs[0] !== 'super') return segs;
@@ -105,6 +105,6 @@ const RULES: Record<string, ImportRule> = {
   },
 };
 
-export function extractRustImports(tree: Parser.Tree): RawImport[] {
+export function extractRustImports(tree: Tree): RawImport[] {
   return collectImports(tree, RULES, 'rust-imports');
 }

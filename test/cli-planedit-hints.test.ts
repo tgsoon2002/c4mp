@@ -1,4 +1,3 @@
-import * as fs from 'fs';
 import { runPlanCli, makeRepo, writeSource } from './helpers/planEditHarness';
 import { formatErrorText } from '../src/cli/common';
 
@@ -16,7 +15,6 @@ const PLAN = [
 ].join('\n');
 
 let repo: ReturnType<typeof makeRepo>;
-afterEach(() => { fs.rmSync(repo.root, { recursive: true, force: true }); });
 
 const setup = (extraFiles: number) => {
   repo = makeRepo('c4pm-hints-', { 'a.c4': PLAN });

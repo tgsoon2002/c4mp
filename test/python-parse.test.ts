@@ -42,17 +42,20 @@ describe('python parse', () => {
   });
 
   it('parsing python before loading typescript/language still parses TypeScript (b137)', () => {
-    // A fresh process, so the shared util slot starts empty and a python parse is the first to touch it.
+    // A fresh process, so the shared util slot starts empty and a python parse is the first to touch it (after the
+    // runtime start every process makes, b800).
     const { execFileSync } = require('child_process') as typeof import('child_process');
     const path = require('path') as typeof import('path');
     const root = path.resolve(__dirname, '..');
     const script = [
-      "require('./src/languages/python').default.parse('x = 1\\n', 'a.py');",
-      "const { parseSource } = require('./src/languages/typescript/language');",
+      "require('./dist/src/languages/builtin').ensureLanguagesReady().then(() => {",
+      "require('./dist/src/languages/python').default.parse('x = 1\\n', 'a.py');",
+      "const { parseSource } = require('./dist/src/languages/typescript/language');",
       "const r = parseSource('function f(): string { return 1; }', 'a.ts');",
       'process.stdout.write(String(r.tree.rootNode.hasError));',
+      '});',
     ].join('');
-    const out = execFileSync(process.execPath, ['-r', 'ts-node/register/transpile-only', '-e', script], { cwd: root, encoding: 'utf8' });
+    const out = execFileSync(process.execPath, ['-e', script], { cwd: root, encoding: 'utf8' });
     expect(out).toBe('false');
   });
 });

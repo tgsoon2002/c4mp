@@ -1,10 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { C4pmConfig, FailOn, LayersConfig, TestsConfig } from './types';
+import type { C4pmConfig, FailOn, LayersConfig, LinkDriftConfig, TestsConfig } from './types';
 import { CONFIG_FILE, LEGACY_CONFIG_FILE, FAIL_ON_LEVELS } from './constants';
-import { LANGUAGE_IDS } from './languages/registry';
+import { isLanguageEntryForm, LANGUAGE_ENTRY_FORMS, languageIdsOf } from './languages/registry';
+import { knownLanguageIds } from './languages/builtin';
 import { log } from './log';
-import { readEnv } from './env';
+import { readEnv, noteOnce } from './env';
+import { didYouMean } from './util/text';
 
 export const DEFAULT_CONFIG: C4pmConfig = {
   languages: ['typescript'],
@@ -51,7 +53,9 @@ function loadConfigFile(filePath: string): Record<string, unknown> | null {
     return null;
   }
   try {
-    const content = fs.readFileSync(filePath, 'utf-8');
+    const text = fs.readFileSync(filePath, 'utf-8');
+    // b748: an editor may save UTF-8 with a byte order mark; JSON.parse refuses it, so drop one leading U+FEFF
+    const content = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
     return JSON.parse(content);
   } catch (err) {
     const message =
@@ -196,6 +200,28 @@ function validateLayers(layers: unknown, source: string): string[] {
   return errors;
 }
 
+const LINK_DRIFT_KEYS = ['lines', 'followMoves'];
+
+/**
+ * b333: errors of config key `linkDrift`: an object with only `lines` (a whole number >= 1; the threshold of check
+ * --link-drift) and (b1170) `followMoves` (true or false).
+ */
+function validateLinkDrift(linkDrift: unknown, source: string): string[] {
+  if (typeof linkDrift !== 'object' || linkDrift === null || Array.isArray(linkDrift)) {
+    return [`${source}: linkDrift must be an object with keys ${LINK_DRIFT_KEYS.join(', ')}, got ${JSON.stringify(linkDrift)}`];
+  }
+  const l = linkDrift as Record<string, unknown>;
+  const errors = Object.keys(l).filter((k) => !LINK_DRIFT_KEYS.includes(k))
+    .map((k) => `${source}: linkDrift: unknown key "${k}" (valid: ${LINK_DRIFT_KEYS.join(', ')})`);
+  if (l.lines !== undefined && !(typeof l.lines === 'number' && Number.isInteger(l.lines) && l.lines >= 1)) {
+    errors.push(`${source}: linkDrift.lines must be a whole number >= 1, got ${JSON.stringify(l.lines)}`);
+  }
+  if (l.followMoves !== undefined && typeof l.followMoves !== 'boolean') {
+    errors.push(`${source}: linkDrift.followMoves must be true or false, got ${JSON.stringify(l.followMoves)}`);
+  }
+  return errors;
+}
+
 /** `over` on top of `base`, key by key (same rule as mergeTests). */
 const mergeLayers = (base: LayersConfig | undefined, over: LayersConfig): LayersConfig => ({ ...base, ...over });
 
@@ -209,10 +235,15 @@ function validateConfig(partial: Partial<C4pmConfig>, source: string): string[] 
   if (partial.languages !== undefined) {
     if (!Array.isArray(partial.languages)) {
       errors.push(`${source}: languages must be an array`);
+    } else if (partial.languages.length === 0) {
+      // b744: an empty list (`--lang ,`, `--lang ""`, "languages": []) would scan nothing and still exit 0
+      errors.push(`${source}: no language given (valid: ${knownLanguageIds().join(', ')})`);
     } else {
+      // b1054 (Phase 39): only the form is checked; whether a language is built in or its pack is installed is the
+      // loader's question (prepareLanguages, LP-4a; until then getHandlers names an id that is not registered).
       for (const lang of partial.languages) {
-        if (!LANGUAGE_IDS.includes(lang)) {
-          errors.push(`${source}: unknown language "${lang}" (valid: ${LANGUAGE_IDS.join(', ')})`);
+        if (typeof lang !== 'string' || !isLanguageEntryForm(lang)) {
+          errors.push(`${source}: invalid language "${lang}" (valid: ${knownLanguageIds().join(', ')}, or a pack: ${LANGUAGE_ENTRY_FORMS})`);
         }
       }
     }
@@ -221,6 +252,17 @@ function validateConfig(partial: Partial<C4pmConfig>, source: string): string[] 
   if (partial.ignore !== undefined) {
     if (!Array.isArray(partial.ignore)) {
       errors.push(`${source}: ignore must be an array`);
+    } else if (!partial.ignore.every((e) => typeof e === 'string')) {
+      // b739: a number or object item failed later inside normalizeIgnore
+      errors.push(`${source}: ignore must be an array of strings (folder paths), got ${JSON.stringify(partial.ignore)}`);
+    }
+  }
+
+  // b739: these keys are a string or null; any other value failed later inside Node's path functions
+  for (const key of ['store', 'sprint', 'architectureDir'] as const) {
+    const value = partial[key] as unknown;
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      errors.push(`${source}: ${key} must be a string or null, got ${JSON.stringify(value)}`);
     }
   }
 
@@ -230,6 +272,10 @@ function validateConfig(partial: Partial<C4pmConfig>, source: string): string[] 
 
   if (partial.layers !== undefined) {
     errors.push(...validateLayers(partial.layers, source));
+  }
+
+  if (partial.linkDrift !== undefined) {
+    errors.push(...validateLinkDrift(partial.linkDrift, source));
   }
 
   if (partial.failOn !== undefined) {
@@ -268,7 +314,7 @@ export function loadConfig(
   const tag = 'config';
   const validKeys = new Set([
     'languages', 'ignore', 'store', 'sprint', 'failOn', 'architectureDir', 'viewOnCommit',
-    'fileOnlyExtensions', 'tests', 'layers',
+    'fileOnlyExtensions', 'tests', 'layers', 'linkDrift',
   ]);
 
   // Load file layers, highest priority first: configPath (new), then legacy <repoRoot>/.c4pmrc.json
@@ -307,6 +353,14 @@ export function loadConfig(
     }
     if (unknownKeys.length > 0) {
       log(tag, `Unknown keys in ${layer.name}, ignored`, { keys: unknownKeys });
+    }
+    // b741: a misspelled key (langauges) is still ignored, but no longer silently: one stderr line per file and key
+    for (const key of unknownKeys) {
+      const near = didYouMean(key, [...validKeys]);
+      noteOnce(
+        `config-unknown-key:${layer.filePath}:${key}`,
+        `warning: ${layer.name}: unknown key "${key}" ignored${near ? `, did you mean "${near}"?` : ''} (valid: ${[...validKeys].join(', ')})`,
+      );
     }
     fileErrors.push(...validateConfig(layerConfig, layer.name));
     for (const key of Object.keys(layerConfig)) {
@@ -401,6 +455,12 @@ export function loadConfig(
   if (fileConfig.layers) {
     merged.layers = fileConfig.layers as LayersConfig;
     sources.layers = fileSource.layers;
+  }
+
+  // b333: file only (no env, no flag): the threshold of check --link-drift
+  if (fileConfig.linkDrift) {
+    merged.linkDrift = fileConfig.linkDrift as LinkDriftConfig;
+    sources.linkDrift = fileSource.linkDrift;
   }
 
   // Apply env config (overrides file)
@@ -504,6 +564,10 @@ export function loadConfig(
     merged.layers = mergeLayers(merged.layers, cli.layers);
     sources.layers = 'cli';
   }
+
+  // LP-4a (b1056): a prepared pack entry (`path:./packs/toy`, `python@^1.2`) stands for the language ids its pack gave
+  // (packs/loader.ts prepareLanguages); the scan reads ids. Before prepareLanguages the entries stay as written.
+  merged.languages = languageIdsOf(merged.languages);
 
   // Log sources
   log(tag, 'languages', { value: merged.languages, source: sources.languages });

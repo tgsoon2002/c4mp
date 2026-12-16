@@ -7,14 +7,18 @@
 //   sessionStorage['c4pm.view:' + C4PM_DATA.repoPath]: one JSON object { v: 1, <part name>: <value>, ... } per tab, read
 //   and written in try/catch (storage blocked = nothing is kept; the page renders as without this file). Values of a part
 //   not registered on this page (its owner is absent) are kept as they were.
+//   localStorage['c4mp.view:' + the same name] (b1224, through C4PM_STORE): { v: 1, <part name>: <value> } of the parts with the
+//   `browser` flag only (the view; the drawer open / minimized; the tree's tab): the START value of a view that has no
+//   sessionStorage yet (the link opened in a new tab). A tab's own sessionStorage wins; the hash wins over both. Written only
+//   when such a part changes in this view.
 //   The hash (shareable): the view stays the first part (mode.js); this file adds 'sel=<id>' (URI-encoded) after the other
 //   extras ('&bare', sim.js 'sim', 'step', 'seqonly', ...), written with history.replaceState (no history entry, no
 //   hashchange; else location.hash). A hash sel wins over the stored one; a hashchange that brings a new sel selects it.
 // Parts (in restore order): view (C4PM_MODE.get(); a view named by the hash wins), overlays (C4PM_MAP.overlays booleans),
-//   sel (the selected c-item id), sim ({ id, step } of C4PM_SIM), cam, search ({ q, mode }: the typed text and Names /
-//   Content), then the parts other scripts add. SV9b: tree (tree.js), panel (panel.js), board (board-drawer.js), timeline
-//   (board-timeline.js), io (ioView.js), storage (storageView.js); they load before this file and add their part at
-//   DOMContentLoaded (tree.js on a 0 ms timer from its build), always before the restore and after the parts above.
+//   sel (the selected c-item id), sim ({ id, step } of C4PM_SIM), card (the selected b-item id), cam, search ({ q, mode }:
+//   the typed text and Names / Content), then the parts other scripts add. SV9b: tree (tree.js), panel (panel.js), folds
+//   (board.js), board (board-drawer.js), timeline (board-timeline.js), io (ioView.js), storage (storageView.js); they load
+//   before this file and add their part at DOMContentLoaded (tree.js on a 0 ms timer from its build), always before the restore and after the parts above.
 //   cam = { view, id, z, ox, oy, px }: id = the deepest node of the current tree whose region holds the screen centre (the
 //   root when none), z = map.cam.s / fitCam(node).s, ox / oy = the centre's offset from the node's centre in node widths /
 //   heights, px = the raw { s, tx, ty }, used only when the node is gone. A camera of another view, or one that cannot be
@@ -33,7 +37,9 @@
 //   save()          write every part to sessionStorage (a no-op before the restore ran).
 //   restore()       read sessionStorage and the hash, set every part in order (each in try/catch: one bad part never stops
 //                   the others), then write the hash sel. Saves made by the parts' own changes are held until it ends.
-//   part(name, { get, set })  add a part: get() -> a JSON value (undefined = not kept), set(value) applies a kept value.
+//   part(name, { get, set, browser })  add a part: get() -> a JSON value (undefined = not kept), set(value) applies a kept value.
+//                   browser: the scope. Missing = this tab only; true = a new view starts from it too; a function (value) =>
+//                   piece = only that piece does (set() must accept the piece alone).
 //                   A part added after the restore ran gets its kept value at once. A bad name or spec throws; a name
 //                   already taken throws.
 // A page without a map (no C4PM_DATA.root): this file returns at once and C4PM_VIEWSTATE stays undefined.
@@ -43,8 +49,12 @@
   const ST = window.C4PM_STATE, MAP = window.C4PM_MAP, MODE = window.C4PM_MODE, CAM = window.C4PM_CAM;
   if (!data || !data.root || !ST || !MAP || !MODE || !CAM) return;
 
-  const KEY = 'c4pm.view:' + (data.repoPath || data.title || '');   // b914: a source-less page has repoPath '' -> its title
-  const parts = new Map();   // name -> { get, set }, in restore order
+  // b914: a source-less page has repoPath '' -> its title. b1268: a page of a GitHub repo has its own name (two repos may share a title).
+  const REPO = data.stateName || data.repoPath || data.title || '';
+  const KEY = 'c4pm.view:' + REPO;
+  const LASTING_KEY = 'c4mp.view:' + REPO;   // per repo: c4mp view pages of all repos share one file:// localStorage
+  const parts = new Map();   // name -> { get, set, browser }, in restore order
+  const lastingSig = new Map();   // browser part name -> the JSON this view started with or wrote last
   let ready = false;         // the restore ran (or was skipped): saves may write
   let busy = false;          // inside restore(): the parts' own change events do not save
   let kept = {};             // the object last read or written (a part added after the restore gets its value from it)
@@ -54,19 +64,48 @@
   const fin = v => typeof v === 'number' && isFinite(v);
   const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
-  function readStore() {
+  // The object in a stored text, or null (nothing stored, a bad value).
+  function parseKept(raw) {
     try {
-      const raw = window.sessionStorage.getItem(KEY);
       const o = raw ? JSON.parse(raw) : null;
-      return isObj(o) ? o : {};
-    } catch (err) { return {}; }   // storage blocked or a bad value: nothing kept
+      return isObj(o) ? o : null;
+    } catch (err) { return null; }
+  }
+  const readLasting = () => parseKept(window.C4PM_STORE.get(LASTING_KEY)) || {};
+  // This tab's own state; a new view (none yet, or storage blocked) starts from the browser's.
+  function readStore() {
+    let raw = null;
+    try { raw = window.sessionStorage.getItem(KEY); } catch (err) { /* storage blocked: nothing kept for the tab */ }
+    return parseKept(raw) || readLasting();
   }
   function writeStore(o) {
     try { window.sessionStorage.setItem(KEY, JSON.stringify(o)); } catch (err) { /* storage blocked: nothing kept */ }
   }
+  // b1224: write the browser parts of `o` that changed in this view since its start (or that were never stored). An open tab
+  // that changed nothing never overwrites what another tab stored later.
+  function saveLasting(o) {
+    const all = readLasting();
+    let changed = false;
+    parts.forEach((p, name) => {
+      if (!p.browser || o[name] === undefined) return;
+      const v = p.browser === true ? o[name] : p.browser(o[name]);
+      const sig = JSON.stringify(v);
+      const first = !lastingSig.has(name);
+      if (lastingSig.get(name) === sig) return;
+      lastingSig.set(name, sig);
+      if (first && Object.prototype.hasOwnProperty.call(all, name)) return;   // the start value of this view: not a change
+      all[name] = v;
+      changed = true;
+    });
+    if (changed) window.C4PM_STORE.set(LASTING_KEY, JSON.stringify(Object.assign(all, { v: 1 })));
+  }
 
   // ----- hash -----
-  const hashParts = () => ((window.location && window.location.hash) || '').replace(/^#/, '').split('&');
+  // [view or '', extras...]. b1268: '#gh=owner/repo' (a web page, C4PM_DATA.keepHash) names no view: its first part is an extra, kept like the others.
+  function hashParts() {
+    const p = ((window.location && window.location.hash) || '').replace(/^#/, '').split('&');
+    return data.keepHash && p[0].indexOf('=') > 0 ? [''].concat(p) : p;
+  }
   function hashValue(key) {
     let v = null;
     hashParts().slice(1).forEach(x => {
@@ -177,8 +216,7 @@
   });
 
   // ----- save / restore -----
-  function save() {
-    if (!ready || busy) return;
+  function collect() {
     const o = Object.assign({}, kept, { v: 1 });
     parts.forEach((p, name) => {
       try {
@@ -187,8 +225,13 @@
         else o[name] = v;
       } catch (err) { /* this part is not kept this time */ }
     });
-    kept = o;
-    writeStore(o);
+    return o;
+  }
+  function save() {
+    if (!ready || busy) return;
+    kept = collect();
+    writeStore(kept);
+    saveLasting(kept);
   }
 
   function restore() {
@@ -219,7 +262,7 @@
     if (typeof name !== 'string' || !name || name === 'v') throw new Error('C4PM_VIEWSTATE.part: the name must be a non-empty string other than "v"');
     if (parts.has(name)) throw new Error('C4PM_VIEWSTATE.part: a part named ' + JSON.stringify(name) + ' is already added');
     if (!spec || typeof spec.get !== 'function' || typeof spec.set !== 'function') throw new Error('C4PM_VIEWSTATE.part(' + JSON.stringify(name) + '): spec needs get() and set() functions');
-    parts.set(name, { get: spec.get, set: spec.set });
+    parts.set(name, { get: spec.get, set: spec.set, browser: spec.browser });
     if (ready && Object.prototype.hasOwnProperty.call(kept, name)) {
       try { spec.set(kept[name]); } catch (err) { console.debug('[C4PM_VIEWSTATE] part ' + name + ': kept value skipped', err); }
     }
@@ -227,6 +270,7 @@
 
   // ----- the parts of this file -----
   part('view', {
+    browser: true,
     get: () => MODE.get(),
     set: v => {
       if (hashView() || typeof v !== 'string' || v === MODE.get() || !MODE.has(v)) return;   // a view in the hash wins
@@ -266,6 +310,12 @@
       if (Number.isInteger(v.step)) S.go(v.step);
     },
   });
+  // b1224: the selected board card. Before 'cam' and the panel's part (its scroll belongs to what is selected). A c-item that is
+  // selected by now (named by the hash) wins; a card that is gone is ignored (C4PM_BOARD.select).
+  part('card', {
+    get: () => (window.C4PM_BOARD ? window.C4PM_BOARD.selectedId() : undefined),
+    set: id => { if (window.C4PM_BOARD && typeof id === 'string' && !MAP.selectedId()) window.C4PM_BOARD.select(id); },
+  });
   part('cam', { get: camOf, set: applyCam });
   part('search', {
     get: () => {
@@ -304,7 +354,7 @@
 
   // ST.later (state.js): a page without timers (a vm test page) restores at once.
   const start = () => ST.later(() => {
-    if (hashValue('sim')) { kept = readStore(); ready = true; return; }   // sim.js applies the simulation hash
+    if (hashValue('sim')) { kept = readStore(); ready = true; saveLasting(collect()); return; }   // sim.js applies the simulation hash
     restore();
   }, 120);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

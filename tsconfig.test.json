@@ -2,8 +2,9 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
+    "rootDir": "..",
     "isolatedModules": true
   },
-  "include": ["src/**/*", "bin/**/*", "scripts/**/*", "test/**/*"],
-  "exclude": ["node_modules", "dist", "test/fixtures"]
+  "include": ["src/**/*", "bin/**/*", "scripts/**/*", "test/**/*", "packs/**/*", "../WebClient/src/**/*"],
+  "exclude": ["node_modules", "dist", "test/fixtures", "packs/*/dist", "packs/*/node_modules"]
 }

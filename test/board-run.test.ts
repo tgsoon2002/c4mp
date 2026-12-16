@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { boardForView } from '../src/board/run';
 import { boardFileFor } from '../src/board/load';
@@ -7,6 +6,8 @@ import { resolvePaths } from '../src/paths';
 import { initProject } from '../src/init';
 import { tryResolveProject } from '../src/outputs';
 import type { Plan } from '../src/types';
+import { makeTree, tmpDir } from './helpers/tmp';
+import { oneBoardFile, rawBoardItem as item } from './helpers/boardItems';
 
 const TODAY = '2026-10-21';
 const UID = '00000000-0000-4000-8000-000000000001';
@@ -17,20 +18,19 @@ const PLAN: Plan = {
   issues: [],
 };
 
-function repoWith(boardText: string | null): string {
-  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-board-run-')));
-  fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
-  initProject(repo);
-  if (boardText !== null) {
-    const file = boardFileFor(resolvePaths(repo, { anchor: repo }));
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, boardText);
-  }
+/** Writes `text` as the board file of the project `repo`; returns repo. */
+const withBoard = (repo: string, text: string, project = resolvePaths(repo, { anchor: repo })): string => {
+  const file = boardFileFor(project);
+  makeTree(path.dirname(file), { [path.basename(file)]: text });
   return repo;
+};
+function repoWith(boardText: string | null): string {
+  const repo = makeTree(tmpDir('c4pm-board-run-'), { 'a.ts': 'export const a = 1;\n' });
+  initProject(repo);
+  return boardText === null ? repo : withBoard(repo, boardText);
 }
 
-const item = (id: string, extra: object = {}) => ({ id, title: `T${id}`, kind: 'task', status: 'planned', ...extra });
-const text = (items: object[]) => JSON.stringify({ schemaVersion: 1, boards: [{ id: 'main', name: 'Main', items }] });
+const text = (items: object[]) => JSON.stringify(oneBoardFile(items));
 
 /** boardForView with the project of the repo (null without an anchor), as openProject gives it to collectFindings. */
 const view = (repo: string, plan: Plan | null) => boardForView(repo, tryResolveProject(repo), plan, TODAY);
@@ -41,7 +41,7 @@ describe('boardForView', () => {
   });
 
   it('a repo without a project: null and no findings', () => {
-    const bare = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-board-run-bare-')));
+    const bare = tmpDir('c4pm-board-run-bare-');
     expect(view(bare, PLAN)).toEqual({ data: null, findings: [] });
   });
 
@@ -70,17 +70,11 @@ describe('boardForView', () => {
   });
 
   it('doc paths are found relative to the folder that holds .c4pm, even when a sub-folder is scanned', () => {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-board-run-sub-')));
+    const root = makeTree(tmpDir('c4pm-board-run-sub-'), { 'docs/spec.md': '# spec\n', 'Project/a.ts': 'export const a = 1;\n' });
     fs.mkdirSync(path.join(root, '.git'));
-    fs.mkdirSync(path.join(root, 'docs'));
-    fs.writeFileSync(path.join(root, 'docs', 'spec.md'), '# spec\n');
     const code = path.join(root, 'Project');
-    fs.mkdirSync(code);
-    fs.writeFileSync(path.join(code, 'a.ts'), 'export const a = 1;\n');
     initProject(code);
-    const file = boardFileFor(resolvePaths(code));
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text([item('b1', { docs: [{ path: 'docs/spec.md' }, { path: 'docs/none.md' }] })]));
+    withBoard(code, text([item('b1', { docs: [{ path: 'docs/spec.md' }, { path: 'docs/none.md' }] })]), resolvePaths(code));
     const r = view(code, null);
     expect(r.findings.filter((f) => f.rule === 'board-doc-missing').map((f) => f.message)).toEqual([
       "b1: docs[1] path 'docs/none.md' does not exist in the repo",

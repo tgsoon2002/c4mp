@@ -1,42 +1,8 @@
-import vm from 'vm';
-import { loadPanelScripts } from './helpers/panelScripts';
+import { runPanel } from './helpers/panelScripts';
+import { all, mk, tag, textNoHtml as text, type FakeEl } from './helpers/viewer-harness';
 
-// P13-T6b: "Depends on" / "Used by" chips (Decision 6) from data.edges. Real viewer/panel.js in a vm with a
-// minimal fake DOM (same harness style as viewer-panel-plan.test.ts).
-
-interface El {
-  tag: string; children: El[]; _classes: Set<string>; _text: string; _html: string; style: Record<string, string>;
-  onclick?: (ev?: unknown) => void; nodeType?: number; textContent: string; title: string;
-  appendChild(c: El): El; addEventListener(t?: string, fn?: unknown): void; focus(): void; classList: { add(c: string): void }; className: string; innerHTML: string;
-}
-
-function el(tag: string): El {
-  const e: El = {
-    tag, children: [], _classes: new Set(), _text: '', _html: '', style: {}, title: '',
-    appendChild(c) { e.children.push(c); return c; },
-    addEventListener() {},
-    focus() {},
-    classList: { add: (c: string) => { e._classes.add(c); } },
-    get className() { return [...e._classes].join(' '); },
-    set className(v: string) { e._classes = new Set(v.split(/\s+/).filter(Boolean)); },
-    get textContent() { return e._text; },
-    set textContent(v: string) { e._text = String(v); e.children = []; },
-    get innerHTML() { return e._html; },
-    set innerHTML(v: string) { e._html = String(v); e.children = []; },
-  };
-  return e;
-}
-
-function all(root: El, pred: (e: El) => boolean, out: El[] = []): El[] {
-  for (const c of root.children) { if (pred(c)) out.push(c); all(c, pred, out); }
-  return out;
-}
-function text(e: El): string {
-  return [e._text, ...e.children.map(c => (c.nodeType === 3 ? c._text : text(c)))].join(' ').replace(/\s+/g, ' ').trim();
-}
-
-const mk = (id: string, kind: string, name: string, children: any[], extra: object = {}): any =>
-  ({ id, kind, name, detail: '', weight: 1, children, x: 0, y: 0, w: 0, h: 0, callsAvailable: false, ...extra });
+// P13-T6b: "Depends on" / "Used by" chips (Decision 6) from data.edges. Real viewer/panel.js in a vm on the
+// shared fake DOM (runPanel).
 
 function fixture() {
   const fn = mk('shop.api.orders.f', 'function', 'f', []);
@@ -60,39 +26,15 @@ function fixture() {
 }
 
 function run(mutate?: (d: any) => void) {
-  const panel = el('div');
-  const els: Record<string, El> = { panel, search: el('input'), 'search-results': el('div'), legend: el('div') };
-  let onSelect: (n: unknown) => void = () => {};
-  const selected: string[] = [];
-  const sandbox: Record<string, any> = {
-    console: { ...console, debug: () => {}, warn: () => {}, log: () => {} },
-    Set, Map, Array, Object, String, Number, JSON, Math, RegExp,
-    document: {
-      getElementById: (id: string) => els[id] ?? null,
-      createElement: (t: string) => el(t),
-      createTextNode: (t: string) => { const n = el('#text'); n.nodeType = 3; n._text = t; return n; },
-      head: el('head'),
-      addEventListener: () => {},
-    },
-    getComputedStyle: () => ({ getPropertyValue: () => '#888' }),
-  };
-  sandbox.window = sandbox;
-  sandbox.C4PM_DATA = fixture();
-  if (mutate) mutate(sandbox.C4PM_DATA);
-  sandbox.C4PM_MAP = {
-    onSelect: (cb: (n: unknown) => void) => { onSelect = cb; },
-    flyTo: () => {}, select: (id: string) => { selected.push(id); }, overlays: {}, setOverlay: () => {},
-  };
-  vm.createContext(sandbox);
-  // P20-T11 (b232): panel.js reads window.C4PM_SETTINGS, so the settings module runs first (as in the page)
-  loadPanelScripts(sandbox);
-  return { panel, data: sandbox.C4PM_DATA, selected, select: (n: unknown) => onSelect(n) };
+  const data: any = fixture();
+  mutate?.(data);
+  return { ...runPanel(data), data };
 }
 
-const labels = (p: El) => all(p, e => e.className.includes('pn-label')).map(text);
+const labels = (p: FakeEl) => all(p, e => e.className.includes('pn-label')).map(text);
 
 /** chips of one section ("Depends on" / "Used by"): ["Name ×N", ...], or ["none"] */
-function chips(p: El, label: string): string[] | null {
+function chips(p: FakeEl, label: string): string[] | null {
   const secs = all(p, e => e.className === 'pn-section');
   const sec = secs.find(s => s.children[0] && text(s.children[0]) === label);
   if (!sec) return null;
@@ -146,7 +88,7 @@ describe('P13-T6b: Depends on / Used by', () => {
     const h = run();
     h.select(h.data.root.children[0]);
     const btn = all(h.panel, e => e.className.includes('pn-dep-chip'))[0];
-    expect(btn.tag).toBe('button');
+    expect(tag(btn)).toBe('button');
     btn.onclick!();
     expect(h.selected).toEqual(['shop.db']);
   });
@@ -172,7 +114,7 @@ describe('P13-T6b: Depends on / Used by', () => {
 });
 
 /** rows of the "Declared relations" section as text, or null when the section is absent */
-function relRows(p: El): string[] | null {
+function relRows(p: FakeEl): string[] | null {
   const sec = all(p, e => e.className === 'pn-section').find(s => s.children[0] && text(s.children[0]) === 'Declared relations');
   return sec ? all(sec, e => e.className === 'pn-rel').map(text) : null;
 }
@@ -221,8 +163,8 @@ describe('P13-T6c: Declared relations', () => {
   test('target name is a button that goTo the target id', () => {
     const h = run(withRels);
     h.select(h.data.root.children[0].children[0]);
-    const btn = all(h.panel, e => e.className === 'pn-rel-target')[0];
-    expect(btn.tag).toBe('button');
+    const btn = all(h.panel, e => e.className.split(' ').includes('pn-rel-target'))[0];
+    expect(tag(btn)).toBe('button');
     btn.onclick!();
     expect(h.selected).toEqual(['shop.db.store']);
   });

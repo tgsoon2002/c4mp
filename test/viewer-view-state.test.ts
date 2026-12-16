@@ -1,7 +1,6 @@
 import * as path from 'path';
 import { buildView, renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
-import type { HarnessResult } from './helpers/viewer-harness';
+import { fakeLocation, type HarnessResult, loadViewer, runViewerScripts } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import { simHtml } from './helpers/sim-view';
 import { BOARD_EXTRA_IDS, sampleBoard } from './helpers/viewer-board-fixture';
@@ -20,9 +19,9 @@ function memStore(init: Record<string, string> = {}) {
   return { m, api: { getItem: (k: string) => (k in m ? m[k] : null), setItem: (k: string, v: string) => { m[k] = String(v); }, removeItem: (k: string) => { delete m[k]; } } };
 }
 interface Page { h: HarnessResult; w: any; loc: { href: string; hash: string } }
-function load(hash: string, session: unknown, html = renderViewHtml(loadSample()), extraIds: string[] = []): Page {
-  const loc = { href: 'file:///x.html' + hash, hash };
-  const globals: Record<string, unknown> = { location: loc, localStorage: memStore().api };
+function load(hash: string, session: unknown, html = renderViewHtml(loadSample()), extraIds: string[] = [], local: unknown = memStore().api): Page {
+  const loc = fakeLocation(hash);
+  const globals: Record<string, unknown> = { location: loc, localStorage: local };
   if (session !== undefined) globals.sessionStorage = session;
   const h = runViewerScripts(html, { extraIds: [...IDS, ...extraIds], globals });
   h.flushTimers();   // the restore (120 ms after load)
@@ -138,8 +137,8 @@ describe('restore rules', () => {
 
   it('nothing is saved before the restore ran (the first fit does not overwrite the kept state)', () => {
     const s = seeded({ v: 1, sel: 'api/models' });
-    const loc = { href: 'file:///x.html', hash: '' };
-    const h = runViewerScripts(renderViewHtml(loadSample()), { extraIds: IDS, globals: { location: loc, sessionStorage: s.api } });
+    const loc = fakeLocation();
+    const h = loadViewer(loadSample(), { extraIds: IDS, globals: { location: loc, sessionStorage: s.api } });
     const w = h.sandbox.window as any;
     w.C4PM_VIEWSTATE.save();
     h.frames.runToCompletion();
@@ -170,6 +169,19 @@ describe('the hash', () => {
     expect(p.loc.hash).toBe('#arch&sel=api%2Froutes');
   });
 
+  it('b1268: a page of a GitHub repo keeps its state under its own name and the repo in the hash, also as the first part', () => {
+    const html = renderViewHtml({ ...loadSample(), repoPath: '', stateName: 'github:gh=octo/sample', keepHash: 'gh=octo/sample' });
+    const s = memStore();
+    s.m['c4pm.view:github:gh=octo/sample'] = JSON.stringify({ v: 1, view: 'io' });
+    const p = load('#gh=octo/sample', s.api, html);
+    expect([p.w.C4PM_MODE.get(), p.loc.hash]).toEqual(['io', '#io&gh=octo/sample']);
+    expect(Object.keys(s.m)).toEqual(['c4pm.view:github:gh=octo/sample']);
+    const q = load('#gh=octo/sample', memStore().api, html);
+    q.w.C4PM_MAP.select('api/routes');
+    q.h.flushTimers();
+    expect(q.loc.hash).toBe('#arch&gh=octo/sample&sel=api%2Froutes');
+  });
+
   it('a hashchange that brings a sel selects it', () => {
     const p = load('', memStore().api);
     p.loc.hash = '#arch&sel=' + encodeURIComponent('api/models');
@@ -179,9 +191,9 @@ describe('the hash', () => {
 
   it('uses history.replaceState when there is one (no history entry)', () => {
     const calls: string[] = [];
-    const loc = { href: 'file:///x.html#io', hash: '#io' };
+    const loc = fakeLocation('#io');
     const history = { state: null, replaceState: (_s: unknown, _t: string, url: string) => { calls.push(url); loc.href = url; loc.hash = url.slice(url.indexOf('#')); } };
-    const h = runViewerScripts(renderViewHtml(loadSample()), { extraIds: IDS, globals: { location: loc, history, sessionStorage: memStore().api } });
+    const h = loadViewer(loadSample(), { extraIds: IDS, globals: { location: loc, history, sessionStorage: memStore().api } });
     h.flushTimers();
     const w = h.sandbox.window as any;
     const id = Object.keys(w.C4PM_STATE.nodeById).find(k => w.C4PM_STATE.nodeById[k].kind === 'screen')!;
@@ -350,6 +362,110 @@ describe('SV9b parts: each round-trips through a reload', () => {
   });
 });
 
+// ---------------------------------------------------------------------------------------------------------------------
+// b1224: the link opened in a NEW browser view (empty sessionStorage, the same localStorage) keeps the layout.
+describe('a new browser view (b1224)', () => {
+  const lasting = (l: { m: Record<string, string> }, p: Page) => JSON.parse(l.m['c4mp.view:' + p.w.C4PM_DATA.repoPath]);
+  const open = (local: unknown, session: unknown = memStore().api, hash = '', html = boardHtml()) => load(hash, session, html, BOARD_EXTRA_IDS, local);
+  const layoutOf = (p: Page) => [p.w.C4PM_BOARD.isOpen(), p.w.C4PM_BOARD.drawer.isMinimized(), p.w.C4PM_BOARD.boardId(), p.w.C4PM_BOARD.view(), shownTab(p)];
+
+  it('starts with the drawer, the board, the board view and the tree tab of the last one, stored at once (no pagehide)', () => {
+    const l = memStore();
+    const a = open(l.api);
+    a.w.C4PM_BOARD.open();
+    a.w.C4PM_BOARD.setBoard('backlog');
+    a.w.C4PM_BOARD.setView('kanban');
+    tabs(a)[1].onclick();
+    expect(lasting(l, a)).toEqual({ v: 1, view: 'arch', board: { open: true, min: false }, tree: { tab: 'files' } });
+    expect(layoutOf(open(l.api))).toEqual([true, false, 'backlog', 'kanban', 1]);
+    a.w.C4PM_BOARD.drawer.minimize(true);
+    expect(layoutOf(open(l.api))).toEqual([true, true, 'backlog', 'kanban', 1]);
+  });
+
+  it("keeps the view mode, not this tab's selection or camera; a view or selection in the hash wins", () => {
+    const l = memStore(), none: string[] = [];
+    const a = load('', memStore().api, undefined, none, l.api);
+    a.loc.hash = '#io';
+    a.h.fireWindowEvent('hashchange');
+    a.w.C4PM_MAP.select(Object.keys(a.w.C4PM_STATE.nodeById).find(id => a.w.C4PM_STATE.nodeById[id].kind === 'screen')!);
+    const b = load('', memStore().api, undefined, none, l.api);
+    expect([b.w.C4PM_MODE.get(), b.w.C4PM_MAP.selectedId()]).toEqual(['io', null]);
+    const c = load('#arch&sel=' + encodeURIComponent('api/routes'), memStore().api, undefined, none, l.api);
+    expect([c.w.C4PM_MODE.get(), c.w.C4PM_MAP.selectedId()]).toEqual(['arch', 'api/routes']);
+    expect(lasting(l, c).view).toBe('io');   // opening a link is not a change of the layout
+  });
+
+  it("two open tabs keep their own state, and an idle tab does not overwrite the other's stored layout", () => {
+    const l = memStore(), sa = memStore(), sb = memStore();
+    const a = open(l.api, sa.api);
+    const b = open(l.api, sb.api);
+    b.w.C4PM_BOARD.open();
+    a.h.fireWindowEvent('pagehide');   // a (closed drawer) goes last
+    expect(lasting(l, a).board).toEqual({ open: true, min: false });
+    expect(open(l.api, sa.api).w.C4PM_BOARD.isOpen()).toBe(false);   // its own state wins on a reload
+    expect(open(l.api, sb.api).w.C4PM_BOARD.isOpen()).toBe(true);
+  });
+
+  it('two repos that share one storage (file://) do not mix', () => {
+    const l = memStore();
+    open(l.api).w.C4PM_BOARD.open();
+    const model = buildView({ repo: path.join(__dirname, 'fixtures/sample-v2') }).model;
+    model.board = sampleBoard(model);
+    model.repoPath = '/repo/other';
+    expect(open(l.api, undefined, '', renderViewHtml(model)).w.C4PM_BOARD.isOpen()).toBe(false);
+  });
+
+  it('localStorage blocked, or a bad stored value: the page works', () => {
+    const boom = () => { throw new Error('SecurityError'); };
+    const p = open({ getItem: boom, setItem: boom, removeItem: boom }, { getItem: boom, setItem: boom });
+    expect(() => { p.w.C4PM_BOARD.open(); p.w.C4PM_BOARD.drawer.minimize(true); tabs(p)[1].onclick(); p.h.fireWindowEvent('pagehide'); }).not.toThrow();
+    expect(layoutOf(p).slice(0, 2)).toEqual([true, true]);
+    const key = 'c4mp.view:' + p.w.C4PM_DATA.repoPath;
+    for (const bad of ['{', '7', '{"board":5,"tree":null,"view":"nope"}']) {
+      const q = open(memStore({ [key]: bad }).api);
+      expect([q.w.C4PM_BOARD.isOpen(), q.w.C4PM_MODE.get(), shownTab(q)]).toEqual([false, 'arch', 0]);
+    }
+  });
+});
+
+describe('the board across a reload of the tab (b1224)', () => {
+  const reload = (s: { api: unknown }, l: { api: unknown }, hash = '') => load(hash, s.api, boardHtml(), BOARD_EXTRA_IDS, l.api);
+
+  it('the selected card, the collapsed columns, the drawer scroll and the panel scroll of the card', () => {
+    const s = memStore(), l = memStore();
+    const a = reload(s, l);
+    const B = a.w.C4PM_BOARD;
+    B.open();
+    B.setView('kanban');
+    B.toggleCollapsed('sprint', 'done');
+    B.select('b3');
+    byId(a, 'board-drawer-body').scrollTop = 70;
+    byId(a, 'panel-col').scrollTop = 33;
+    a.h.fireWindowEvent('pagehide');
+    expect(keptOf(s, a)).toMatchObject({ card: 'b3', folds: [['sprint', 'done']], board: { open: true, scroll: { board: 'sprint', view: 'kanban' } } });
+    const b = reload(s, l);
+    expect(b.w.C4PM_BOARD.selectedId()).toBe('b3');
+    expect(b.w.C4PM_BOARD.isCollapsed('sprint', 'done')).toBe(true);
+    expect(b.w.C4PM_BOARD.isCollapsed('sprint', 'planned')).toBe(false);
+    expect(byId(b, 'board-drawer-body').scrollTop).toBe(70);
+    expect(byId(b, 'panel-col').scrollTop).toBe(33);
+    // a c-item named by the hash wins over the kept card
+    const c = reload(s, l, '#arch&sel=' + encodeURIComponent('api/routes'));
+    expect([c.w.C4PM_MAP.selectedId(), c.w.C4PM_BOARD.selectedId()]).toEqual(['api/routes', null]);
+  });
+
+  it('a card, a board or a group that is gone is ignored', () => {
+    const probe = reload(memStore(), memStore());
+    const state = { v: 1, card: 'gone', folds: [['gone', 'done'], ['sprint', 'done'], ['sprint', 7], 'junk', null],
+      board: { open: true, min: false, scroll: { board: 'gone', view: 'kanban', at: [{ path: '', top: 70, left: 0 }] } } };
+    const p = reload(seed(keyOf(probe), state), memStore({ 'c4mp.boardId': 'gone', 'c4mp.boardView': 'kanban' }));
+    const B = p.w.C4PM_BOARD;
+    expect([B.isOpen(), B.boardId(), B.view(), B.selectedId()]).toEqual([true, 'sprint', 'kanban', null]);
+    expect([B.isCollapsed('gone', 'done'), B.isCollapsed('sprint', 'done')]).toEqual([false, true]);
+    expect(byId(p, 'board-drawer-body').scrollTop || 0).toBe(0);
+  });
+});
+
 describe('SV9b restore rules', () => {
   it('a missing id or a changed tree never throws; the other parts still come back', () => {
     const bad = { v: 1, view: 'arch', sel: 'api/routes',
@@ -417,7 +533,7 @@ describe('SV9b restore rules', () => {
     };
     const s = memStore();
     const run = (r: ReturnType<typeof fakeRO>): Page => {
-      const loc = { href: 'file:///x.html', hash: '' };
+      const loc = fakeLocation();
       const h = runViewerScripts(boardHtml(), { extraIds: [...IDS, ...BOARD_EXTRA_IDS], globals: { location: loc, localStorage: memStore().api, sessionStorage: s.api, ResizeObserver: r.RO } });
       const p: Page = { h, w: h.sandbox.window as any, loc };
       const wrap = byId(p, 'map-wrap');

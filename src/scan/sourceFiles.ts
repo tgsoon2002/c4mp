@@ -1,10 +1,12 @@
 import { listSourceFiles } from '../importer/walk';
 import { handlerExtensions } from '../languages';
-import { LANGUAGE_IDS, languageIgnorePatterns } from '../languages/registry';
+import { languageIgnorePatterns, loadedLanguageIds } from '../languages/registry';
 import type { C4pmConfig } from '../types';
 
-/** Every extension a language handler reads, for all languages (whatever config `languages` says), in list order. */
-export const ALL_LANGUAGE_EXTENSIONS: string[] = [...new Set(handlerExtensions(LANGUAGE_IDS))];
+/** Every extension a registered language's handler reads (whatever config `languages` says), in list order, repeats removed. */
+export function allLanguageExtensions(): string[] {
+  return [...new Set(handlerExtensions(loadedLanguageIds()))];
+}
 
 /**
  * The project's files with one of `extensions`, repo-relative, walked with the scan's rules: config `ignore`, the

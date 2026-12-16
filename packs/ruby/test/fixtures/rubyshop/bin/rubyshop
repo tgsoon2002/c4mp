@@ -1,0 +1,5 @@
+#!/usr/bin/env ruby
+require_relative "../lib/rubyshop"
+require "rubyshop/cli"
+
+exit Rubyshop::CLI.new(ARGV).run

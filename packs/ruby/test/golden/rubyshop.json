@@ -1,0 +1,1196 @@
+{
+  "files": [
+    {
+      "elements": [],
+      "file": "config.ru",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 1,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop.rb"
+          },
+          "spec": "./lib/rubyshop"
+        }
+      ],
+      "lineCount": 3,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 33,
+          "kind": "class",
+          "lineCount": 25,
+          "name": "Rubyshop",
+          "startLine": 9
+        },
+        {
+          "endLine": 17,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Rubyshop.currency",
+          "startLine": 17
+        },
+        {
+          "endLine": 17,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Rubyshop.currency=",
+          "startLine": 17
+        },
+        {
+          "endLine": 21,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Rubyshop.configure",
+          "startLine": 19
+        },
+        {
+          "endLine": 27,
+          "kind": "method",
+          "lineCount": 5,
+          "name": "Rubyshop.build_order",
+          "startLine": 23
+        },
+        {
+          "endLine": 32,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Rubyshop.root",
+          "startLine": 30
+        }
+      ],
+      "file": "lib/rubyshop.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "pkg": "json",
+            "status": "external"
+          },
+          "spec": "json"
+        },
+        {
+          "kind": "require",
+          "line": 4,
+          "resolved": {
+            "pkg": "set",
+            "status": "external"
+          },
+          "spec": "set"
+        },
+        {
+          "kind": "require",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/version.rb"
+          },
+          "spec": "rubyshop/version"
+        },
+        {
+          "kind": "require",
+          "line": 6,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/errors.rb"
+          },
+          "spec": "./rubyshop/errors"
+        },
+        {
+          "kind": "require",
+          "line": 10,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/order.rb"
+          },
+          "spec": "rubyshop/order"
+        },
+        {
+          "kind": "require",
+          "line": 11,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/pricing.rb"
+          },
+          "spec": "rubyshop/pricing"
+        },
+        {
+          "kind": "require",
+          "line": 12,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/repository.rb"
+          },
+          "spec": "./rubyshop/repository"
+        }
+      ],
+      "lineCount": 33,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 38,
+          "kind": "class",
+          "lineCount": 32,
+          "name": "Rubyshop",
+          "startLine": 7
+        },
+        {
+          "endLine": 37,
+          "kind": "class",
+          "lineCount": 30,
+          "name": "CLI",
+          "startLine": 8
+        },
+        {
+          "endLine": 12,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "CLI.initialize",
+          "startLine": 9
+        },
+        {
+          "endLine": 23,
+          "kind": "method",
+          "lineCount": 10,
+          "name": "CLI.run",
+          "startLine": 14
+        },
+        {
+          "endLine": 31,
+          "kind": "method",
+          "lineCount": 7,
+          "name": "CLI.parse",
+          "startLine": 25
+        },
+        {
+          "endLine": 36,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "CLI.dispatch",
+          "startLine": 33
+        }
+      ],
+      "file": "lib/rubyshop/cli.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "pkg": "optparse",
+            "status": "external"
+          },
+          "spec": "optparse"
+        },
+        {
+          "kind": "require",
+          "line": 4,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/order.rb"
+          },
+          "spec": "rubyshop/order"
+        },
+        {
+          "kind": "require",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/repository.rb"
+          },
+          "spec": "./repository"
+        }
+      ],
+      "lineCount": 38,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 25,
+          "kind": "class",
+          "lineCount": 23,
+          "name": "Rubyshop",
+          "startLine": 3
+        },
+        {
+          "endLine": 24,
+          "kind": "class",
+          "lineCount": 21,
+          "name": "Discountable",
+          "startLine": 4
+        },
+        {
+          "endLine": 7,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Discountable.included",
+          "startLine": 5
+        },
+        {
+          "endLine": 13,
+          "kind": "class",
+          "lineCount": 5,
+          "name": "ClassMethods",
+          "startLine": 9
+        },
+        {
+          "endLine": 12,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "ClassMethods.default_rate",
+          "startLine": 10
+        },
+        {
+          "endLine": 17,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Discountable.discount",
+          "startLine": 15,
+          "stub": "todo"
+        },
+        {
+          "endLine": 23,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Discountable.apply",
+          "startLine": 21
+        }
+      ],
+      "file": "lib/rubyshop/discountable.rb",
+      "handler": "ruby",
+      "imports": [],
+      "lineCount": 25,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 17,
+          "kind": "class",
+          "lineCount": 15,
+          "name": "Rubyshop",
+          "startLine": 3
+        },
+        {
+          "endLine": 4,
+          "kind": "class",
+          "lineCount": 1,
+          "name": "Error",
+          "startLine": 4
+        },
+        {
+          "endLine": 10,
+          "kind": "class",
+          "lineCount": 5,
+          "name": "EmptyOrder",
+          "startLine": 6
+        },
+        {
+          "endLine": 9,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "EmptyOrder.message",
+          "startLine": 7
+        },
+        {
+          "endLine": 16,
+          "kind": "class",
+          "lineCount": 5,
+          "name": "UnknownCurrency",
+          "startLine": 12
+        },
+        {
+          "endLine": 15,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "UnknownCurrency.initialize",
+          "startLine": 13
+        }
+      ],
+      "file": "lib/rubyshop/errors.rb",
+      "handler": "ruby",
+      "imports": [],
+      "lineCount": 17,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 11,
+          "kind": "class",
+          "lineCount": 7,
+          "name": "Rubyshop",
+          "startLine": 5
+        },
+        {
+          "endLine": 10,
+          "kind": "class",
+          "lineCount": 5,
+          "name": "LineItem",
+          "startLine": 6
+        },
+        {
+          "endLine": 6,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "LineItem.quantity",
+          "startLine": 6
+        },
+        {
+          "endLine": 6,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "LineItem.quantity=",
+          "startLine": 6
+        },
+        {
+          "endLine": 6,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "LineItem.sku",
+          "startLine": 6
+        },
+        {
+          "endLine": 6,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "LineItem.sku=",
+          "startLine": 6
+        },
+        {
+          "endLine": 6,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "LineItem.unit_price",
+          "startLine": 6
+        },
+        {
+          "endLine": 6,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "LineItem.unit_price=",
+          "startLine": 6
+        },
+        {
+          "endLine": 9,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "LineItem.total",
+          "startLine": 7
+        }
+      ],
+      "file": "lib/rubyshop/line_item.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/money.rb"
+          },
+          "spec": "./money"
+        }
+      ],
+      "lineCount": 11,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 52,
+          "kind": "class",
+          "lineCount": 47,
+          "name": "Rubyshop",
+          "startLine": 6
+        },
+        {
+          "endLine": 51,
+          "kind": "class",
+          "lineCount": 44,
+          "name": "Money",
+          "startLine": 8
+        },
+        {
+          "endLine": 13,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Money.cents",
+          "startLine": 13
+        },
+        {
+          "endLine": 13,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Money.currency",
+          "startLine": 13
+        },
+        {
+          "endLine": 17,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.zero",
+          "startLine": 15
+        },
+        {
+          "endLine": 22,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.from_decimal",
+          "startLine": 20
+        },
+        {
+          "endLine": 30,
+          "kind": "method",
+          "lineCount": 6,
+          "name": "Money.initialize",
+          "startLine": 25
+        },
+        {
+          "endLine": 34,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.+",
+          "startLine": 32
+        },
+        {
+          "endLine": 38,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.<=>",
+          "startLine": 36
+        },
+        {
+          "endLine": 42,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.to_s",
+          "startLine": 40
+        },
+        {
+          "endLine": 46,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.negate",
+          "startLine": 44,
+          "stub": "todo"
+        },
+        {
+          "endLine": 50,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.zero?",
+          "startLine": 48
+        }
+      ],
+      "file": "lib/rubyshop/money.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "pkg": "bigdecimal",
+            "status": "external"
+          },
+          "spec": "bigdecimal"
+        },
+        {
+          "kind": "require",
+          "line": 4,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/errors.rb"
+          },
+          "spec": "./errors"
+        }
+      ],
+      "lineCount": 52,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 60,
+          "kind": "class",
+          "lineCount": 54,
+          "name": "Rubyshop",
+          "startLine": 7
+        },
+        {
+          "endLine": 59,
+          "kind": "class",
+          "lineCount": 52,
+          "name": "Order",
+          "startLine": 8
+        },
+        {
+          "endLine": 11,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Order.lines",
+          "startLine": 11
+        },
+        {
+          "endLine": 12,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Order.note=",
+          "startLine": 12
+        },
+        {
+          "endLine": 16,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Order.initialize",
+          "startLine": 14
+        },
+        {
+          "endLine": 21,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Order.add",
+          "startLine": 18
+        },
+        {
+          "endLine": 27,
+          "kind": "method",
+          "lineCount": 5,
+          "name": "Order.subtotal",
+          "startLine": 23
+        },
+        {
+          "endLine": 31,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Order.total",
+          "startLine": 29
+        },
+        {
+          "endLine": 35,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Order.discount",
+          "startLine": 33
+        },
+        {
+          "endLine": 40,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Order.summary",
+          "startLine": 37
+        },
+        {
+          "endLine": 44,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Order.empty",
+          "startLine": 42
+        },
+        {
+          "endLine": 50,
+          "kind": "method",
+          "lineCount": 5,
+          "name": "Order.parse",
+          "startLine": 46
+        },
+        {
+          "endLine": 54,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Order.cancel",
+          "startLine": 52,
+          "stub": "todo"
+        },
+        {
+          "endLine": 58,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Order.refund!",
+          "startLine": 56,
+          "stub": "todo"
+        }
+      ],
+      "file": "lib/rubyshop/order.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/line_item.rb"
+          },
+          "spec": "./line_item"
+        },
+        {
+          "kind": "require",
+          "line": 4,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/pricing.rb"
+          },
+          "spec": "./pricing"
+        },
+        {
+          "kind": "require",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/discountable.rb"
+          },
+          "spec": "./discountable"
+        }
+      ],
+      "lineCount": 60,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 21,
+          "kind": "class",
+          "lineCount": 17,
+          "name": "Rubyshop",
+          "startLine": 5
+        },
+        {
+          "endLine": 20,
+          "kind": "class",
+          "lineCount": 15,
+          "name": "Pricing",
+          "startLine": 6
+        },
+        {
+          "endLine": 11,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Pricing.vat",
+          "startLine": 9
+        },
+        {
+          "endLine": 15,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Pricing.with_vat",
+          "startLine": 13
+        },
+        {
+          "endLine": 19,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Pricing.round_to",
+          "startLine": 17
+        }
+      ],
+      "file": "lib/rubyshop/pricing.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/money.rb"
+          },
+          "spec": "./money"
+        }
+      ],
+      "lineCount": 21,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 34,
+          "kind": "class",
+          "lineCount": 28,
+          "name": "Rubyshop",
+          "startLine": 7
+        },
+        {
+          "endLine": 33,
+          "kind": "class",
+          "lineCount": 26,
+          "name": "Repository",
+          "startLine": 8
+        },
+        {
+          "endLine": 12,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Repository.initialize",
+          "startLine": 9
+        },
+        {
+          "endLine": 16,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Repository.save",
+          "startLine": 14
+        },
+        {
+          "endLine": 22,
+          "kind": "method",
+          "lineCount": 5,
+          "name": "Repository.load",
+          "startLine": 18
+        },
+        {
+          "endLine": 26,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Repository.default",
+          "startLine": 24
+        },
+        {
+          "endLine": 32,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Repository.path_for",
+          "startLine": 30
+        }
+      ],
+      "file": "lib/rubyshop/repository.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "pkg": "json",
+            "status": "external"
+          },
+          "spec": "json"
+        },
+        {
+          "kind": "require",
+          "line": 4,
+          "resolved": {
+            "pkg": "fileutils",
+            "status": "external"
+          },
+          "spec": "fileutils"
+        },
+        {
+          "kind": "require",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/order.rb"
+          },
+          "spec": "./order"
+        }
+      ],
+      "lineCount": 34,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 5,
+          "kind": "class",
+          "lineCount": 3,
+          "name": "Rubyshop",
+          "startLine": 3
+        }
+      ],
+      "file": "lib/rubyshop/version.rb",
+      "handler": "ruby",
+      "imports": [],
+      "lineCount": 5,
+      "parseError": false
+    },
+    {
+      "elements": [],
+      "file": "lib/tasks/shop.rake",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 1,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop.rb"
+          },
+          "spec": "rubyshop"
+        }
+      ],
+      "lineCount": 8,
+      "parseError": false
+    },
+    {
+      "elements": [],
+      "file": "rubyshop.gemspec",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/version.rb"
+          },
+          "spec": "./lib/rubyshop/version"
+        }
+      ],
+      "lineCount": 14,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 9,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "Rubyshop::Money › #+ › sums cents",
+          "startLine": 7
+        },
+        {
+          "endLine": 15,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "Rubyshop::Money › #zero? › is false for 1 euro",
+          "startLine": 13
+        },
+        {
+          "endLine": 20,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "Rubyshop::Money › formats",
+          "startLine": 18
+        }
+      ],
+      "file": "spec/rubyshop/money_spec.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 1,
+          "resolved": {
+            "status": "internal",
+            "target": "spec/spec_helper.rb"
+          },
+          "spec": "spec_helper"
+        }
+      ],
+      "lineCount": 21,
+      "parseError": false,
+      "testBlocks": [
+        {
+          "endLine": 21,
+          "kind": "describe",
+          "name": "Rubyshop::Money",
+          "startLine": 3
+        },
+        {
+          "endLine": 10,
+          "kind": "describe",
+          "name": "Rubyshop::Money › #+",
+          "startLine": 6
+        },
+        {
+          "endLine": 16,
+          "kind": "describe",
+          "name": "Rubyshop::Money › #zero?",
+          "startLine": 12
+        }
+      ]
+    },
+    {
+      "elements": [
+        {
+          "endLine": 14,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "Rubyshop::Order › #total › adds the lines and the VAT",
+          "startLine": 12
+        },
+        {
+          "endLine": 21,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "Rubyshop::Order › #total › when the order is empty › raises",
+          "startLine": 19
+        },
+        {
+          "endLine": 26,
+          "kind": "test",
+          "lineCount": 1,
+          "name": "Rubyshop::Order › .parse › expect(Rubyshop::Order.parse(\"a,1\").lines.size).to eq(1)",
+          "startLine": 26
+        },
+        {
+          "endLine": 32,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "Rubyshop::Order › #summary › reports the number of lines",
+          "startLine": 30
+        }
+      ],
+      "file": "spec/rubyshop/order_spec.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 1,
+          "resolved": {
+            "status": "internal",
+            "target": "spec/spec_helper.rb"
+          },
+          "spec": "spec_helper"
+        },
+        {
+          "kind": "require",
+          "line": 2,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/order.rb"
+          },
+          "spec": "rubyshop/order"
+        }
+      ],
+      "lineCount": 34,
+      "parseError": false,
+      "testBlocks": [
+        {
+          "endLine": 34,
+          "kind": "describe",
+          "name": "Rubyshop::Order",
+          "startLine": 4
+        },
+        {
+          "endLine": 9,
+          "kind": "beforeEach",
+          "name": "Rubyshop::Order",
+          "startLine": 9
+        },
+        {
+          "endLine": 23,
+          "kind": "describe",
+          "name": "Rubyshop::Order › #total",
+          "startLine": 11
+        },
+        {
+          "endLine": 22,
+          "kind": "describe",
+          "name": "Rubyshop::Order › #total › when the order is empty",
+          "startLine": 16
+        },
+        {
+          "endLine": 27,
+          "kind": "describe",
+          "name": "Rubyshop::Order › .parse",
+          "startLine": 25
+        },
+        {
+          "endLine": 33,
+          "kind": "describe",
+          "name": "Rubyshop::Order › #summary",
+          "startLine": 29
+        }
+      ]
+    },
+    {
+      "elements": [],
+      "file": "spec/spec_helper.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 1,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop.rb"
+          },
+          "spec": "rubyshop"
+        },
+        {
+          "kind": "require",
+          "line": 2,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/money.rb"
+          },
+          "spec": "rubyshop/money"
+        }
+      ],
+      "lineCount": 6,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 24,
+          "kind": "class",
+          "lineCount": 21,
+          "name": "MoneyTest",
+          "startLine": 4
+        },
+        {
+          "endLine": 7,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "MoneyTest.setup",
+          "startLine": 5
+        },
+        {
+          "endLine": 11,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "MoneyTest.test_zero",
+          "startLine": 9
+        },
+        {
+          "endLine": 15,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "MoneyTest.test_sum",
+          "startLine": 13
+        },
+        {
+          "endLine": 19,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "MoneyTest.test_unknown_currency",
+          "startLine": 17
+        },
+        {
+          "endLine": 23,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "MoneyTest.helper_not_a_test",
+          "startLine": 21
+        }
+      ],
+      "file": "test/money_test.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 1,
+          "resolved": {
+            "status": "internal",
+            "target": "test/test_helper.rb"
+          },
+          "spec": "./test_helper"
+        },
+        {
+          "kind": "require",
+          "line": 2,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/money.rb"
+          },
+          "spec": "rubyshop/money"
+        }
+      ],
+      "lineCount": 24,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 18,
+          "kind": "class",
+          "lineCount": 14,
+          "name": "PricingTest",
+          "startLine": 5
+        },
+        {
+          "endLine": 9,
+          "kind": "test",
+          "lineCount": 4,
+          "name": "PricingTest.test_adds_twenty_percent_VAT",
+          "startLine": 6
+        },
+        {
+          "endLine": 13,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "PricingTest.test_rounds_down_to_a_step",
+          "startLine": 11
+        },
+        {
+          "endLine": 17,
+          "kind": "test",
+          "lineCount": 3,
+          "name": "PricingTest.test_vat_of_zero",
+          "startLine": 15
+        }
+      ],
+      "file": "test/pricing_test.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 1,
+          "resolved": {
+            "status": "internal",
+            "target": "test/test_helper.rb"
+          },
+          "spec": "./test_helper"
+        },
+        {
+          "kind": "require",
+          "line": 2,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/pricing.rb"
+          },
+          "spec": "rubyshop/pricing"
+        },
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop/money.rb"
+          },
+          "spec": "rubyshop/money"
+        }
+      ],
+      "lineCount": 18,
+      "parseError": false
+    },
+    {
+      "elements": [],
+      "file": "test/test_helper.rb",
+      "handler": "ruby",
+      "imports": [
+        {
+          "kind": "require",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/rubyshop.rb"
+          },
+          "spec": "rubyshop"
+        },
+        {
+          "kind": "require",
+          "line": 4,
+          "resolved": {
+            "pkg": "minitest",
+            "status": "external"
+          },
+          "spec": "minitest/autorun"
+        }
+      ],
+      "lineCount": 4,
+      "parseError": false
+    }
+  ],
+  "languages": [
+    "ruby"
+  ]
+}

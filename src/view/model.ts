@@ -10,6 +10,7 @@ import {
   Plan,
   PlanElement,
   Ownership,
+  OwnershipConflict,
   ViewEdge,
   FileEdge,
   ViewFile,
@@ -26,11 +27,11 @@ import { extractClaims, resolveOwnership, isClaimModePlan, claimMatches, SPECIFI
 import { mapNodeToElement } from '../c4/applyLayout';
 import { UID_KEY } from '../util/uid';
 import { FOUNDATION_ROLE } from '../constants';
-import { actorHolding, containerFqnOf, isOutsideElement, matchPlanComponents } from '../plan/standIn';
+import { actorHolding, containerFqnOf, containerLinkMatches, isOutsideElement, matchPlanComponents, ScannedContainerIndex, scannedContainerFor } from '../plan/standIn';
 import { isArchBox, isMapActor } from '../plan/kinds';
-import { declaredOrder, isSharedSubregion, planById, subregionOf, subregionsOf } from '../plan/layers';
+import { declaredOrder, isSharedSubregion, planById, subregionOf, subregionsByParent, subregionsOf } from '../plan/layers';
 import { extractPlannedCode, resolvePlannedParent, type ParentCtx, type PlannedCode } from '../plan/plannedElements';
-import { readFileLines, sliceLines, componentHistoryReader } from './source';
+import { readFileLines, linesOfText, createSnippetReader, isMinifiedText, componentHistoryReader } from './source';
 import { testIndexOf } from '../c4/testAttach';
 import { attachViewTests } from './viewTests';
 import type { RunnerOf } from '../languages/testRunner';
@@ -94,11 +95,12 @@ function attachSavedLayouts(root: ViewNode, plan: Plan, only?: (kind: ViewKind) 
  * mode a scanned component has a folder id, not a plan fqn, so `mapNodeToElement` finds nothing; the
  * plan component it stands for (`standIns`: scanned node id -> plan element, from attachPlanOnlyNodes)
  * gives its uid, so a link to that plan component resolves to the box that is drawn (P16-B17b).
+ * b1194: folder mode passes `byLink` (containerLinkMatches): a scanned container gets the uid of the plan container linking its folder.
  */
-function attachUids(root: ViewNode, plan: Plan, standIns: Map<string, PlanElement> = new Map()): void {
+function attachUids(root: ViewNode, plan: Plan, standIns: Map<string, PlanElement> = new Map(), byLink?: ReadonlyMap<string, string>): void {
   forEachNode(root, (n) => {
     if (isArchBox(n.kind) || isMapActor(n.kind)) {
-      const m = mapNodeToElement(plan, planLookupId(n), n.kind);
+      const m = mapNodeToElement(plan, planLookupId(n), n.kind, byLink);
       const el = 'element' in m ? m.element : n.kind === 'component' ? standIns.get(n.id) : undefined;
       if (el) {
         const v = el.metadata?.[UID_KEY];
@@ -210,6 +212,9 @@ function isUnknownPlanRoot(el: PlanElement): boolean {
  * attachPlanBlocks (`mapNodeToElement`). A subregion gets its 'plan' origin when markSubregions builds it.
  */
 function attachOrigins(root: ViewNode, snapshot: Snapshot, plan: Plan | null): void {
+  // b1187: the first snapshot container / component of an id (was a scan of the snapshot list per node)
+  const scannedContainer = firstById(snapshot.containers);
+  const scannedComponent = firstById(snapshot.components);
   forEachNode(root, (n) => {
     // b837: another plan system (isOutsideNode) is no code of ours: it keeps the 'plan' origin planOnlyNode gave it
     if ((n.kind === 'system' && !isOutsideNode(n)) || n.kind === 'container' || n.kind === 'component') {
@@ -222,8 +227,8 @@ function attachOrigins(root: ViewNode, snapshot: Snapshot, plan: Plan | null): v
       if (n.kind === 'container') {
         // P14-T5b: a merged plan root_files node stands for the scanned `_root` container too
         const scanned =
-          snapshot.containers.find((c) => c.id === n.id) ??
-          (element && isUnknownPlanRoot(element) ? snapshot.containers.find((c) => c.id === ROOT_CONTAINER_ID) : undefined);
+          scannedContainer.get(n.id) ??
+          (element && isUnknownPlanRoot(element) ? scannedContainer.get(ROOT_CONTAINER_ID) : undefined);
         if (scanned) {
           const side: ViewOrigin = { kind: element ? 'both' : 'scanned', folder: scanned.path };
           if (scanned.manifest) side.manifest = scanned.manifest;
@@ -233,7 +238,7 @@ function attachOrigins(root: ViewNode, snapshot: Snapshot, plan: Plan | null): v
         } else if (planSide) origin = { kind: 'plan', ...planSide };
       } else if (n.kind === 'component') {
         // A claim component is scanned only when it owns files (buildClaimComponent fills `files` from fileOwnerMap).
-        const comp = snapshot.components.find((c) => c.id === n.id);
+        const comp = scannedComponent.get(n.id);
         const scannedSide = comp && (comp.mode !== 'claim' || comp.files.length > 0);
         if (element && scannedSide && comp) origin = { kind: 'both', folder: comp.path, ...(planSide ?? {}) };
         else if (element && planSide) origin = { kind: 'plan', ...planSide };
@@ -247,6 +252,13 @@ function attachOrigins(root: ViewNode, snapshot: Snapshot, plan: Plan | null): v
       }
     }
   });
+}
+
+/** b1187: id -> the first item with that id (what list.find((x) => x.id === id) returns). */
+function firstById<T extends { id: string }>(list: T[]): Map<string, T> {
+  const out = new Map<string, T>();
+  for (const x of list) if (!out.has(x.id)) out.set(x.id, x);
+  return out;
 }
 
 /**
@@ -320,7 +332,8 @@ function buildContextRoot(system: ViewNode, plan: Plan, held: ViewNode[] = [], o
   if (outside.length === 0) return system;
   const id = taken.has(CONTEXT_ROOT_ID) || planById(plan).has(CONTEXT_ROOT_ID) ? CONTEXT_ROOT_ID + SYSTEM_ID_QUALIFIER : CONTEXT_ROOT_ID;
   // C1 A1 (b828) + b837: persons, our system, the other systems, then the externals; plan order inside each group (not
-  // sortNodes). Ours stays the first system child (arrangeOutside holderSystem, camera.js openness).
+  // sortNodes). Ours stays the first system child (arrangeOutside holderSystem/holderSystems: the layout anchor at the
+  // origin; viewer/edit.js isRowSystem). camera.js opens every own system at the C1 Fit, not only ours (p42 L2).
   const group = (n: ViewNode): number => (n.kind === 'person' ? 0 : n.kind === 'system' ? 1 : 2);
   const children = [...outside.filter((n) => group(n) === 0), system, ...outside.filter((n) => group(n) === 1), ...outside.filter((n) => group(n) === 2)];
   log('view-model', 'context holder', { id, system: system.id, order: children.map((c) => c.id), held: held.length });
@@ -347,7 +360,7 @@ function sumWeights(nodes: ViewNode[]): number {
 /**
  * P14-T44a, folder mode only (claim mode unions containers itself, see buildClaimModeContainers): a plan
  * container or component that matches no scanned node is added, so a greenfield plan shows on the map.
- * Container match: same rule as buildClaimModeContainers (exact id, else localId). Component match: exact
+ * Container match: scannedContainerFor, as buildClaimModeContainers (exact id, else localId, else the generated c4Id, b1174). Component match: exact
  * fqn, and (P14-T44c-a) a component that already stands for a scanned component is skipped, see matchPlanComponents.
  * A component goes under its plan container when that container is a node, else directly under the
  * system. Parent weights are NOT recomputed: plan-only nodes weigh 1 and do not change existing sums.
@@ -355,8 +368,10 @@ function sumWeights(nodes: ViewNode[]): number {
  * C1-CTX: `root` = the map root (the context node when the plan has actors), `system` = our system node. b328 EXT-2a:
  * a container an actor holds (actorHolding) is never matched to a scanned one; it goes under its actor's node.
  * b837: with `ownSystem`, a container of another plan system is held the same way and goes under that system's node.
+ * b1194: `byLink` (containerLinkMatches) adds the folder link step: a plan container named apart from the scanned one but
+ * linking its folder ('tauri (core crate)' -> crates/tauri/, scanned 'Tauri') is that scanned node, not a plan-only twin.
  */
-function attachPlanOnlyNodes(root: ViewNode, system: ViewNode, plan: Plan, components: { id: string; path: string }[], ownSystem: string | null = null): Map<string, PlanElement> {
+function attachPlanOnlyNodes(root: ViewNode, system: ViewNode, plan: Plan, components: { id: string; path: string }[], ownSystem: string | null = null, byLink?: ReadonlyMap<string, string>): Map<string, PlanElement> {
   const taken = collectIds([root]);
   const scanned = system.children.filter((n) => n.kind === 'container');
   const containerByFqn = new Map<string, ViewNode>();
@@ -367,7 +382,8 @@ function attachPlanOnlyNodes(root: ViewNode, system: ViewNode, plan: Plan, compo
     if (el.kind !== 'container') continue;
     // b328 EXT-2a + b837: a container an actor or another system holds is never a scanned one; it goes under its holder's node (C1-CTX)
     const holderId = actorHolding(plan, el.id, ownSystem);
-    const match = holderId !== null ? undefined : scanned.find((c) => c.id === el.id) ?? scanned.find((c) => c.id === localId(el.id));
+    const matchId = holderId !== null ? null : scannedContainerFor(el.id, scanned.map((c) => c.id), byLink);   // b1174 + b1194: the one rule (generated ids, folder links)
+    const match = matchId === null ? undefined : scanned.find((c) => c.id === matchId);
     if (match) {
       containerByFqn.set(el.id, match);
       continue;
@@ -421,13 +437,14 @@ function attachPlanOnlyNodes(root: ViewNode, system: ViewNode, plan: Plan, compo
  * A container without subregions is left untouched. A component node's plan element: the plan component it stands for
  * (folder mode, standIns), else the node id read as an fqn (claim mode and plan-only components).
  */
-function markSubregions(root: ViewNode, plan: Plan, standIns: Map<string, PlanElement> = new Map()): void {
+function markSubregions(root: ViewNode, plan: Plan, standIns: Map<string, PlanElement> = new Map(), byLink?: ReadonlyMap<string, string>): void {
   const byId = planById(plan);
+  const groups = subregionsByParent(plan);   // b1187: one pass, not one scan of plan.elements per container
   forEachNode(root, (container) => {   // C1-CTX: every container node (our system's, and those an external holds)
     if (container.kind !== 'container') return;
-    const m = mapNodeToElement(plan, container.id, 'container');
+    const m = mapNodeToElement(plan, container.id, 'container', byLink);   // b1194: folder mode, a container linked by folder
     if (!('element' in m)) return;
-    const subregions = subregionsOf(plan, m.element.id);
+    const subregions = subregionsOf(plan, m.element.id, groups);
     if (subregions.length === 0) return;
     const frames = subregions.map((el) => (isSharedSubregion(el) ? { ...planBox('subregion', el, false), sharedColumn: true as const } : planBox('subregion', el, false)));
     const known = new Set(subregions.map((el) => el.id));
@@ -618,10 +635,12 @@ function attachContainerMeta(root: ViewNode, plan: Plan): void {
  * component is counted once, under its most specific claim (first in file order on a tie), so the
  * counts sum to the component's owned-function total.
  */
-function buildClaimEntries(componentId: string, claims: Claim[], ownership: Ownership | null): NonNullable<ViewNode['claims']> {
+function buildClaimEntries(
+  componentId: string, claims: Claim[], ownership: Ownership | null, lookups?: OwnerLookups,
+): NonNullable<ViewNode['claims']> {
   const counts = new Array<number>(claims.length).fill(0);
   if (ownership) {
-    for (const [key, ownerId] of Object.entries(ownership.owner)) {
+    for (const [key, ownerId] of lookups ? lookups.ownedBy.get(componentId) ?? [] : Object.entries(ownership.owner)) {
       if (ownerId !== componentId) continue;
       const hash = key.indexOf('#');
       const file = key.slice(0, hash);
@@ -649,13 +668,39 @@ function buildClaimEntries(componentId: string, claims: Claim[], ownership: Owne
  * P13-T2c / Decision 9: every OwnershipConflict naming `componentId` as a loser, as
  * {path, fn, lostTo}. Empty array when it never lost (caller omits the field).
  */
-function buildLostClaims(componentId: string, ownership: Ownership | null): NonNullable<ViewNode['lostClaims']> {
+function buildLostClaims(componentId: string, ownership: Ownership | null, lookups?: OwnerLookups): NonNullable<ViewNode['lostClaims']> {
   if (!ownership) return [];
-  const lost = ownership.conflicts
-    .filter((c) => c.losers.includes(componentId))
+  const lost = (lookups ? lookups.lostBy.get(componentId) ?? [] : ownership.conflicts.filter((c) => c.losers.includes(componentId)))
     .map((c) => ({ path: c.file, fn: c.fn, lostTo: c.winner }));
   if (lost.length > 0) log('view-model', 'lost claims', { componentId, count: lost.length });
   return lost;
+}
+
+/**
+ * b1187: Ownership read per owner, built once per view model (buildClaimEntries, buildLostClaims and buildSliceNodes scanned
+ * every owned function, conflict and file per component). ownedBy = owner id -> its Ownership.owner entries in
+ * Object.entries order; lostBy = loser id -> the conflicts naming it, in conflict order; testFiles = role-test files.
+ */
+interface OwnerLookups {
+  ownedBy: Map<string, Array<[string, string]>>;
+  lostBy: Map<string, OwnershipConflict[]>;
+  testFiles: Set<string>;
+}
+
+function ownerLookups(ownership: Ownership, files: SnapshotFile[]): OwnerLookups {
+  const ownedBy = new Map<string, Array<[string, string]>>();
+  for (const entry of Object.entries(ownership.owner)) {
+    const list = ownedBy.get(entry[1]);
+    if (list) list.push(entry); else ownedBy.set(entry[1], [entry]);
+  }
+  const lostBy = new Map<string, OwnershipConflict[]>();
+  for (const c of ownership.conflicts) {
+    for (const loser of new Set(c.losers)) {
+      const list = lostBy.get(loser);
+      if (list) list.push(c); else lostBy.set(loser, [c]);
+    }
+  }
+  return { ownedBy, lostBy, testFiles: new Set(files.filter((f) => f.role === 'test').map((f) => f.file)) };
 }
 
 /**
@@ -695,6 +740,12 @@ export interface BuildViewModelOptions {
    * (query/elements.ts getModel), so the CLI and MCP outputs keep the repo name as the system title.
    */
   planTitle?: boolean;
+  /**
+   * b574: a file's text as the scan read it (repo-relative path), undefined when not kept: the code snippets are cut from
+   * it instead of reading the file again (a second read of every file; on 50k files a read of each misses the OS caches).
+   * Absent or undefined for a file: the file is read from disk (readFileLines).
+   */
+  sourceText?: (file: string) => string | undefined;
 }
 
 export function buildViewModel(
@@ -715,6 +766,11 @@ export function buildViewModel(
   const repoRoot = snapshot.meta.repoPath;
   // Phase 29 T5: one `git log --follow` per distinct component source file in this build (many components share one).
   const historyOf = componentHistoryReader(repoRoot);
+  // b574: the lines of a file for its code snippets: the text the scan read when the caller kept it, else a read
+  const linesOf = (file: string): string[] | null => {
+    const text = opts.sourceText?.(file);
+    return text !== undefined ? linesOfText(text) : readFileLines(repoRoot, file);
+  };
 
   // Build the element and file nodes
   const fileNodeMap = new Map<string, ViewNode>();
@@ -724,12 +780,12 @@ export function buildViewModel(
   // element node); its cases hang on the c-items they test (ViewNode.tests) and it stays in the Files tab.
   for (const file of snapshot.files) {
     if (file.role === 'test') continue;
-    const fileElements = buildFileElements(file, fileNodeMap, elementNodeMap, repoRoot);
+    const { children: fileElements, minified } = buildFileElements(file, fileNodeMap, elementNodeMap, linesOf);
     const fileNode: ViewNode = {
       id: file.file,
       kind: 'file',
       name: file.file.split('/').pop() || file.file,
-      detail: formatLineCount(file.lineCount),
+      detail: formatLineCount(file.lineCount) + (minified ? ' · minified' : ''),
       weight: file.lineCount || 1,
       children: fileElements,
       x: 0,
@@ -739,6 +795,7 @@ export function buildViewModel(
       file: file.file,
       callsAvailable: false,
       ...(file.fileOnly ? { fileOnly: true as const } : {}), // P14-T29a
+      ...(minified ? { minified: true as const } : {}), // b1176
     };
     fileNodeMap.set(file.file, fileNode);
     log('view-model', 'file node', { id: fileNode.id, weight: fileNode.weight, children: fileElements.length });
@@ -764,20 +821,21 @@ export function buildViewModel(
   const claimMode = !!plan && isClaimModePlan(plan);
   const ownership: Ownership | null =
     claimMode && plan ? resolveOwnership(extractClaims(plan), snapshot.files, snapshot.fileEdges) : null;
+  const lookups = ownership ? ownerLookups(ownership, snapshot.files) : undefined;   // b1187: once, not per component
 
   // Build component nodes
   const componentNodeMap = new Map<string, ViewNode>();
   for (const component of snapshot.components) {
     const children =
       component.mode === 'claim' && ownership
-        ? buildSliceNodes(component.id, ownership, elementNodeMap, snapshot.files)
+        ? buildSliceNodes(component.id, ownership, elementNodeMap, snapshot.files, lookups)
         : sortNodes(component.files.map((f) => fileNodeMap.get(f)).filter(Boolean) as ViewNode[]);
     const compWeight = children.reduce((s, n) => s + n.weight, 0) || 1;
     // claims/source/history are claim-mode only (same `component.mode === 'claim'` gate used for
     // `children` above, mirroring Phase 6's established mode-gating pattern) -- folder-mode
     // components have no .c4 source, so these fields stay undefined for them.
     const isClaimModeComponent = component.mode === 'claim';
-    const lostClaims = isClaimModeComponent ? buildLostClaims(component.id, ownership) : [];
+    const lostClaims = isClaimModeComponent ? buildLostClaims(component.id, ownership, lookups) : [];
     const compMeta = isClaimModeComponent ? pickMeta(component.meta) : undefined;
     // P14-T38b: subtitle lists every distinct link path in plan order, joined with ' + ' (shows all links,
     // no count). component.path stays the first claim's path because model.ts origin lookups read it.
@@ -797,7 +855,7 @@ export function buildViewModel(
       h: 0,
       callsAvailable: false,
       ...(isClaimModeComponent && component.claims
-        ? { claims: buildClaimEntries(component.id, component.claims, ownership) }
+        ? { claims: buildClaimEntries(component.id, component.claims, ownership, lookups) }
         : {}),
       ...(lostClaims.length > 0 ? { lostClaims } : {}),
       ...(isClaimModeComponent && compMeta ? { meta: compMeta } : {}),
@@ -880,11 +938,14 @@ export function buildViewModel(
   // P14-T44a: plan-only nodes exist only after `model` is built, so edges and relations are redone here (EXT-1: plan-only
   // containers/components are linkable). Folder mode: plan ids (generate-c4: c4pm.c4pm.mcp) differ from scan ids
   // (c4pm/mcp), so relations name the scanned node through the stand-in map (empty when no component stands in).
+  // b1194: folder mode, the container folder link step of the one rule (claim mode: b933 planContainerOfFound merges those)
+  const byLink = !claimMode && plan ? containerLinkMatches(plan, snapshot.containers, ownSystem) : undefined;
   const standIns =
-    !claimMode && plan ? attachPlanOnlyNodes(rootNode, systemNode, plan, snapshot.components.map((c) => ({ id: c.id, path: c.path })), ownSystem) : undefined;
+    !claimMode && plan ? attachPlanOnlyNodes(rootNode, systemNode, plan, snapshot.components.map((c) => ({ id: c.id, path: c.path })), ownSystem, byLink) : undefined;
   if (plan && standIns) {
-    markSubregions(rootNode, plan, standIns); // Phase 28 LK-G: folder mode, after the plan-only components exist
+    markSubregions(rootNode, plan, standIns, byLink); // Phase 28 LK-G: folder mode, after the plan-only components exist
     const alias = new Map([...standIns].map(([scannedId, el]) => [el.id, scannedId] as const));
+    for (const [fqn, scannedId] of byLink ?? []) if (!alias.has(fqn)) alias.set(fqn, scannedId);   // b1194: a container linked by folder
     model.edges = finalizeEdges(snapshot.componentEdges, plan, rootNode, alias);
     model.relations = buildRelations(plan, rootNode, alias);
   }
@@ -896,7 +957,7 @@ export function buildViewModel(
   else if (plan) attachSavedLayouts(rootNode, plan, (k) => k === 'subregion'); // SR2 (b457, Q6): folder mode, a subregion's saved frame
   if (claimMode && plan && planTexts) attachPlanBlocks(rootNode, plan, planTexts); // P13-T2b
   attachOrigins(rootNode, snapshot, claimMode && plan ? plan : null); // P14-T4a
-  if (plan) attachUids(rootNode, plan, standIns); // P14-T8 (any plan, not only claim mode); P16-B17b stand-ins
+  if (plan) attachUids(rootNode, plan, standIns, byLink); // P14-T8 (any plan, not only claim mode); P16-B17b stand-ins; b1194 folder links
   if (standIns) attachStandInPlan(rootNode, standIns); // B14: folder mode, the plan's title/status/id on the scanned node
   if (plan) attachFoundation(rootNode, plan, model.edges, standIns); // b908
   if (opts.tests) {
@@ -1210,6 +1271,9 @@ function finalizeEdges(scanned: ViewEdge[], claimPlan: Plan | null, root: ViewNo
     const { actors, outside } = collectOutsideIds(root);
     const resolve = makeEndpointResolver(linkable, collectContainerIds(root), alias, collectPlanOnlyIds(root), actors);
     const seenPlan = new Set<string>();
+    // b1187: from/to -> the first edge with that pair (was one scan of the edge list per relation)
+    const edgeOf = new Map<string, ViewEdge>();
+    for (const e of edges) { const k = `${e.from}\u0000${e.to}`; if (!edgeOf.has(k)) edgeOf.set(k, e); }
     const labelsOf = new Map<ViewEdge, string[]>();   // C1 D1 (b835): an edge with an outside end -> its relations' labels
     for (const rel of claimPlan.relations) {
       const from = resolve(rel.from);
@@ -1219,11 +1283,11 @@ function finalizeEdges(scanned: ViewEdge[], claimPlan: Plan | null, root: ViewNo
         continue;
       }
       const key = `${from}\u0000${to}`;
-      let edge = edges.find((e) => e.from === from && e.to === to);
+      let edge = edgeOf.get(key);
       if (!seenPlan.has(key)) {
         seenPlan.add(key);
         if (edge) edge.weight += 1;
-        else edges.push((edge = { from, to, weight: 1 }));
+        else { edges.push((edge = { from, to, weight: 1 })); edgeOf.set(key, edge); }
       }
       // C1 D1 (b835): a relation with a person or external (or what one holds) at either end carries its plan label; every
       // distinct label of the pair is kept, in plan order. Relations inside the system stay unlabelled (C2/C3 unchanged, Q3).
@@ -1313,7 +1377,7 @@ function buildFolderModeContainers(
 
 /**
  * Phase 34 F1 (b933): the plan container a scanned (manifest) container stands for, else null. It is the one container
- * element (not held by an actor, b837) that links the scanned folder (`link .../WebService/`, or a path inside it) or has
+ * element (not held by an actor, b837) that links the scanned folder (`link .../services/api/`, or a path inside it) or has
  * a component with a link inside it. Several plan containers match, or none: null (the caller keeps the scanned box).
  * A scanned container at the repo root ('.') never matches: every link is inside it.
  */
@@ -1333,6 +1397,14 @@ function planContainerOfFound(plan: Plan, found: Container, ownSystem: string | 
     if (plan.elements.some((e) => e.id === containerId && e.kind === 'container')) matches.add(containerId);
   }
   return matches.size === 1 ? Array.from(matches)[0] : null;
+}
+
+/** b1187: two ascending index lists merged into one ascending list (disjoint: they come from different containerIds). */
+function mergeSorted(a: number[], b: number[]): number[] {
+  const out: number[] = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) out.push(j >= b.length || (i < a.length && a[i] < b[j]) ? a[i++] : b[j++]);
+  return out;
 }
 
 /**
@@ -1362,6 +1434,13 @@ function buildClaimModeContainers(
   for (const container of snapshot.containers) {
     slots.set(container.id, { container });
   }
+  // b1206: the slot ids, indexed for the one container rule (a scannedContainerFor scan per plan container was quadratic);
+  // setSlot keeps it in step with the slots
+  const index = new ScannedContainerIndex(slots.keys());
+  const setSlot = (id: string, slot: Slot): void => {
+    if (!slots.has(id)) index.add(id);
+    slots.set(id, slot);
+  };
 
   for (const el of plan.elements) {
     if (el.kind !== 'container') continue;
@@ -1369,29 +1448,29 @@ function buildClaimModeContainers(
     // slot, keyed by its fqn. buildViewModel moves its node under the actor (buildContextRoot). b837: or another plan system.
     if (actorHolding(plan, el.id, ownSystem) !== null) {
       if (slots.has(el.id)) log('view-model', 'held container skipped: id already a scanned container', { id: el.id });
-      else slots.set(el.id, { planEl: el });
+      else setSlot(el.id, { planEl: el });
       continue;
     }
-    const lid = localId(el.id);
-    const key = slots.has(el.id) ? el.id : slots.has(lid) ? lid : el.id;
+    const found = index.find(el.id);   // b1174: the one container rule (exact, localId, generated c4Id); b1206: indexed
+    const key = found ?? el.id;
     // P14-T5b: plan `root_files` (technology 'Unknown', born from generate-c4's _root mapping) and
     // the scanned `_root` fallback are the same box. Merged node keeps the PLAN id; `_root` stays
     // the snapshot container id.
     const rootSlot = slots.get(ROOT_CONTAINER_ID);
     if (
-      key === el.id &&
-      !slots.has(key) &&
-      isUnknownPlanRoot(el) &&
+      // b1174: a plan container whose generated id is the scanned _root's (root_files) merges the same way, any technology
+      (found === ROOT_CONTAINER_ID || (found === null && isUnknownPlanRoot(el))) &&
       rootSlot &&
       !rootSlot.planEl
     ) {
       slots.delete(ROOT_CONTAINER_ID);
-      slots.set(el.id, { container: rootSlot.container, planEl: el });
+      index.delete(ROOT_CONTAINER_ID);
+      setSlot(el.id, { container: rootSlot.container, planEl: el });
       log('view-model', 'root merged', { planId: el.id, scannedId: ROOT_CONTAINER_ID });
       continue;
     }
     const existing = slots.get(key);
-    slots.set(key, { container: existing?.container, planEl: el });
+    setSlot(key, { container: existing?.container, planEl: el });
   }
 
   // Phase 34 F1 (b933): a scanned container no plan container matched by id is the box of the plan container that links its
@@ -1404,11 +1483,19 @@ function buildClaimModeContainers(
     log('view-model', 'scanned container merged into plan container', { scannedId: id, planId: target });
   }
 
+  // b1187: snapshot components by containerId, in snapshot order (was a scan of every component per slot)
+  const compIndex = new Map<string, number[]>();
+  snapshot.components.forEach((c, i) => {
+    const list = compIndex.get(c.containerId);
+    if (list) list.push(i); else compIndex.set(c.containerId, [i]);
+  });
   const containerNodeMap = new Map<string, ViewNode>();
   for (const [id, slot] of slots) {
-    const containerComps = snapshot.components
-      .filter((c) => c.containerId === id || (slot.container !== undefined && c.containerId === slot.container.id))
-      .map((c) => componentNodeMap.get(c.id))
+    const at = compIndex.get(id) ?? [];
+    const other = slot.container !== undefined && slot.container.id !== id ? compIndex.get(slot.container.id) ?? [] : [];
+    const picked = other.length === 0 ? at : mergeSorted(at, other);
+    const containerComps = picked
+      .map((i) => componentNodeMap.get(snapshot.components[i].id))
       .filter(Boolean) as ViewNode[];
     // Phase 34 F1: a scanned container with no parsed code that no plan element stands for is not drawn.
     if (!slot.planEl && containerComps.length === 0) {
@@ -1450,12 +1537,13 @@ function buildSliceNodes(
   componentId: string,
   ownership: Ownership,
   elementNodeMap: Map<string, ViewNode>,
-  files: SnapshotFile[] = []
+  files: SnapshotFile[] = [],
+  lookups?: OwnerLookups,
 ): ViewNode[] {
   // Phase 26 (D8): a role-test file is never a slice, even when a claim covers it (its cases are ViewNode.tests).
-  const testFiles = new Set(files.filter((f) => f.role === 'test').map((f) => f.file));
+  const testFiles = lookups?.testFiles ?? new Set(files.filter((f) => f.role === 'test').map((f) => f.file));
   const ownedByFile = new Map<string, string[]>();
-  for (const [key, ownerId] of Object.entries(ownership.owner)) {
+  for (const [key, ownerId] of lookups ? lookups.ownedBy.get(componentId) ?? [] : Object.entries(ownership.owner)) {
     if (ownerId !== componentId) continue;
     const file = key.slice(0, key.indexOf('#'));
     if (testFiles.has(file)) continue;
@@ -1653,15 +1741,28 @@ function buildFileElements(
   file: SnapshotFile,
   fileNodeMap: Map<string, ViewNode>,
   elementNodeMap: Map<string, ViewNode>,
-  repoRoot: string,
-): ViewNode[] {
+  linesOf: (file: string) => string[] | null,
+): { children: ViewNode[]; minified: boolean } {
   // Read the file once for all its code snippets (b585: a read per function kept one copy
-  // of the file alive per function, memory quadratic in the file size).
-  const lines = file.elements.length > 0 ? readFileLines(repoRoot, file.file) : null;
+  // of the file alive per function, memory quadratic in the file size). b574: linesOf, the scan's text when kept.
+  const lines = file.elements.length > 0 ? linesOf(file.file) : null;
   const elementsByName = new Map<string, CodeElement>();
   for (const elem of file.elements) {
     elementsByName.set(elem.name, elem);
   }
+  // b1176: snippets cut long lines to a window around the element's name; nth tells same-named elements on one line apart.
+  const shortName = (name: string): string => name.split('.').pop() || name;
+  const nthOnLine = new Map<CodeElement, number>();
+  const seenOnLine = new Map<string, number>();
+  for (const elem of file.elements) {
+    const key = `${elem.startLine}\u0000${shortName(elem.name)}`;
+    const n = seenOnLine.get(key) ?? 0;
+    nthOnLine.set(elem, n);
+    seenOnLine.set(key, n + 1);
+  }
+  const readSnippet = createSnippetReader(lines, file.elements.map((e) => shortName(e.name)));
+  const snippetOf = (elem: CodeElement): string[] =>
+    readSnippet(elem.startLine, elem.endLine, shortName(elem.name), nthOnLine.get(elem) ?? 0);
 
   // First, create nodes for all elements
   const allElementNodes: ViewNode[] = [];
@@ -1692,7 +1793,7 @@ function buildFileElements(
       ...(elem.stub && { stub: elem.stub }),
       // 'class' nodes are a grouping container (their methods carry the actual code); only
       // function-kind top-level elements get a `code` snippet here.
-      ...(elem.kind !== 'class' ? { code: sliceLines(lines, elem.startLine, elem.endLine) } : {}),
+      ...(elem.kind !== 'class' ? { code: snippetOf(elem) } : {}),
     };
 
     // If this is a class, add its methods as children
@@ -1716,7 +1817,7 @@ function buildFileElements(
             line: potentialMethod.startLine,
             endLine: potentialMethod.endLine,
             callsAvailable: false,
-            code: sliceLines(lines, potentialMethod.startLine, potentialMethod.endLine),
+            code: snippetOf(potentialMethod),
             ...(potentialMethod.stub && { stub: potentialMethod.stub }),
           };
           classMethods.push(methodNode);
@@ -1730,7 +1831,7 @@ function buildFileElements(
     elementNodeMap.set(elementNode.id, elementNode);
   }
 
-  return sortNodes(allElementNodes);
+  return { children: sortNodes(allElementNodes), minified: isMinifiedText(lines) };
 }
 
 /**

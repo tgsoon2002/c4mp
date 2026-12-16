@@ -59,7 +59,7 @@
     if (relation !== 'own') {
       if (home) {
         const btn = document.createElement('button');
-        btn.className = 'pn-rel-target';
+        btn.className = 'pn-rel-target ui-link';
         btn.title = home.id;
         btn.textContent = home.name;
         btn.onclick = () => { console.debug(PANEL_TAG, 'test home click', { test: c.id, id: home.id }); goTo(home.id); };
@@ -76,6 +76,7 @@
       const run = document.createElement('div');
       run.className = 'pn-test-run';
       const code = document.createElement('code');
+      code.className = 'ui-ellipsis';
       code.textContent = cmd;
       code.title = cmd;
       run.appendChild(code);
@@ -173,6 +174,7 @@
     chainIds.forEach((id, i) => {
       const n = findNodeById(root(), id);
       const btn = document.createElement('button');
+      btn.className = 'ui-link';
       btn.textContent = n ? (n.kind === 'function' || n.kind === 'method' ? n.name + '()' : n.name) : esc(id);
       btn.onclick = () => goTo(id);
       trace.appendChild(btn);

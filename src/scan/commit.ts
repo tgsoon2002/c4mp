@@ -9,6 +9,7 @@ import { readRepoIdentity } from '../history/meta';
 import { ensureInternalDirFor, tryResolveProject } from '../outputs';
 import { openProject } from './project';
 import type { ProjectPaths } from '../types';
+import { errorText } from '../util/text';
 
 /**
  * The git events the hooks record: one commit (HEAD), or a merge or pull (its result HEAD, plus the state before it,
@@ -75,7 +76,7 @@ export function recordCommit(repoRoot: string, kind: CommitKind, opts: RecordCom
       try {
         record.drift = writeMergeDiff(repoRoot, store, project, opts.origHead, headSha ?? head);
       } catch (err) {
-        record.driftError = err instanceof Error ? err.message : String(err);
+        record.driftError = errorText(err);
       }
     }
   }

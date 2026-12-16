@@ -1,5 +1,3 @@
-import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { parsePlanTexts } from '../src/plan/parser';
 import { buildStorageState } from '../src/storage/storageState';
@@ -9,9 +7,10 @@ import { unplannedStorage } from '../src/query/unplannedStorage';
 import { listStoreFiles } from '../src/schema/storeScan';
 import type { PlanElement } from '../src/types';
 import type { Field } from '../src/schema/types';
+import { tmpDir } from './helpers/tmp';
+import { fixture, copyFixtureInto } from './helpers/fixtures';
 
 // STOR-2 (b334): the storage state, fieldDiff and the SQL type normalizer.
-const FIX = path.join(__dirname, 'fixtures');
 
 const planOf = (root: string, storeBody: string, extra = '') =>
   parsePlanTexts(root, new Map([['a.c4', `model {\n  app = system 'App' {\n    api = container 'Api' {\n      s = store 'S' { ${storeBody} }\n${extra}\n    }\n  }\n}\n`]]));
@@ -84,11 +83,10 @@ describe('buildStorageState', () => {
   let root: string;
   beforeAll(() => {
     // A Drizzle schema and its own SQL migrations in one repo: both readers serve postgres and both find files.
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'c4pm-storagestate-'));
-    fs.cpSync(path.join(FIX, 'schema-drizzle', 'db', 'schema'), path.join(root, 'db', 'schema'), { recursive: true });
-    fs.cpSync(path.join(FIX, 'schema-sql', 'pg', 'migrations'), path.join(root, 'migrations'), { recursive: true });
+    root = tmpDir('c4pm-storagestate-');
+    copyFixtureInto('schema-drizzle/db/schema', path.join(root, 'db', 'schema'));
+    copyFixtureInto('schema-sql/pg/migrations', path.join(root, 'migrations'));
   });
-  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
   it('ORM + its SQL migrations, no reader key: an error entry with the candidates, not a throw', () => {
     const plan = planOf(root, "technology 'postgres'");
@@ -128,7 +126,7 @@ describe('buildStorageState', () => {
   });
 
   it('a read store lists records matched, field differences, and the alsoIn files', () => {
-    const dedupe = path.join(FIX, 'schema-dedupe');
+    const dedupe = fixture('schema-dedupe');
     const nested = parsePlanTexts(dedupe, new Map([['a.c4', `model {\n  app = system 'App' {\n    api = container 'Api' {\n      s = store 'S' { metadata { reader 'drizzle' }\n        users = record 'users' {\n          f = field 'email' { metadata { type 'uuid' } }\n        }\n      }\n    }\n  }\n}\n`]]));
     const st = buildStorageState(nested, { repoRoot: dedupe, files: filesOf(dedupe) }).stores[0];
     expect(st.files).toEqual(['db/core.ts', 'db/legacy.ts', 'db/relations.ts']);

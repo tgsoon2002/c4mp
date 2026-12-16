@@ -8,12 +8,12 @@ import { projectIdFor, tryResolveProject, requireProject, configOptsFor, scanCon
 import { ensureInternalDir, INTERNAL_GITIGNORE } from '../src/init';
 import { AnchorNotFoundError, INTERNAL_DIR } from '../src/paths';
 import { runCli } from './helpers/runCli';
+import { tmpDir } from './helpers/tmp';
 
 let tmp: string;
 const mk = (...p: string[]) => { const d = path.join(tmp, ...p); fs.mkdirSync(d, { recursive: true }); return d; };
 
-beforeEach(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-outputs-'))); });
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+beforeEach(() => { tmp = tmpDir('c4mp-outputs-'); });
 
 function markerAboveTmp(): boolean {
   let d = fs.realpathSync(os.tmpdir());
@@ -123,8 +123,8 @@ describe('scanConfigFor (P14-T18a)', () => {
   });
 
   it('invalid file value throws the config error', () => {
-    const repo = writeCfg({ languages: ['klingon'] });
-    expect(() => scanConfigFor(repo)).toThrow(/unknown language "klingon"/);
+    const repo = writeCfg({ languages: ['Klingon!'] });
+    expect(() => scanConfigFor(repo)).toThrow(/invalid language "Klingon!"/);
   });
 });
 
@@ -215,6 +215,24 @@ describe('store-default CLI commands', () => {
     expect(fs.existsSync(path.join(hist(), 'manifest.json'))).toBe(true);
     expect(fs.readdirSync(cwd)).toEqual([]);
     expect(fs.existsSync(path.join(tmp, 'out'))).toBe(false);
+  }, 90000);
+
+  const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  (asRoot ? it.skip : it)('b722: history exits 1 when a commit fails to record (read-only history folder); the summary line is unchanged', () => {
+    const repo = mkRepo();
+    fs.rmSync(path.join(tmp, '.git'), { recursive: true });
+    const g = (...a: string[]) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: tmp, encoding: 'utf8' });
+    g('init', '-q'); g('add', '-A'); g('commit', '-q', '-m', 'init');
+    const cwd = mk('spawn-cwd');
+    fs.mkdirSync(hist(), { recursive: true });
+    fs.chmodSync(hist(), 0o555);
+    try {
+      const res = cli('history', ['--repo', repo, '--max', '1'], cwd);
+      expect(res.stdout).toContain(`History: 0 new, 0 already stored, 1 failed → ${hist()}`);
+      expect(res.status).toBe(1);
+    } finally {
+      fs.chmodSync(hist(), 0o755);
+    }
   }, 90000);
 
   it('diff between two saved snapshots reads the default store', () => {

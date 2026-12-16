@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import * as ts from 'typescript';
 import { log } from '../../log';
@@ -8,12 +9,76 @@ import { isSkippedFile, TARGET_IGNORED, unresolved } from '../resolveKit';
 export const ASSET_EXTENSIONS = ['.css', '.scss', '.sass', '.less', '.svg', '.png', '.jpg', '.jpeg',
   '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf', '.html', '.md', '.txt', '.json'];
 
+/**
+ * The host the resolver reads the disk through, built on `fs` in place of `ts.sys` (which a browser does not have;
+ * the web bundle swaps `fs` for a memory fs). Each member does what its `ts.sys` twin does: a missing path gives
+ * false / undefined, never a throw; readFile follows the same byte-order-mark rules; realpath falls back to the path.
+ * readDirectory gives no files, since only the parsed options of a tsconfig are used, never its file list.
+ */
+export function fsResolutionHost(): ts.ModuleResolutionHost & ts.ParseConfigHost {
+  const stat = (p: string): fs.Stats | undefined => {
+    try {
+      return fs.statSync(p, { throwIfNoEntry: false });
+    } catch {
+      return undefined;
+    }
+  };
+  const fileExists = (p: string): boolean => stat(p)?.isFile() ?? false;
+  const nativeRealpath = fs.realpathSync.native
+    ? (process.platform === 'win32' ? (p: string) => (p.length < 260 ? fs.realpathSync.native(p) : fs.realpathSync(p)) : fs.realpathSync.native)
+    : fs.realpathSync;
+  const swapCase = (s: string): string => s.replace(/\w/g, (ch) => {
+    const up = ch.toUpperCase();
+    return ch === up ? ch.toLowerCase() : up;
+  });
+  return {
+    useCaseSensitiveFileNames: process.platform !== 'win32' && !fileExists(swapCase(__filename)),
+    fileExists,
+    directoryExists: (p: string): boolean => stat(p)?.isDirectory() ?? false,
+    readFile: (fileName: string): string | undefined => {
+      let buffer: Buffer;
+      try {
+        buffer = fs.readFileSync(fileName);
+      } catch {
+        return undefined;
+      }
+      let len = buffer.length;
+      if (len >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+        // UTF-16 big endian: swap each byte pair, then read as little endian
+        len &= ~1;
+        for (let i = 0; i < len; i += 2) {
+          const temp = buffer[i];
+          buffer[i] = buffer[i + 1];
+          buffer[i + 1] = temp;
+        }
+        return buffer.toString('utf16le', 2);
+      }
+      if (len >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) return buffer.toString('utf16le', 2);
+      if (len >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf) return buffer.toString('utf8', 3);
+      return buffer.toString('utf8');
+    },
+    realpath: (p: string): string => {
+      try {
+        return nativeRealpath(p);
+      } catch {
+        return p;
+      }
+    },
+    readDirectory: (): string[] => [],
+  };
+}
+
 export function createResolver(
   repoRoot: string,
   sourceFiles: string[]
 ): (fromFile: string, spec: string) => ResolveResult {
   const sourceFilesSet = new Set(sourceFiles);
   const configCache = new Map<string, ts.CompilerOptions>();
+  // b321: memo per folder of the importing file (the config walk reads files on every miss) and one TypeScript
+  // module resolution cache per options object (bare specs walked node_modules up again for every import)
+  const optionsByDir = new Map<string, ts.CompilerOptions>();
+  const resolutionCaches = new Map<ts.CompilerOptions, ts.ModuleResolutionCache>();
+  const host = fsResolutionHost();
 
   function getCompilerOptions(fromFile: string): ts.CompilerOptions {
     const absFromFile = path.join(repoRoot, fromFile);
@@ -37,7 +102,7 @@ export function createResolver(
       let config: any = null;
 
       try {
-        const tsContent = ts.readConfigFile(tsConfigPath, ts.sys.readFile);
+        const tsContent = ts.readConfigFile(tsConfigPath, host.readFile);
         if (!tsContent.error && tsContent.config) {
           configPath = tsConfigPath;
           config = tsContent.config;
@@ -49,7 +114,7 @@ export function createResolver(
       // Try jsconfig.json if tsconfig.json not found
       if (!configPath) {
         try {
-          const jsContent = ts.readConfigFile(jsConfigPath, ts.sys.readFile);
+          const jsContent = ts.readConfigFile(jsConfigPath, host.readFile);
           if (!jsContent.error && jsContent.config) {
             configPath = jsConfigPath;
             config = jsContent.config;
@@ -63,7 +128,7 @@ export function createResolver(
         const configDir = path.dirname(configPath);
         const parsed = ts.parseJsonConfigFileContent(
           config,
-          ts.sys,
+          host,
           configDir
         );
         // Always force allowJs: true
@@ -102,8 +167,18 @@ export function createResolver(
 
     // Step 2 & 3: Use TypeScript's resolver
     const absFromFile = path.join(repoRoot, fromFile);
-    const options = getCompilerOptions(fromFile);
-    const resolved = ts.resolveModuleName(spec, absFromFile, options, ts.sys);
+    const fromDir = path.dirname(fromFile);
+    let options = optionsByDir.get(fromDir);
+    if (!options) {
+      options = getCompilerOptions(fromFile);
+      optionsByDir.set(fromDir, options);
+    }
+    let cache = resolutionCaches.get(options);
+    if (!cache) {
+      cache = ts.createModuleResolutionCache(repoRoot, (f) => (host.useCaseSensitiveFileNames ? f : f.toLowerCase()), options);
+      resolutionCaches.set(options, cache);
+    }
+    const resolved = ts.resolveModuleName(spec, absFromFile, options, host, cache);
     const resolvedFileName = resolved.resolvedModule?.resolvedFileName;
 
     // Step 4: Check if it's internal

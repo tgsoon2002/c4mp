@@ -387,6 +387,7 @@
     display: none;
   }
   /* P22 b168: the credit link (bottom-right) gives way to the shown strip; #made-with follows #simbar in index.html */
+  #simbar:not([hidden]) ~ #legend,   /* b600: the legend card (bottom right) too */
   #simbar:not([hidden]) ~ #made-with {
     display: none;
   }

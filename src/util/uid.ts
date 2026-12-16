@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { log } from '../log';
 
 /**
@@ -17,5 +17,18 @@ export const UID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 export function newUid(): string {
   const uid = randomUUID();
   log('ids', 'new uid', { uid });
+  return uid;
+}
+
+/**
+ * b1169: a uid derived from `key` (sha256, written as a version-5-style UUID, so it matches UID_RE). The same key
+ * gives the same uid: plan apply derives the uid of an added element from (plan content, op index, fqn), so its dry
+ * run prints the uid --yes writes. A different plan or a different op gives another uid.
+ */
+export function derivedUid(key: string): string {
+  const h = createHash('sha256').update(key).digest('hex');
+  const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
+  const uid = `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  log('ids', 'derived uid', { uid });
   return uid;
 }

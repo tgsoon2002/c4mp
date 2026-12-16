@@ -7,9 +7,11 @@ import { CMD_NAME, DATA_DIR } from '../constants';
 import { legacyStoreDir } from '../util/userFiles';
 import { openProject } from '../scan/project';
 import { findPlan, scanWithPlan } from '../scan/planScan';
+import type { ScanSession } from '../scan/session';
 import { needsCallIndex } from '../sim/run';
 import { listSnapshots } from '../scan/snapshots';
 import type { C4pmConfig, Plan, Snapshot } from '../types';
+import { errorText } from '../util/text';
 
 /** P15-T7b2: what `c4pm status` computes, before any printing. */
 export interface StatusResult {
@@ -40,8 +42,10 @@ export interface StatusResult {
   /**
    * null = no .c4 files; 'error' = the plan could not be read or checked.
    * When `snapshot` is null the counts are 0 and mean "unable to check", not "no findings".
+   * FIND-3 (b326): the counts leave out the findings acknowledged.json covers, as `check` does; `acknowledged` (only
+   * when there is one) counts those.
    */
-  plan: { files: number; critical: number; warning: number; info: number } | null | 'error';
+  plan: { files: number; critical: number; warning: number; info: number; acknowledged?: number } | null | 'error';
   config: { languages: string[]; ignore: string[] };
 }
 
@@ -50,8 +54,10 @@ export interface StatusResult {
  * The plan is parsed before the snapshot, so the snapshot is built with it (as `view` does).
  * Snapshot, history and plan failures are reported in the result (null / history.error / 'error'), not thrown;
  * only a config that cannot be loaded throws.
+ * `session` (SCAN-4): a scan session of the same repo and config to take the snapshot from instead of scanning (the MCP
+ * server's QueryContext session), with the calls this status asks for.
  */
-export function runStatus(repoRoot: string, cli: Partial<C4pmConfig>): StatusResult {
+export function runStatus(repoRoot: string, cli: Partial<C4pmConfig>, opts: { session?: ScanSession } = {}): StatusResult {
   // Project & scan: the config (throws), the anchor and the store when one is known (set, or the anchor's default)
   const { config, project, store } = openProject(repoRoot, cli, { store: 'known' });
 
@@ -70,7 +76,10 @@ export function runStatus(repoRoot: string, cli: Partial<C4pmConfig>): StatusRes
   let snapshot: StatusResult['snapshot'] = null;
   try {
     // T8 (Q6): every call when an s-item has a function -> function step pair, as check does, so the counts agree
-    snap = scanWithPlan(repoRoot, config, plan, needsCallIndex(project, plan ?? null) ? { collectCalls: true } : {});
+    const allCalls = needsCallIndex(project, plan ?? null);
+    snap = opts.session
+      ? opts.session.snapshotFor(plan, { calls: allCalls })
+      : scanWithPlan(repoRoot, config, plan, allCalls ? { collectCalls: true } : {});
     const s = snap.stats;
     snapshot = {
       name: snap.meta.repoName,
@@ -103,7 +112,7 @@ export function runStatus(repoRoot: string, cli: Partial<C4pmConfig>): StatusRes
     // reported, not hidden: a corrupt manifest must not read as "no history"
     count = 0;
     latest = null;
-    historyError = err instanceof Error ? err.message : String(err);
+    historyError = errorText(err);
   }
 
   let planResult: StatusResult['plan'];
@@ -113,12 +122,15 @@ export function runStatus(repoRoot: string, cli: Partial<C4pmConfig>): StatusRes
       planResult = null;
     } else if (snapshot) {
       // plan + board findings, the same collector as `check`, so the counts agree
-      const findings = collectFindings(repoRoot, project, plan, snap as Snapshot, { sprint: config.sprint ?? undefined, today: todayIso(), planDir, config }).all;
+      const collected = collectFindings(repoRoot, project, plan, snap as Snapshot, { sprint: config.sprint ?? undefined, today: todayIso(), planDir, config });
+      const acked = new Set(collected.acks.acknowledged);
+      const findings = collected.all.filter(f => !acked.has(f));
       planResult = {
         files: plan.files.length,
         critical: findings.filter(f => f.severity === 'critical').length,
         warning: findings.filter(f => f.severity === 'warning').length,
         info: findings.filter(f => f.severity === 'info').length,
+        ...(acked.size > 0 ? { acknowledged: acked.size } : {}),
       };
     } else {
       planResult = { files: plan.files.length, critical: 0, warning: 0, info: 0 };
@@ -160,7 +172,7 @@ export function formatStatusLines(r: StatusResult): string[] {
   if (p === 'error') planLine = 'Plan: error reading';
   else if (p === null) planLine = 'Plan: none';
   else if (!s) planLine = `Plan: ${p.files} .c4 files, unable to check (snapshot failed)`;
-  else planLine = `Plan: ${p.files} .c4 files, ${p.critical} critical, ${p.warning} warning, ${p.info} info`;
+  else planLine = `Plan: ${p.files} .c4 files, ${p.critical} critical, ${p.warning} warning, ${p.info} info${p.acknowledged ? `, ${p.acknowledged} acknowledged` : ''}`;
 
   const ignoreStr = r.config.ignore.length > 0 ? r.config.ignore.join(',') : '(none)';
   const configLine = `Config: languages=${r.config.languages.join(',')}, ignore=${ignoreStr}`;

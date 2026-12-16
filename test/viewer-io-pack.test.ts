@@ -1,5 +1,4 @@
-import { renderViewHtml } from '../src/page/html';
-import { runViewerScripts } from './helpers/viewer-harness';
+import { loadViewer, SETTINGS_IDS } from './helpers/viewer-harness';
 import { loadSample } from './helpers/nav-view';
 import type { NavEntry } from '../src/types';
 
@@ -8,8 +7,7 @@ import type { NavEntry } from '../src/types';
 function load(entries: NavEntry[] = [], edges: any[] = []) {
   const m = loadSample();
   if (entries.length) { m.nav!.groups = [{ fqn: 'a', title: 'App', technology: 'React', word: 'App', entries }]; m.nav!.edges = edges; }
-  const h = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop'] });
-  const w = h.sandbox.window as any;
+  const { w } = loadViewer(m, { extraIds: SETTINGS_IDS });
   return { w, V: w.C4PM_IOVIEW };
 }
 const overlap = (a: any, b: any) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -105,7 +103,7 @@ describe('frames in the root', () => {
       { fqn: 'api', title: 'API', technology: 'x', word: 'API', entries: [e('route', 'api.a')] },
     ];
     m.nav!.edges = [];
-    const h = runViewerScripts(renderViewHtml(m), { extraIds: ['btn-gear', 'settings-pop'] });
+    const h = loadViewer(m, { extraIds: ['btn-gear', 'settings-pop'] });
     const V = (h.sandbox.window as any).C4PM_IOVIEW;
     const web = V.rect('web'), cli = V.rect('cli'), api = V.rect('api');
     expect(web.y).toBeLessThan(cli.y);

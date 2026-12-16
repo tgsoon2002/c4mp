@@ -1,29 +1,18 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
 import { listC4Files } from '../src/plan/files';
 import { parsePlan } from '../src/plan/parser';
 import { generateC4 } from '../src/c4/generate';
 import { runSnapshot } from '../src/pipeline';
-import { toId } from '../src/names';
-import { readMeta } from '../src/history/meta';
+import { tmpDir } from './helpers/tmp';
 
 describe('c4 CLI', () => {
   const sampleFixture = path.join(__dirname, 'fixtures', 'sample');
   const projectRoot = path.join(__dirname, '..');
   let tempDir: string;
 
-  beforeEach(() => {
-    // Create a temporary directory for each test
-    tempDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'c4-cli-test-'));
-  });
-
-  afterEach(() => {
-    // Clean up temporary directory
-    if (fs.existsSync(tempDir)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
-  });
+  // A temporary directory for each test
+  beforeEach(() => { tempDir = tmpDir('c4-cli-test-'); });
 
   /**
    * Test generate-c4 command

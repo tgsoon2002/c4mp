@@ -3,6 +3,7 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { log } from '../log';
 import { gitBin } from '../util/gitBin';
+import { normalizeLoneCr } from '../util/text';
 
 /**
  * Read a function/method's source lines straight from the repo on disk.
@@ -21,11 +22,16 @@ export function readFunctionSource(repoRoot: string, file: string, startLine: nu
  */
 export function readFileLines(repoRoot: string, file: string): string[] | null {
   try {
-    return fs.readFileSync(path.join(repoRoot, file), 'utf8').split('\n');
+    return linesOfText(fs.readFileSync(path.join(repoRoot, file), 'utf8'));
   } catch (err) {
     log('source', 'readFileLines error: file not readable', { repoRoot, file, error: (err as Error)?.message });
     return null;
   }
+}
+
+/** b574: a file's text split as readFileLines splits it (a lone CR ends a line too), for a text the caller already read. */
+export function linesOfText(code: string): string[] {
+  return normalizeLoneCr(code).split('\n');
 }
 
 /**
@@ -45,6 +51,90 @@ export function sliceLines(lines: string[] | null, startLine: number, endLine: n
   }
   // slice end is exclusive; endLine is inclusive 1-based -> slice to endLine (clamped)
   return lines.slice(startLine - 1, Math.min(endLine, lines.length));
+}
+
+/** b1176: a source line longer than this is cut in the page's code snippets (normal code is never this long). */
+export const LONG_LINE_CHARS = 500;
+/** b1176: how much of a cut line a snippet keeps: a window of this many characters around the element. */
+export const SNIPPET_WINDOW_CHARS = 200;
+/** b1176: characters of a cut line kept before the element's name, so the window shows what leads into it. */
+const WINDOW_LEAD_CHARS = 40;
+/** b1176: a file is minified when its longest line is at least this long ... */
+export const MINIFIED_LINE_CHARS = 5000;
+/** b1176: ... and its lines average at least this many characters (few line breaks for its size). */
+export const MINIFIED_AVERAGE_CHARS = 300;
+const ELLIPSIS = '…';
+const DECL_BEFORE = /(?:^|[^\w$])(?:function|class|def|fn|func|get|set|async|static)[\s*]*$/;
+
+/**
+ * b1176: whether a file's text is minified or bundled: its longest line is at least MINIFIED_LINE_CHARS and its lines
+ * average at least MINIFIED_AVERAGE_CHARS. Null (no file) is not minified.
+ */
+export function isMinifiedText(lines: string[] | null): boolean {
+  if (lines === null || lines.length === 0) return false;
+  let total = 0;
+  let longest = 0;
+  for (const l of lines) {
+    total += l.length;
+    if (l.length > longest) longest = l.length;
+  }
+  return longest >= MINIFIED_LINE_CHARS && total / lines.length >= MINIFIED_AVERAGE_CHARS;
+}
+
+/** b1176: a window of SNIPPET_WINDOW_CHARS of a long line from `start`, with an ellipsis on each side that was cut. */
+function cutLine(line: string, start: number): string {
+  const from = Math.max(0, Math.min(start, line.length - SNIPPET_WINDOW_CHARS));
+  const to = Math.min(line.length, from + SNIPPET_WINDOW_CHARS);
+  return (from > 0 ? ELLIPSIS : '') + line.slice(from, to) + (to < line.length ? ELLIPSIS : '');
+}
+
+/** b1176: where each wanted name stands in one long line: every whole-word hit, and the hits right after a declaration keyword. */
+type NameHits = Map<string, { hits: number[]; declared: number[] }>;
+
+function indexNames(line: string, names: ReadonlySet<string>): NameHits {
+  const out: NameHits = new Map();
+  const word = /[A-Za-z_$][\w$]*/g;
+  for (let m = word.exec(line); m !== null; m = word.exec(line)) {
+    if (!names.has(m[0])) continue;
+    let e = out.get(m[0]);
+    if (!e) out.set(m[0], (e = { hits: [], declared: [] }));
+    e.hits.push(m.index);
+    if (DECL_BEFORE.test(line.slice(Math.max(0, m.index - 17), m.index))) e.declared.push(m.index);
+  }
+  return out;
+}
+
+/**
+ * b1176: reads the code snippets of one file's elements. A snippet is sliceLines, except that a line longer than
+ * LONG_LINE_CHARS is cut to a SNIPPET_WINDOW_CHARS window with an ellipsis where it was cut, so the page never
+ * carries a whole minified line once per element; lines that are not too long stay as they are (normal code is
+ * unchanged). Columns are not stored per element, so on the element's first line the window sits around its name:
+ * the `nth` whole-word hit right after a declaration keyword (function, class, get, ...), else the `nth` hit, else
+ * column 0 (`nth` counts the same-named elements that start on that line before it). Other cut lines start at
+ * column 0. `names` are the short names that will be asked for; each long line is indexed once, on first use.
+ */
+export function createSnippetReader(
+  lines: string[] | null,
+  names: Iterable<string>,
+): (startLine: number, endLine: number, name: string, nth?: number) => string[] {
+  const wanted = new Set(names);
+  const indexes = new Map<number, NameHits>();
+  return (startLine, endLine, name, nth = 0) => {
+    const slice = sliceLines(lines, startLine, endLine);
+    if (!slice.some((l) => l.length > LONG_LINE_CHARS)) return slice;
+    return slice.map((l, i) => {
+      if (l.length <= LONG_LINE_CHARS) return l;
+      let col = 0;
+      if (i === 0) {
+        let idx = indexes.get(startLine);
+        if (!idx) indexes.set(startLine, (idx = indexNames(l, wanted)));
+        const e = idx.get(name);
+        const pick = e ? (e.declared.length > nth ? e.declared : e.hits) : [];
+        if (pick.length > 0) col = pick[Math.min(nth, pick.length - 1)];
+      }
+      return cutLine(l, col - WINDOW_LEAD_CHARS);
+    });
+  };
 }
 
 /**

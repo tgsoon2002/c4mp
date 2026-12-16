@@ -1,0 +1,1338 @@
+{
+  "files": [
+    {
+      "elements": [
+        {
+          "endLine": 10,
+          "kind": "class",
+          "lineCount": 8,
+          "name": "Greeter",
+          "startLine": 3
+        },
+        {
+          "endLine": 5,
+          "kind": "method",
+          "lineCount": 2,
+          "name": "Greeter.Greeter",
+          "startLine": 4
+        },
+        {
+          "endLine": 9,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Greeter.hello",
+          "startLine": 7
+        }
+      ],
+      "file": "app/src/main/java/com/acme/shop/app/Greeter.java",
+      "handler": "java",
+      "imports": [],
+      "lineCount": 10,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 29,
+          "kind": "class",
+          "lineCount": 20,
+          "name": "Main",
+          "startLine": 10
+        },
+        {
+          "endLine": 28,
+          "kind": "method",
+          "lineCount": 17,
+          "name": "Main.main",
+          "startLine": 12
+        }
+      ],
+      "file": "app/src/main/java/com/acme/shop/app/Main.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Item.java"
+          },
+          "spec": "com.acme.shop.model.Item"
+        },
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Money.java"
+          },
+          "spec": "com.acme.shop.model.Money"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/service/Audit.java"
+          },
+          "spec": "com.acme.shop.service.*"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/service/OrderService.java"
+          },
+          "spec": "com.acme.shop.service.*"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/util/Strings.java"
+          },
+          "spec": "com.acme.shop.util.Strings"
+        },
+        {
+          "kind": "import",
+          "line": 8,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.Scanner"
+        }
+      ],
+      "lineCount": 29,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 15,
+          "kind": "class",
+          "lineCount": 9,
+          "name": "GreeterTest",
+          "startLine": 7
+        },
+        {
+          "endLine": 14,
+          "kind": "test",
+          "lineCount": 5,
+          "name": "GreeterTest.helloDoesNotThrow",
+          "startLine": 10
+        }
+      ],
+      "file": "app/src/test/java/com/acme/shop/app/GreeterTest.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "org.testng:testng",
+            "status": "external"
+          },
+          "spec": "org.testng.Assert.assertNotNull"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "org.testng:testng",
+            "status": "external"
+          },
+          "spec": "org.testng.annotations.Test"
+        }
+      ],
+      "lineCount": 15,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 70,
+          "kind": "class",
+          "lineCount": 63,
+          "name": "Item",
+          "startLine": 8
+        },
+        {
+          "endLine": 18,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Item.Item",
+          "startLine": 15
+        },
+        {
+          "endLine": 22,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Item.builder",
+          "startLine": 20
+        },
+        {
+          "endLine": 27,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Item.price",
+          "startLine": 24
+        },
+        {
+          "endLine": 31,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Item.name",
+          "startLine": 29
+        },
+        {
+          "endLine": 37,
+          "kind": "method",
+          "lineCount": 5,
+          "name": "Item.mapTags",
+          "startLine": 33
+        },
+        {
+          "endLine": 42,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Item.addTag",
+          "startLine": 39
+        },
+        {
+          "endLine": 46,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Item.export",
+          "startLine": 44,
+          "stub": "todo"
+        },
+        {
+          "endLine": 50,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Item.archive",
+          "startLine": 48
+        },
+        {
+          "endLine": 69,
+          "kind": "class",
+          "lineCount": 18,
+          "name": "Builder",
+          "startLine": 52
+        },
+        {
+          "endLine": 59,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Builder.name",
+          "startLine": 56
+        },
+        {
+          "endLine": 64,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Builder.price",
+          "startLine": 61
+        },
+        {
+          "endLine": 68,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Builder.build",
+          "startLine": 66
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/model/Item.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/util/Checks.java"
+          },
+          "spec": "com.acme.shop.util.Checks"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.ArrayList"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.List"
+        }
+      ],
+      "lineCount": 70,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 33,
+          "kind": "class",
+          "lineCount": 25,
+          "name": "Money",
+          "startLine": 9
+        },
+        {
+          "endLine": 15,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.Money",
+          "startLine": 13
+        },
+        {
+          "endLine": 19,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.of",
+          "startLine": 17
+        },
+        {
+          "endLine": 23,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.plus",
+          "startLine": 21
+        },
+        {
+          "endLine": 27,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Money.times",
+          "startLine": 25
+        },
+        {
+          "endLine": 32,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Money.compareTo",
+          "startLine": 29
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/model/Money.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "java.math",
+            "status": "external"
+          },
+          "spec": "java.math.BigDecimal"
+        },
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.Objects"
+        }
+      ],
+      "lineCount": 33,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 20,
+          "kind": "type",
+          "lineCount": 18,
+          "name": "Priced",
+          "startLine": 3
+        },
+        {
+          "endLine": 7,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Priced.price",
+          "startLine": 7
+        },
+        {
+          "endLine": 11,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Priced.total",
+          "startLine": 9
+        },
+        {
+          "endLine": 19,
+          "kind": "method",
+          "lineCount": 7,
+          "name": "Priced.sum",
+          "startLine": 13
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/model/Priced.java",
+      "handler": "java",
+      "imports": [],
+      "lineCount": 20,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 29,
+          "kind": "type",
+          "lineCount": 27,
+          "name": "Status",
+          "startLine": 3
+        },
+        {
+          "endLine": 20,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Status.Status",
+          "startLine": 18
+        },
+        {
+          "endLine": 24,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Status.isFinal",
+          "startLine": 22
+        },
+        {
+          "endLine": 28,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Status.label",
+          "startLine": 26
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/model/Status.java",
+      "handler": "java",
+      "imports": [],
+      "lineCount": 29,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 34,
+          "kind": "class",
+          "lineCount": 25,
+          "name": "InMemoryRepository",
+          "startLine": 10
+        },
+        {
+          "endLine": 17,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "InMemoryRepository.find",
+          "startLine": 14
+        },
+        {
+          "endLine": 22,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "InMemoryRepository.findAll",
+          "startLine": 19
+        },
+        {
+          "endLine": 27,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "InMemoryRepository.save",
+          "startLine": 24
+        },
+        {
+          "endLine": 33,
+          "kind": "method",
+          "lineCount": 5,
+          "name": "InMemoryRepository.visitAll",
+          "startLine": 29
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/repo/InMemoryRepository.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "com.google.common",
+            "status": "external"
+          },
+          "spec": "com.google.common.collect.ImmutableList"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.HashMap"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.List"
+        },
+        {
+          "kind": "import",
+          "line": 7,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.Map"
+        },
+        {
+          "kind": "import",
+          "line": 8,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.Optional"
+        }
+      ],
+      "lineCount": 34,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 17,
+          "kind": "type",
+          "lineCount": 12,
+          "name": "Repository",
+          "startLine": 6
+        },
+        {
+          "endLine": 7,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Repository.find",
+          "startLine": 7
+        },
+        {
+          "endLine": 9,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Repository.findAll",
+          "startLine": 9
+        },
+        {
+          "endLine": 11,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Repository.save",
+          "startLine": 11
+        },
+        {
+          "endLine": 16,
+          "kind": "type",
+          "lineCount": 4,
+          "name": "Visitor",
+          "startLine": 13
+        },
+        {
+          "endLine": 15,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Visitor.visit",
+          "startLine": 15
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/repo/Repository.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.List"
+        },
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.Optional"
+        }
+      ],
+      "lineCount": 17,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 12,
+          "kind": "class",
+          "lineCount": 7,
+          "name": "Audit",
+          "startLine": 6
+        },
+        {
+          "endLine": 11,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Audit.record",
+          "startLine": 9
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/service/Audit.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "org.slf4j:slf4j-api",
+            "status": "external"
+          },
+          "spec": "org.slf4j.Logger"
+        },
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "org.slf4j:slf4j-api",
+            "status": "external"
+          },
+          "spec": "org.slf4j.LoggerFactory"
+        }
+      ],
+      "lineCount": 12,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 111,
+          "kind": "class",
+          "lineCount": 98,
+          "name": "OrderService",
+          "startLine": 14
+        },
+        {
+          "endLine": 23,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "OrderService.OrderService",
+          "startLine": 21
+        },
+        {
+          "endLine": 27,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "OrderService.OrderService#2",
+          "startLine": 25
+        },
+        {
+          "endLine": 36,
+          "kind": "method",
+          "lineCount": 8,
+          "name": "OrderService.place",
+          "startLine": 29
+        },
+        {
+          "endLine": 40,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "OrderService.find",
+          "startLine": 38
+        },
+        {
+          "endLine": 48,
+          "kind": "method",
+          "lineCount": 7,
+          "name": "OrderService.total",
+          "startLine": 42
+        },
+        {
+          "endLine": 52,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "OrderService.describe",
+          "startLine": 50
+        },
+        {
+          "endLine": 56,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "OrderService.onChange",
+          "startLine": 54
+        },
+        {
+          "endLine": 66,
+          "kind": "method",
+          "lineCount": 9,
+          "name": "OrderService.fire",
+          "startLine": 58
+        },
+        {
+          "endLine": 70,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "OrderService.cancel",
+          "startLine": 68,
+          "stub": "throws"
+        },
+        {
+          "endLine": 74,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "OrderService.refund",
+          "startLine": 72,
+          "stub": "todo"
+        },
+        {
+          "endLine": 78,
+          "kind": "type",
+          "lineCount": 3,
+          "name": "Listener",
+          "startLine": 76
+        },
+        {
+          "endLine": 77,
+          "kind": "method",
+          "lineCount": 1,
+          "name": "Listener.changed",
+          "startLine": 77
+        },
+        {
+          "endLine": 110,
+          "kind": "class",
+          "lineCount": 31,
+          "name": "Order",
+          "startLine": 80
+        },
+        {
+          "endLine": 90,
+          "kind": "method",
+          "lineCount": 5,
+          "name": "Order.Order",
+          "startLine": 86
+        },
+        {
+          "endLine": 94,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Order.id",
+          "startLine": 92
+        },
+        {
+          "endLine": 98,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Order.status",
+          "startLine": 96
+        },
+        {
+          "endLine": 102,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Order.total",
+          "startLine": 100
+        },
+        {
+          "endLine": 109,
+          "kind": "method",
+          "lineCount": 6,
+          "name": "Order.pay",
+          "startLine": 104
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/service/OrderService.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/util/Checks.java"
+          },
+          "spec": "com.acme.shop.util.Checks.requirePositive"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Item.java"
+          },
+          "spec": "com.acme.shop.model.*"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Money.java"
+          },
+          "spec": "com.acme.shop.model.*"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Priced.java"
+          },
+          "spec": "com.acme.shop.model.*"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Status.java"
+          },
+          "spec": "com.acme.shop.model.*"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/repo/InMemoryRepository.java"
+          },
+          "spec": "com.acme.shop.repo.InMemoryRepository"
+        },
+        {
+          "kind": "import",
+          "line": 7,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/repo/Repository.java"
+          },
+          "spec": "com.acme.shop.repo.Repository"
+        },
+        {
+          "kind": "import",
+          "line": 8,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/util/Strings.java"
+          },
+          "spec": "com.acme.shop.util.Strings"
+        },
+        {
+          "kind": "import",
+          "line": 10,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.ArrayList"
+        },
+        {
+          "kind": "import",
+          "line": 11,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.List"
+        },
+        {
+          "kind": "import",
+          "line": 12,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.Optional"
+        }
+      ],
+      "lineCount": 111,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 25,
+          "kind": "class",
+          "lineCount": 23,
+          "name": "Checks",
+          "startLine": 3
+        },
+        {
+          "endLine": 6,
+          "kind": "method",
+          "lineCount": 2,
+          "name": "Checks.Checks",
+          "startLine": 5
+        },
+        {
+          "endLine": 13,
+          "kind": "method",
+          "lineCount": 6,
+          "name": "Checks.notNull",
+          "startLine": 8
+        },
+        {
+          "endLine": 17,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Checks.requirePositive",
+          "startLine": 15
+        },
+        {
+          "endLine": 24,
+          "kind": "method",
+          "lineCount": 6,
+          "name": "Checks.requirePositive#2",
+          "startLine": 19
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/util/Checks.java",
+      "handler": "java",
+      "imports": [],
+      "lineCount": 25,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 25,
+          "kind": "class",
+          "lineCount": 21,
+          "name": "Strings",
+          "startLine": 5
+        },
+        {
+          "endLine": 12,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Strings.pad",
+          "startLine": 10
+        },
+        {
+          "endLine": 20,
+          "kind": "method",
+          "lineCount": 7,
+          "name": "Strings.padTo",
+          "startLine": 14
+        },
+        {
+          "endLine": 24,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "Strings.title",
+          "startLine": 22
+        }
+      ],
+      "file": "core/src/main/java/com/acme/shop/util/Strings.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "java.util",
+            "status": "external"
+          },
+          "spec": "java.util.Locale"
+        }
+      ],
+      "lineCount": 25,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 76,
+          "kind": "class",
+          "lineCount": 61,
+          "name": "OrderServiceTest",
+          "startLine": 16
+        },
+        {
+          "endLine": 24,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "OrderServiceTest.setUp",
+          "startLine": 21
+        },
+        {
+          "endLine": 31,
+          "kind": "test",
+          "lineCount": 6,
+          "name": "OrderServiceTest.placesAnOrder",
+          "startLine": 26
+        },
+        {
+          "endLine": 39,
+          "kind": "test",
+          "lineCount": 7,
+          "name": "OrderServiceTest.totalSumsOrders",
+          "startLine": 33
+        },
+        {
+          "endLine": 45,
+          "kind": "test",
+          "lineCount": 5,
+          "name": "OrderServiceTest.rejectsNonPositiveQuantity",
+          "startLine": 41
+        },
+        {
+          "endLine": 51,
+          "kind": "test",
+          "lineCount": 5,
+          "name": "OrderServiceTest.describesStable",
+          "startLine": 47
+        },
+        {
+          "endLine": 56,
+          "kind": "test",
+          "lineCount": 4,
+          "name": "OrderServiceTest.dynamic",
+          "startLine": 53
+        },
+        {
+          "endLine": 61,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "OrderServiceTest.disabledByComment",
+          "startLine": 59
+        },
+        {
+          "endLine": 65,
+          "kind": "method",
+          "lineCount": 3,
+          "name": "OrderServiceTest.helperNotATest",
+          "startLine": 63
+        },
+        {
+          "endLine": 75,
+          "kind": "class",
+          "lineCount": 9,
+          "name": "AfterPayment",
+          "startLine": 67
+        },
+        {
+          "endLine": 74,
+          "kind": "test",
+          "lineCount": 6,
+          "name": "AfterPayment.cannotPayTwiceAfterFinal",
+          "startLine": 69
+        }
+      ],
+      "file": "core/src/test/java/com/acme/shop/service/OrderServiceTest.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.api.Assertions.*"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Item.java"
+          },
+          "spec": "com.acme.shop.model.Item"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Money.java"
+          },
+          "spec": "com.acme.shop.model.Money"
+        },
+        {
+          "kind": "import",
+          "line": 7,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Status.java"
+          },
+          "spec": "com.acme.shop.model.Status"
+        },
+        {
+          "kind": "import",
+          "line": 8,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.api.BeforeEach"
+        },
+        {
+          "kind": "import",
+          "line": 9,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.api.Nested"
+        },
+        {
+          "kind": "import",
+          "line": 10,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.api.RepeatedTest"
+        },
+        {
+          "kind": "import",
+          "line": 11,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.api.Test"
+        },
+        {
+          "kind": "import",
+          "line": 12,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.api.TestFactory"
+        },
+        {
+          "kind": "import",
+          "line": 13,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.params.ParameterizedTest"
+        },
+        {
+          "kind": "import",
+          "line": 14,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.params.provider.ValueSource"
+        }
+      ],
+      "lineCount": 76,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 26,
+          "kind": "class",
+          "lineCount": 18,
+          "name": "ChecksTest",
+          "startLine": 9
+        },
+        {
+          "endLine": 15,
+          "kind": "test",
+          "lineCount": 4,
+          "name": "ChecksTest.positiveStaysPositive",
+          "startLine": 12
+        },
+        {
+          "endLine": 20,
+          "kind": "test",
+          "lineCount": 4,
+          "name": "ChecksTest.zeroIsRejected",
+          "startLine": 17
+        },
+        {
+          "endLine": 25,
+          "kind": "test",
+          "lineCount": 4,
+          "name": "ChecksTest.nullIsRejected",
+          "startLine": 22
+        }
+      ],
+      "file": "core/src/test/java/com/acme/shop/util/ChecksTest.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "org.junit",
+            "status": "external"
+          },
+          "spec": "org.junit.Assert.assertEquals"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "org.junit",
+            "status": "external"
+          },
+          "spec": "org.junit.Test"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "pkg": "org.junit.runner",
+            "status": "external"
+          },
+          "spec": "org.junit.runner.RunWith"
+        },
+        {
+          "kind": "import",
+          "line": 7,
+          "resolved": {
+            "pkg": "org.junit.runners",
+            "status": "external"
+          },
+          "spec": "org.junit.runners.JUnit4"
+        }
+      ],
+      "lineCount": 26,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 16,
+          "kind": "class",
+          "lineCount": 7,
+          "name": "Report",
+          "startLine": 10
+        },
+        {
+          "endLine": 15,
+          "kind": "method",
+          "lineCount": 4,
+          "name": "Report.line",
+          "startLine": 12
+        }
+      ],
+      "file": "tools/src/main/java/com/acme/shop/tools/Report.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Money.java"
+          },
+          "spec": "com.acme.shop.model.Money"
+        },
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/model/Status.java"
+          },
+          "spec": "com.acme.shop.model.Status"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/service/OrderService.java"
+          },
+          "spec": "com.acme.shop.service.OrderService"
+        },
+        {
+          "kind": "import",
+          "line": 6,
+          "resolved": {
+            "pkg": "org.apache.commons:commons-lang3",
+            "status": "external"
+          },
+          "spec": "org.apache.commons.lang3.StringUtils"
+        },
+        {
+          "kind": "import",
+          "line": 8,
+          "resolved": {
+            "status": "internal",
+            "target": "core/src/main/java/com/acme/shop/util/Strings.java"
+          },
+          "spec": "com.acme.shop.util.Strings.*"
+        }
+      ],
+      "lineCount": 16,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 12,
+          "kind": "class",
+          "lineCount": 6,
+          "name": "ReportIT",
+          "startLine": 7
+        },
+        {
+          "endLine": 11,
+          "kind": "test",
+          "lineCount": 4,
+          "name": "ReportIT.reportClassLoads",
+          "startLine": 8
+        }
+      ],
+      "file": "tools/src/test/java/com/acme/shop/tools/ReportIT.java",
+      "handler": "java",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.api.Assertions.assertNotNull"
+        },
+        {
+          "kind": "import",
+          "line": 5,
+          "resolved": {
+            "pkg": "org.junit.jupiter:junit-jupiter",
+            "status": "external"
+          },
+          "spec": "org.junit.jupiter.api.Test"
+        }
+      ],
+      "lineCount": 12,
+      "parseError": false
+    }
+  ],
+  "languages": [
+    "java"
+  ]
+}

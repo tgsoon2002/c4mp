@@ -20,6 +20,8 @@ Watch the trailer: [docs/media/trailer.mp4](docs/media/trailer.mp4) (it moves to
 
 Try it in your browser: **[live demo](https://tgsoon2002.github.io/c4mp/)** (a made-up Shop project, no install).
 
+Has your GitHub repository a `.c4mp` folder? Open it with **[C4MP Lite](https://tgsoon2002.github.io/c4mp/lite/)**: plan, board and simulations in the browser, read-only, nothing to install.
+
 ## Install
 
 ```sh
@@ -77,10 +79,10 @@ Besides the architecture view: the IO view (screens, regions, controls, commands
 
 ## VS Code extension
 
-The plan, the board and the map inside VS Code, the findings of `c4mp check` in the Problems list, and the plan line above each function. It uses the `c4mp` you have installed (0.12.0 or newer). It is not on the Marketplace: download `c4mp-vscode-<version>.vsix` from the [releases page](https://github.com/tgsoon2002/c4mp-releases/releases), then run
+The plan, the board and the map inside VS Code, the findings of `c4mp check` in the Problems list, and the plan line above each function. It uses the `c4mp` you have installed (0.12.0 or newer). Install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=tgsoon2002.c4mp), search for **C4MP** in the Extensions view, or run
 
 ```
-code --install-extension c4mp-vscode-<version>.vsix
+code --install-extension tgsoon2002.c4mp
 ```
 
 More: [editors/vscode/README.md](editors/vscode/README.md).

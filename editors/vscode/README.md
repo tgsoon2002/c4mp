@@ -2,15 +2,17 @@
 
 Shows your C4MP plan, board and code map inside VS Code. It runs the `c4mp` program you already have installed.
 
-Version 0.13.0. License: Apache-2.0.
+Version 0.13.1. License: Apache-2.0.
 
 ## Install
 
-The extension is a `.vsix` file (it is not on the Marketplace). Download it from the [releases page](https://github.com/tgsoon2002/c4mp-releases/releases) and install it by hand:
+1. Install the `c4mp` program ([all ways to install it](https://github.com/tgsoon2002/c4mp-releases#install)). macOS or Linux:
 
-```
-code --install-extension c4mp-vscode-0.13.0.vsix
-```
+   ```
+   curl -fsSL https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.sh | sh
+   ```
+
+2. Install this extension: search for **C4MP** in the Extensions view.
 
 Then reload the window. The C4MP icon appears in the activity bar. To remove it: `code --uninstall-extension tgsoon2002.c4mp`.
 
@@ -68,7 +70,7 @@ The map shows a static snapshot until a live serve runs (banner: "Serve is stopp
 - A serve started in a terminal without `--embed vscode` is not adopted: the map stays static. Start it with `c4mp serve --embed vscode`, or from the extension.
 - Remote workspaces (SSH, containers, WSL) are not checked yet.
 - The extension stops only a serve it started itself. Stop any other one in its terminal (Ctrl+C) or with `c4mp serve --stop`.
-- Not on the Marketplace or Open VSX yet.
+- Not on Open VSX yet.
 
 ## Troubleshooting
 

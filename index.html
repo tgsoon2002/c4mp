@@ -50,18 +50,18 @@ p code,li code{background:#132028;padding:1px 6px;border-radius:4px;overflow-wra
 
 /* hero */
 .hero{position:relative;z-index:1;min-height:100svh;display:grid;align-items:center;padding:10vh max(6vw,16px) 12vh;padding-right:max(6vw,72px);perspective:1200px}
-.hero .panel{max-width:620px;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform 1.4s cubic-bezier(.2,.7,.2,1)}
+.hero .panel{position:relative;z-index:2;max-width:520px;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform 1.4s cubic-bezier(.2,.7,.2,1)}
+/* floating product cut-outs */
+.cloud{position:absolute;z-index:1;right:max(5vw,70px);top:9vh;width:min(50vw,760px);height:68vh;perspective:1100px;pointer-events:none}
+.cloud .rig{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform 1.6s cubic-bezier(.2,.7,.2,1)}
+.cut{position:absolute;left:var(--x);top:var(--y);width:calc(var(--w)*1px*var(--s,1));height:auto;border-radius:8px;transform:translateZ(calc(var(--z)*1px));box-shadow:0 0 0 1px rgba(143,217,194,.22),0 24px 50px -12px rgba(0,0,0,.85),0 0 40px -10px rgba(143,217,194,.25);animation:bob var(--d,12s) ease-in-out infinite;animation-delay:var(--dl,0s)}
+.cut.back{opacity:.8}
+@keyframes bob{50%{translate:0 -10px;rotate:.6deg}}
+@media(max-width:1100px){.cloud{--s:.75;width:56vw;right:40px}}
+@media(max-width:700px){.hero{align-items:end;padding-top:46svh;padding-bottom:10svh}.cloud{--s:.56;left:8px;right:8px;top:5svh;width:auto;height:40svh}.cut.d{display:none}.hero .panel{background:rgba(7,11,20,.7)}}
 .logo img{height:44px;width:auto;display:block;margin-bottom:18px}
-.hero h1{font-size:clamp(32px,4.8vw,50px);line-height:1.06}
-.hero p.about{color:var(--soft);font-size:18px;max-width:52ch;margin:14px 0 0}
-.chip{position:absolute;font-size:13px;color:var(--mute);background:rgba(7,11,20,.88);border:1px solid var(--line);border-radius:4px;padding:6px 10px;white-space:nowrap}
-.chip b{color:var(--ink);font-weight:600}
-.c1{right:-18px;top:-22px;transform:translateZ(60px)}
-.c2{left:22%;bottom:-20px;transform:translateZ(90px)}
-@media(max-width:520px){.chip{display:none}}
-.float{animation:float 11s ease-in-out infinite}
-.c2.float{animation-duration:14s;animation-delay:-4s}
-@keyframes float{50%{translate:0 -7px}}
+.hero h1{font-size:clamp(32px,4.6vw,50px);line-height:1.06}
+.hero p.about{color:var(--soft);font-size:19px;margin:12px 0 0}
 .cue{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);font-size:14px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:6px}
 .cue span{width:1px;height:36px;background:linear-gradient(var(--ember),transparent)}
 @media(max-width:700px){.cue{left:auto;right:16px;transform:none;align-items:flex-end}}
@@ -76,6 +76,12 @@ p code,li code{background:#132028;padding:1px 6px;border-radius:4px;overflow-wra
 .ch .n{font-size:14px;color:var(--mint);margin-bottom:6px}
 .ch .n b{color:var(--ember);font-weight:600}
 .ch.wide{width:min(780px,calc(100% - 32px - 56px));left:50%;translate:-50% 0}
+.fig{position:absolute;left:calc(100% + 56px);bottom:4%;width:var(--fw);display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;transform:translateZ(70px)}
+.fig img{max-width:100%;height:auto;border-radius:8px;box-shadow:0 0 0 1px rgba(143,217,194,.22),0 24px 50px -12px rgba(0,0,0,.85),0 0 40px -10px rgba(143,217,194,.25);animation:bob 13s ease-in-out infinite}
+.fig img:nth-child(2){animation-delay:-5s;margin-left:40px}
+.fig img:nth-child(3){animation-delay:-8s}
+@media(max-width:1100px){.fig{position:static;width:auto;transform:none;margin-top:16px;gap:10px}.fig img{max-height:18svh;width:auto}.fig img:nth-child(2){margin-left:0}}
+body.still .fig img{animation:none}
 .shot{display:block;width:100%;height:auto;max-height:34svh;object-fit:contain;object-position:left;margin-top:16px;border-radius:6px;border:1px solid var(--line)}
 .ch.wide .shot{object-position:center;max-height:40svh;background:#000}
 @media(max-width:700px){.ch,.ch.wide{left:16px;translate:none;width:calc(100% - 32px - 48px);bottom:6svh;padding:18px}.ch p{font-size:16px}.shot{max-height:26svh}}
@@ -112,14 +118,21 @@ body.past #motion{opacity:0;pointer-events:none}
 .bento .panel{padding:20px;display:flex;flex-direction:column;gap:12px}
 .bento p{margin:0;color:var(--soft);font-size:16px}
 .bento img{width:100%;height:auto;border-radius:6px;border:1px solid var(--line);margin-top:auto}
-.t-map{grid-column:span 4}.t-board{grid-column:span 2}.t-sim{grid-column:span 3}.t-io{grid-column:span 3}.t-ai{grid-column:span 6}
-.t-board img{aspect-ratio:4/3;object-fit:cover;object-position:left}
+.t-map{grid-column:span 3;grid-row:span 2}.t-board{grid-column:span 3}.t-sim{grid-column:span 3}.t-io{grid-column:span 6}.t-ai{grid-column:span 6}
+.t-map img{aspect-ratio:723/700;object-fit:cover;object-position:top}
+.t-board img+img{margin-top:0}
+.t-ai .ai-cut{width:auto;max-width:330px;margin:0 0 0 auto;border:0;box-shadow:0 0 0 1px rgba(143,217,194,.22),0 0 30px -10px rgba(143,217,194,.35)}
+@media(max-width:700px){.t-ai .ai-cut{display:none}}
+.strip{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:18px 2px 22px;margin-top:8px;scrollbar-color:rgba(143,217,194,.4) transparent}
+.strip figure{flex:0 0 min(78vw,720px);margin:0;scroll-snap-align:start}
+.strip img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--line);box-shadow:0 30px 60px -30px rgba(0,0,0,.9),0 0 50px -20px rgba(143,217,194,.3)}
+.strip figcaption{font-size:15px;color:var(--mute);margin-top:10px}
 .t-io .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:auto}
 .t-io .pair img{margin:0}
 .bento .t-ai{flex-direction:row;align-items:center;gap:24px}
 .t-ai .dot{flex:none;width:64px;height:64px;border-radius:50%;border:1px dashed var(--mint);display:grid;place-items:center}
 .t-ai .dot i{width:12px;height:12px;border-radius:50%;background:var(--mint);box-shadow:0 0 14px var(--mint)}
-@media(max-width:900px){.t-map,.t-board,.t-sim,.t-io{grid-column:span 6}.t-board img{aspect-ratio:auto}}
+@media(max-width:900px){.t-map,.t-board,.t-sim,.t-io{grid-column:span 6;grid-row:auto}}
 
 .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:22px}
 @media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
@@ -144,8 +157,8 @@ pre{margin:0;background:#0b141b;border:1px solid var(--line);border-radius:6px;p
 .links{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
 footer{position:relative;z-index:2;background:var(--deep);border-top:1px solid var(--line);padding:22px max(5vw,16px);color:var(--mute);font-size:14px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 
-@media(prefers-reduced-motion:reduce){.float{animation:none}.ch,.hero .panel{transition:opacity .3s}}
-body.still .float{animation:none}
+@media(prefers-reduced-motion:reduce){.cut{animation:none}.ch,.hero .panel,.cloud .rig{transition:opacity .3s}}
+body.still .cut{animation:none}
 </style>
 </head>
 <body>
@@ -168,24 +181,32 @@ body.still .float{animation:none}
 <header class="hero">
  <div class="panel">
   <a class="logo" href="./"><img src="assets/c4mp-logo-dark@2x.png" alt="C4MP logo" width="744" height="256"></a>
-  <div class="status"><i></i>New: C4MP Lite, plus the VS Code extension</div>
-  <h1>C4MP: your crew, your map, your plan, in one camp.</h1>
-  <p class="about">A zoomable map of your code that tracks how it drifts from your plan, with a board, simulations and views for architecture, input/output and storage.</p>
+  <div class="status"><i></i>New: C4MP Lite</div>
+  <h1>Your crew, your map, your plan, in one camp.</h1>
+  <p class="about">Map your code. See where it drifts from the plan.</p>
   <div class="btns"><a class="b b1" href="demo/">Try the demo</a><a class="b b2" href="lite/">Open C4MP Lite</a></div>
-  <p class="note">The demo is a made-up online shop, running in your browser with no install.</p>
-  <div class="chip c1 float" aria-hidden="true">Layer <b>system</b></div>
-  <div class="chip c2 float" aria-hidden="true">Plan check <b>on</b></div>
  </div>
+ <div class="cloud" id="cloud" aria-hidden="true"><div class="rig">
+  <img class="cut back" src="assets/cut/api.png" alt="" style="--x:16%;--y:6%;--w:430;--z:-60;--d:16s">
+  <img class="cut d" src="assets/cut/plan.png" alt="" style="--x:58%;--y:30%;--w:290;--z:20;--d:13s;--dl:-3s">
+  <img class="cut" src="assets/cut/sim-step.png" alt="" style="--x:36%;--y:58%;--w:400;--z:70;--d:14s;--dl:-6s">
+  <img class="cut" src="assets/cut/card-b2.png" alt="" style="--x:0%;--y:44%;--w:213;--z:110;--d:11s;--dl:-2s">
+  <img class="cut" src="assets/cut/card-b3.png" alt="" style="--x:72%;--y:0%;--w:199;--z:60;--d:12s;--dl:-5s">
+  <img class="cut d" src="assets/cut/stats.png" alt="" style="--x:4%;--y:80%;--w:257;--z:30;--d:15s;--dl:-8s">
+  <img class="cut" src="assets/cut/node-api.png" alt="" style="--x:3%;--y:14%;--w:126;--z:150;--d:10s;--dl:-1s">
+  <img class="cut" src="assets/cut/node-db.png" alt="" style="--x:80%;--y:64%;--w:126;--z:130;--d:12s;--dl:-7s">
+  <img class="cut d" src="assets/cut/sim-table.png" alt="" style="--x:52%;--y:-6%;--w:116;--z:140;--d:11s;--dl:-4s">
+ </div></div>
  <div class="cue" aria-hidden="true">Scroll to lift off<span></span></div>
 </header>
 
 <section class="story" id="story" aria-label="A short tour of C4MP">
  <div class="pin">
-  <article class="ch panel"><div class="n">1 of 6 · The map</div><h2>Zoom from the whole system down to one function.</h2><p>Fly in and the map opens up, layer by layer, so you always know where you are.</p></article>
-  <article class="ch panel"><div class="n">2 of 6 · Your plan</div><h2>See where the code drifts from your plan.</h2><p>The map shows what was built outside the plan, and the board links tasks, features, issues and bugs to the part of the plan they change.</p></article>
-  <article class="ch panel"><div class="n">3 of 6 · Simulations</div><h2>Walk through a flow, step by step.</h2><p>A simulation moves across the map one hop at a time, so you can follow a request from start to end.</p></article>
-  <article class="ch panel"><div class="n">4 of 6 · For AI agents too</div><h2>Give your AI agent the same map.</h2><p>Agents read the same map and plan over MCP, and work on the plan and the board with the same commands as you.</p></article>
-  <article class="ch panel wide" id="lite"><div class="n">5 of 6 · <b>New</b></div><h2>Open your own project in the browser.</h2><p>C4MP Lite shows the plan, the board and the simulations of any GitHub repository that has a <code>.c4mp</code> folder. Nothing to install, and it only reads.</p><img class="shot" src="assets/lite-dark.png" alt="C4MP Lite showing the map of the example shop repository" width="1280" height="723" loading="lazy"><div class="btns"><a class="b b1" href="lite/">Open C4MP Lite</a><a class="b b2" href="lite/#gh=tgsoon2002/c4mp-shop-demo">Open the example repository</a></div><p class="note">Public repositories need no sign-in. Your browser talks to GitHub directly; nothing is sent to us.</p></article>
+  <article class="ch panel"><div class="n">1 of 6 · The map</div><h2>Zoom from the whole system down to one function.</h2><p>Layer by layer, you always know where you are.</p><div class="fig" style="--fw:460px" aria-hidden="true"><img src="assets/cut/api.png" alt="" loading="lazy"></div></article>
+  <article class="ch panel"><div class="n">2 of 6 · Your plan</div><h2>See where the code drifts from your plan.</h2><p>Tasks and bugs link to the part of the plan they change.</p><div class="fig" style="--fw:400px" aria-hidden="true"><img src="assets/cut/plan.png" alt="" loading="lazy"><img src="assets/cut/card-b3.png" alt="" loading="lazy"></div></article>
+  <article class="ch panel"><div class="n">3 of 6 · Simulations</div><h2>Walk through a flow, step by step.</h2><p>Follow a request across the map, one hop at a time.</p><div class="fig" style="--fw:500px" aria-hidden="true"><img src="assets/cut/sim-step.png" alt="" loading="lazy"></div></article>
+  <article class="ch panel"><div class="n">4 of 6 · For AI agents too</div><h2>Give your AI agent the same map.</h2><p>Over MCP, it reads the plan and the board, just like you.</p><div class="fig" style="--fw:320px" aria-hidden="true"><img src="assets/cut/node-api.png" alt="" loading="lazy"><img src="assets/cut/node-worker.png" alt="" loading="lazy"><img src="assets/cut/node-db.png" alt="" loading="lazy"><img src="assets/cut/node-mobile.png" alt="" loading="lazy"></div></article>
+  <article class="ch panel wide" id="lite"><div class="n">5 of 6 · <b>New</b></div><h2>Open your own project in the browser.</h2><p>Any GitHub repo with a <code>.c4mp</code> folder. Nothing to install, and it only reads.</p><img class="shot" src="assets/shots/lite.webp" alt="C4MP Lite showing the map of the example shop repository" width="1280" height="723" loading="lazy"><div class="btns"><a class="b b1" href="lite/">Open C4MP Lite</a><a class="b b2" href="lite/#gh=tgsoon2002/c4mp-shop-demo">Open the example repository</a></div><p class="note">Public repos need no sign-in. Nothing is sent to us.</p></article>
   <article class="ch panel wide"><div class="n">6 of 6 · See it</div><h2>Now see the real thing.</h2><img class="shot" src="assets/hero-dark.gif" alt="A short tour of the C4MP map, board and views" width="720" height="405" loading="lazy"><div class="btns"><a class="b b1" href="demo/">Try the demo</a><a class="b b2" href="#install">Install C4MP</a></div></article>
  </div>
 </section>
@@ -194,11 +215,23 @@ body.still .float{animation:none}
  <section class="band" id="get"><div class="wrap">
   <h2>What you get</h2>
   <div class="bento">
-   <div class="panel t-map"><h3>The map</h3><p>Zoom from the whole system down to one function, and see where the code drifts from your plan.</p><img src="assets/map-dark.png" alt="The C4MP map with systems and their parts" width="1280" height="425" loading="lazy"></div>
-   <div class="panel t-board"><h3>The board</h3><p>Tasks, features, issues and bugs, linked to the part of the plan they change.</p><img src="assets/board-dark.png" alt="The C4MP board" width="1280" height="295" loading="lazy"></div>
-   <div class="panel t-sim"><h3>Simulations</h3><p>Walk through a flow step by step on the map.</p><img src="assets/sim-dark-small.gif" alt="A simulation stepping across the map" width="560" height="315" loading="lazy"></div>
-   <div class="panel t-io"><h3>Input/output and storage views</h3><p>Your screens, commands and routes, and your tables and fields.</p><div class="pair"><img src="assets/io-dark.png" alt="The input and output view" width="1280" height="720" loading="lazy"><img src="assets/storage-dark.png" alt="The storage view" width="1280" height="720" loading="lazy"></div></div>
-   <div class="panel t-ai"><div class="dot" aria-hidden="true"><i></i></div><div><h3>For AI agents too</h3><p>They read the same map and plan over MCP, and work on the plan and the board with the same commands as you.</p></div></div>
+   <div class="panel t-map"><h3>The map</h3><p>From the whole system down to one function.</p><img src="assets/shots/map-tile.webp" alt="The C4MP map of the demo shop" width="723" height="824" loading="lazy"></div>
+   <div class="panel t-board"><h3>The board</h3><p>Tasks, features and bugs, linked to the plan.</p><img src="assets/shots/kanban-tile.webp" alt="The C4MP board in Kanban view" width="723" height="320" loading="lazy"><img src="assets/shots/dashboard-tile.webp" alt="The board dashboard with counts per status" width="723" height="338" loading="lazy"></div>
+   <div class="panel t-sim"><h3>Simulations</h3><p>Walk a flow step by step.</p><img src="assets/sim-dark-small.gif" alt="A simulation stepping across the map" width="560" height="315" loading="lazy"></div>
+   <div class="panel t-io"><h3>Input/output and storage</h3><p>Screens, routes, tables and fields.</p><div class="pair"><img src="assets/shots/io.webp" alt="The input and output view" width="1280" height="720" loading="lazy"><img src="assets/shots/storage.webp" alt="The storage view" width="1280" height="720" loading="lazy"></div></div>
+   <div class="panel t-ai"><div class="dot" aria-hidden="true"><i></i></div><div><h3>For AI agents too</h3><p>The same map and plan, over MCP.</p></div><img class="ai-cut" src="assets/cut/deps.png" alt="" aria-hidden="true" width="330" height="55" loading="lazy"></div>
+  </div>
+ </div></section>
+
+ <section class="band" id="screens"><div class="wrap">
+  <h2>Take a closer look</h2>
+  <div class="strip" tabindex="0" aria-label="Screenshots of C4MP, scroll sideways">
+   <figure><img src="assets/shots/architecture.webp" alt="The whole system on the map" width="1389" height="868" loading="lazy"><figcaption>The whole system</figcaption></figure>
+   <figure><img src="assets/shots/zoom-api.webp" alt="Zoomed into the API, with its part of the plan" width="1389" height="868" loading="lazy"><figcaption>Zoom in, with the plan beside it</figcaption></figure>
+   <figure><img src="assets/shots/kanban.webp" alt="The map with the Kanban board below it" width="1389" height="868" loading="lazy"><figcaption>Map and board together</figcaption></figure>
+   <figure><img src="assets/shots/dashboard.webp" alt="The board dashboard" width="1389" height="868" loading="lazy"><figcaption>Sprint dashboard</figcaption></figure>
+   <figure><img src="assets/shots/storage.webp" alt="The storage view" width="1280" height="720" loading="lazy"><figcaption>Storage view</figcaption></figure>
+   <figure><img src="assets/shots/lite.webp" alt="C4MP Lite in the browser" width="1280" height="723" loading="lazy"><figcaption>C4MP Lite</figcaption></figure>
   </div>
  </div></section>
 
@@ -218,8 +251,8 @@ scoop install c4mp</code></pre></div></div>
  <section class="band"><div class="wrap cols" style="margin-top:0">
   <div class="panel">
    <h2>VS Code extension</h2>
-   <p class="lede" style="font-size:17px">Your plan, board and map inside VS Code, with the plan checks in the Problems list. It uses the <code>c4mp</code> program you installed above.</p>
-   <p class="after">Install it from the <a href="https://marketplace.visualstudio.com/items?itemName=tgsoon2002.c4mp">Visual Studio Marketplace</a>, or search for <strong>C4MP</strong> in the Extensions view of VS Code. You can also run:</p>
+   <p class="lede" style="font-size:17px">Your plan, board and map inside VS Code, with plan checks in the Problems list. Needs the <code>c4mp</code> program above.</p>
+   <p class="after">Get it from the <a href="https://marketplace.visualstudio.com/items?itemName=tgsoon2002.c4mp">Visual Studio Marketplace</a>, or run:</p>
    <div class="code" style="margin-top:12px"><pre><code>code --install-extension tgsoon2002.c4mp</code></pre></div>
   </div>
   <div class="panel">
@@ -268,8 +301,8 @@ scoop install c4mp</code></pre></div></div>
   <h2>Help C4MP grow</h2>
   <p class="lede">C4MP is open source, and two parts are a good place to start:</p>
   <div class="cols">
-   <div class="panel"><h3>Languages</h3><p class="note">Is yours missing? Each language can be a pack in its own folder, so you can add one without changing the core. Better support for a language C4MP already reads is welcome too. Start with <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-language">Adding a language</a>.</p></div>
-   <div class="panel"><h3>Theme colors</h3><p class="note">C4MP has a light and a dark theme today. Make your own color theme and share it: see <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-color-theme">Adding a color theme</a>.</p></div>
+   <div class="panel"><h3>Languages</h3><p class="note">Add yours as a pack, without changing the core. See <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-language">Adding a language</a>.</p></div>
+   <div class="panel"><h3>Theme colors</h3><p class="note">Make your own color theme and share it. See <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-color-theme">Adding a color theme</a>.</p></div>
   </div>
   <p class="after">Not a programmer? <a href="https://github.com/tgsoon2002/c4mp/issues">Open an issue</a> and tell us which language or colors you want.</p>
   <div class="links"><a class="b b2" href="https://github.com/tgsoon2002/c4mp">Source code</a><a class="b b2" href="https://github.com/tgsoon2002/c4mp-releases/releases">Releases and downloads</a></div>
@@ -304,7 +337,7 @@ const E=[],adj=P.map(()=>[]),deg=P.map(()=>0);
 for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const a=P[i],b=P[j];const d=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);if(d<(a.c===b.c&&a.c>=0?150:200)&&deg[i]<4&&deg[j]<4){E.push([i,j]);adj[i].push(E.length-1);adj[j].push(E.length-1);deg[i]++;deg[j]++}}
 const S=P.map(()=>({v:0}));
 
-const story=$('story'),rest=$('rest'),fill=$('fill'),mb=$('motion');
+const story=$('story'),rest=$('rest'),fill=$('fill'),mb=$('motion'),cloud=$('cloud');
 const chs=[...document.querySelectorAll('.ch')],rail=[...document.querySelectorAll('#rail button')];
 let gnd=1,cam=300,camX=0,camY=0,act=0,t=0,prev=performance.now(),driftC=-1,pulses=[];
 const NC=chs.length,fx=new Array(NC+1).fill(0);fx[0]=1;
@@ -400,6 +433,7 @@ const frame=now=>{
  camX=still?0:Math.sin(t*.00006)*70;camY=still?0:Math.cos(t*.00005)*40;
  for(let i=0;i<fx.length;i++){const goal=i===act?1:0;fx[i]=still?goal:fx[i]+(goal-fx[i])*Math.min(dt*.0018,1)}
  gnd=Math.min(Math.max(1-m.y/(H*.95),0),1);
+ if(m.y<H*1.3){cloud.style.translate=`0 ${(-m.y*.35).toFixed(1)}px`;cloud.style.opacity=Math.max(1-m.y/(H*.8),0).toFixed(3)}
  if(m.y<rest.offsetTop+H){draw(dt);if(gnd>0||embers.length)camp(dt,m.y,gnd)}
  requestAnimationFrame(frame);
 };

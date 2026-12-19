@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="nojs">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C4MP: your crew, your map, your plan</title>
 <meta name="description" content="C4MP: your crew, your map, your plan, in one camp. A zoomable map of your code that tracks how it drifts from your plan, with a board, simulations and views for architecture, input/output and storage.">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
 <link rel="icon" href="assets/favicon.ico">
 <meta property="og:type" content="website">
 <meta property="og:title" content="C4MP">
@@ -16,117 +17,395 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<script>document.documentElement.classList.remove('nojs')</script>
 <style>
-:root { --bg: #F6FAF8; --card: #FFFFFF; --text: #17261F; --muted: #3F5650; --accent: #1F6F5C; --on-accent: #FFFFFF; --edge: #C9621F; --line: #D3E2DC; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0F1D19; --card: #16282F; --text: #E8F3EF; --muted: #B5CCC4; --accent: #8FD9C2; --on-accent: #0F1D19; --edge: #E98B4B; --line: #2B4540; }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 760px; margin: 0 auto; padding: 32px 16px 56px; }
-h1, h2 { font-family: "Space Grotesk", system-ui, sans-serif; line-height: 1.2; }
-h1 { font-size: clamp(1.7rem, 5vw, 2.4rem); margin: 20px 0 8px; }
-h2 { font-size: 1.25rem; margin: 36px 0 10px; }
-h3 { font-family: "Space Grotesk", system-ui, sans-serif; font-size: 1.05rem; margin: 22px 0 6px; }
-a { color: var(--accent); }
-.logo img { height: 56px; width: auto; display: block; }
-.about { color: var(--muted); margin: 0 0 24px; }
-.cta { display: inline-block; background: var(--accent); color: var(--on-accent); font-family: "Space Grotesk", system-ui, sans-serif; font-weight: 700; font-size: 1.25rem; text-decoration: none; padding: 14px 28px; border-radius: 10px; border-bottom: 4px solid var(--edge); }
-.cta:hover, .cta:focus { filter: brightness(1.08); outline: 3px solid var(--edge); outline-offset: 2px; }
-.hero img { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); display: block; margin-top: 28px; }
-pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 0.9rem; }
-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-p code, li code { overflow-wrap: anywhere; }
-ul.links, ul.list { padding-left: 20px; }
-ul.list li { margin-bottom: 6px; }
-footer { margin-top: 40px; color: var(--muted); font-size: 0.9rem; }
+:root{color-scheme:dark;--bg:#05070d;--deep:#070a12;--ink:#e8f3ef;--mute:#9fb3ad;--soft:#c5d6d0;--line:rgba(143,217,194,.18);--mint:#8FD9C2;--ember:#E98B4B;--rx:0deg;--ry:0deg}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.015em;margin:0}
+a{color:var(--mint)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em}
+p code,li code{background:#132028;padding:1px 6px;border-radius:4px;overflow-wrap:anywhere}
+.skip{position:absolute;left:16px;top:-60px;z-index:9;background:var(--mint);color:#05070d;padding:10px 14px;border-radius:6px;font-weight:600}
+.skip:focus{top:16px}
+#sky{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block}
+.vignette{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 50%,transparent 55%,rgba(0,0,0,.55))}
+
+/* HUD panel */
+.panel{position:relative;background:rgba(7,11,20,.82);border:1px solid var(--line);border-radius:6px;padding:clamp(20px,3vw,32px);box-shadow:0 30px 80px -30px rgba(0,0,0,.8)}
+.panel::before,.panel::after{content:"";position:absolute;width:16px;height:16px;border:2px solid var(--mint);pointer-events:none}
+.panel::before{top:-1px;left:-1px;border-right:0;border-bottom:0}
+.panel::after{bottom:-1px;right:-1px;border-left:0;border-top:0}
+.status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);margin-bottom:14px}
+.status i{width:7px;height:7px;border-radius:50%;background:var(--ember);box-shadow:0 0 10px var(--ember);flex:none}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+.b{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:6px;text-decoration:none;font:700 16px "Space Grotesk",system-ui,sans-serif}
+.b1{background:var(--mint);color:#05070d;box-shadow:inset 0 -3px 0 var(--ember)}
+.b2{border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--ink)}
+.b:hover{filter:brightness(1.08)}
+.b:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ember);outline-offset:3px}
+.note{font-size:15px;color:var(--mute);margin:12px 0 0}
+.note a{color:var(--mint)}
+
+/* hero */
+.hero{position:relative;z-index:1;min-height:100svh;display:grid;align-items:center;padding:10vh max(6vw,16px) 12vh;padding-right:max(6vw,72px);perspective:1200px}
+.hero .panel{max-width:620px;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform 1.4s cubic-bezier(.2,.7,.2,1)}
+.logo img{height:44px;width:auto;display:block;margin-bottom:18px}
+.hero h1{font-size:clamp(32px,4.8vw,50px);line-height:1.06}
+.hero p.about{color:var(--soft);font-size:18px;max-width:52ch;margin:14px 0 0}
+.chip{position:absolute;font-size:13px;color:var(--mute);background:rgba(7,11,20,.88);border:1px solid var(--line);border-radius:4px;padding:6px 10px;white-space:nowrap}
+.chip b{color:var(--ink);font-weight:600}
+.c1{right:-18px;top:-22px;transform:translateZ(60px)}
+.c2{left:22%;bottom:-20px;transform:translateZ(90px)}
+@media(max-width:520px){.chip{display:none}}
+.float{animation:float 11s ease-in-out infinite}
+.c2.float{animation-duration:14s;animation-delay:-4s}
+@keyframes float{50%{translate:0 -7px}}
+.cue{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);font-size:14px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:6px}
+.cue span{width:1px;height:36px;background:linear-gradient(var(--ember),transparent)}
+@media(max-width:700px){.cue{left:auto;right:16px;transform:none;align-items:flex-end}}
+
+/* story */
+.story{position:relative;z-index:1;height:700svh}
+.pin{position:sticky;top:0;height:100svh;perspective:1200px;overflow:hidden}
+.ch{position:absolute;left:max(6vw,16px);bottom:10svh;width:min(520px,calc(100% - 32px - 56px));opacity:0;pointer-events:none;transform:translate3d(0,26px,-160px) rotateX(var(--rx)) rotateY(var(--ry));transition:opacity .9s ease,transform 1.4s cubic-bezier(.2,.7,.2,1)}
+.ch.on{opacity:1;pointer-events:auto;transform:translate3d(0,0,0) rotateX(var(--rx)) rotateY(var(--ry))}
+.ch h2{font-size:clamp(25px,3.4vw,36px);line-height:1.1}
+.ch p{color:var(--soft);margin:12px 0 0}
+.ch .n{font-size:14px;color:var(--mint);margin-bottom:6px}
+.ch .n b{color:var(--ember);font-weight:600}
+.ch.wide{width:min(780px,calc(100% - 32px - 56px));left:50%;translate:-50% 0}
+.shot{display:block;width:100%;height:auto;max-height:34svh;object-fit:contain;object-position:left;margin-top:16px;border-radius:6px;border:1px solid var(--line)}
+.ch.wide .shot{object-position:center;max-height:40svh;background:#000}
+@media(max-width:700px){.ch,.ch.wide{left:16px;translate:none;width:calc(100% - 32px - 48px);bottom:6svh;padding:18px}.ch p{font-size:16px}.shot{max-height:26svh}}
+.nojs .story{height:auto}
+.nojs .pin{position:static;height:auto;overflow:visible;padding:0 max(6vw,16px)}
+.nojs .ch,.nojs .ch.wide{position:relative;left:auto;bottom:auto;translate:none;width:auto;max-width:780px;margin:0 auto 32px;opacity:1;pointer-events:auto;transform:none}
+.nojs #rail,.nojs #motion,.nojs .cue{display:none}
+
+/* rail */
+#rail{position:fixed;right:max(2vw,10px);top:50%;transform:translateY(-50%);z-index:3;display:flex;flex-direction:column;gap:2px;transition:opacity .6s}
+#rail .track{position:absolute;right:21px;top:22px;bottom:22px;width:1px;background:var(--line)}
+#rail .fill{position:absolute;inset:0;background:var(--mint);transform-origin:top;transform:scaleY(0)}
+#rail button{position:relative;display:flex;align-items:center;justify-content:flex-end;gap:10px;min-height:44px;min-width:44px;background:none;border:0;color:var(--mute);font:13px system-ui,sans-serif;cursor:pointer;padding:0 14px 0 0}
+#rail button i{width:9px;height:9px;border-radius:50%;background:#16232a;border:1px solid var(--line);flex:none}
+#rail button[aria-current=step]{color:var(--ink)}
+#rail button[aria-current=step] i{background:var(--mint);border-color:var(--mint);box-shadow:0 0 12px var(--mint)}
+#rail span{opacity:0;transition:opacity .4s}
+#rail:hover span,#rail button[aria-current=step] span{opacity:1}
+@media(max-width:700px){#rail span{display:none}}
+body.past #rail{opacity:0;pointer-events:none}
+#motion{position:fixed;left:16px;bottom:16px;z-index:3;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:rgba(7,11,20,.88);color:var(--ink);font:14px system-ui,sans-serif;cursor:pointer;transition:opacity .6s}
+body.past #motion{opacity:0;pointer-events:none}
+
+/* content below the story */
+.rest{position:relative;z-index:2;background:linear-gradient(180deg,rgba(7,10,18,.6),var(--deep) 220px);border-top:1px solid var(--line)}
+.band{padding-block:clamp(40px,6vw,84px);padding-inline:max(5vw,16px)}
+.band+.band{padding-top:0}
+.wrap{max-width:1120px;margin:0 auto}
+.rest h2{font-size:clamp(26px,3.4vw,38px);line-height:1.1;margin-bottom:10px}
+.rest h3{font-size:19px;margin:0 0 6px}
+.lede{font-size:18px;max-width:64ch;color:var(--soft);margin:0}
+
+.bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin-top:26px}
+.bento .panel{padding:20px;display:flex;flex-direction:column;gap:12px}
+.bento p{margin:0;color:var(--soft);font-size:16px}
+.bento img{width:100%;height:auto;border-radius:6px;border:1px solid var(--line);margin-top:auto}
+.t-map{grid-column:span 4}.t-board{grid-column:span 2}.t-sim{grid-column:span 3}.t-io{grid-column:span 3}.t-ai{grid-column:span 6}
+.t-board img{aspect-ratio:4/3;object-fit:cover;object-position:left}
+.t-io .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:auto}
+.t-io .pair img{margin:0}
+.bento .t-ai{flex-direction:row;align-items:center;gap:24px}
+.t-ai .dot{flex:none;width:64px;height:64px;border-radius:50%;border:1px dashed var(--mint);display:grid;place-items:center}
+.t-ai .dot i{width:12px;height:12px;border-radius:50%;background:var(--mint);box-shadow:0 0 14px var(--mint)}
+@media(max-width:900px){.t-map,.t-board,.t-sim,.t-io{grid-column:span 6}.t-board img{aspect-ratio:auto}}
+
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:22px}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+.cmd .lab{font-size:15px;color:var(--mute);margin:0 0 8px}
+.code{position:relative}
+pre{margin:0;background:#0b141b;border:1px solid var(--line);border-radius:6px;padding:14px 76px 14px 14px;overflow-x:auto;font-size:14px;line-height:1.55}
+.copy{position:absolute;top:7px;right:7px;min-height:32px;padding:0 10px;border-radius:5px;border:1px solid var(--line);background:#12202a;color:var(--ink);font:13px system-ui,sans-serif;cursor:pointer}
+.copy:hover{border-color:var(--mint)}
+.after{margin-top:20px;color:var(--soft)}
+
+.list{padding-left:20px;margin:12px 0 0}
+.list li{margin-bottom:8px;color:var(--soft)}
+.list li::marker{color:var(--ember)}
+.road{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:22px}
+@media(max-width:900px){.road{grid-template-columns:minmax(0,1fr)}}
+.road .panel{padding:22px}
+.road .tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:4px;margin-bottom:10px;border:1px solid var(--line);color:var(--mute)}
+.road .now .tag{border-color:var(--ember);color:var(--ember)}
+.road .list{margin-top:4px}
+.road .list li{font-size:16px}
+
+.links{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+footer{position:relative;z-index:2;background:var(--deep);border-top:1px solid var(--line);padding:22px max(5vw,16px);color:var(--mute);font-size:14px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+@media(prefers-reduced-motion:reduce){.float{animation:none}.ch,.hero .panel{transition:opacity .3s}}
+body.still .float{animation:none}
 </style>
 </head>
 <body>
-<main>
-<a class="logo" href="./"><picture><source srcset="assets/c4mp-logo-dark@2x.png" media="(prefers-color-scheme: dark)"><img src="assets/c4mp-logo-light@2x.png" alt="C4MP logo"></picture></a>
-<h1>C4MP: your crew, your map, your plan, in one camp.</h1>
-<p class="about">A zoomable map of your code that tracks how it drifts from your plan, with a board, simulations and views for architecture, input/output and storage.</p>
-<p><a class="cta" href="demo/">Try the demo</a></p>
-<p class="about">The demo is a made-up online shop, running in your browser with no install.</p>
-<h2 id="lite">Open your own project in the browser</h2>
-<p>C4MP Lite shows the plan, the board and the simulations of any GitHub repository that has a <code>.c4mp</code> folder. Nothing to install, and it only reads.</p>
-<p><a class="cta" href="lite/">Open C4MP Lite</a></p>
-<p class="about">Want to see it first? <a href="lite/#gh=tgsoon2002/c4mp-shop-demo">Open the example repository</a>. Public repositories need no sign-in. Your browser talks to GitHub directly; nothing is sent to us.</p>
-<div class="hero"><picture><source srcset="assets/hero-dark.gif" media="(prefers-color-scheme: dark)"><img src="assets/hero.gif" alt="A short tour of the C4MP map, board and views" width="1280" height="720"></picture></div>
-<h2>What you get</h2>
-<ul class="list">
-<li><strong>The map:</strong> zoom from the whole system down to one function, and see where the code drifts from your plan.</li>
-<li><strong>The board:</strong> tasks, features, issues and bugs, linked to the part of the plan they change.</li>
-<li><strong>Simulations:</strong> walk through a flow step by step on the map.</li>
-<li><strong>Input/output and storage views:</strong> your screens, commands and routes, and your tables and fields.</li>
-<li><strong>For AI agents too:</strong> they read the same map and plan over MCP, and work on the plan and the board with the same commands as you.</li>
-</ul>
-<h2>Install</h2>
-<p>macOS or Linux, with Homebrew:</p>
-<pre><code>brew install tgsoon2002/c4mp/c4mp</code></pre>
-<p>macOS or Linux, with the install script:</p>
-<pre><code>curl -fsSL https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.sh | sh</code></pre>
-<p>Windows, in PowerShell:</p>
-<pre><code>irm https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.ps1 | iex</code></pre>
-<p>Windows, with Scoop:</p>
-<pre><code>scoop bucket add c4mp https://github.com/tgsoon2002/scoop-c4mp
-scoop install c4mp</code></pre>
-<p>Then, in your project folder, run <code>c4mp init</code> and <code>c4mp serve</code>: the live map opens in your browser.</p>
-<p class="about">C4MP reads TypeScript, JavaScript, Python, Rust, C#, PHP, C++ and Swift. Go, Java and Ruby need a language pack: see <a href="https://github.com/tgsoon2002/c4mp#languages">Languages</a>.</p>
-<h2>VS Code extension</h2>
-<p>Your plan, board and map inside VS Code, with the plan checks in the Problems list. It uses the <code>c4mp</code> program you installed above.</p>
-<p>Install it from the <a href="https://marketplace.visualstudio.com/items?itemName=tgsoon2002.c4mp">Visual Studio Marketplace</a>, or search for <strong>C4MP</strong> in the Extensions view of VS Code. You can also run:</p>
-<pre><code>code --install-extension tgsoon2002.c4mp</code></pre>
-<h2>What is new in 0.13.0</h2>
-<p>Since 0.11.0:</p>
-<ul class="list">
-<li>The VS Code extension, with a setting to keep it from starting by itself.</li>
-<li>Big projects are much faster to check and draw, and the page of a big map is smaller.</li>
-<li>The live page keeps its layout when you open it again.</li>
-<li>Several systems of your own stand side by side on the top level of the map.</li>
-<li>Change many plan or board items in one step, and get suggestions for links between plan and code.</li>
-</ul>
-<h2 id="roadmap">Roadmap</h2>
-<p>What we plan next. Order and timing can change.</p>
-<h3>Now: built, in the next release</h3>
-<ul class="list">
-<li>Everyday code tools: find every use of a name, and rename it safely.</li>
-<li>Rename and search also for CSS classes, ids and data- attributes.</li>
-<li>Whole-word search and replace-text across many files.</li>
-<li><code>c4mp update</code>: check for a new version and update (being built).</li>
-</ul>
-<h3>Next</h3>
-<ul class="list">
-<li>Report a bug from the app: a prefilled GitHub issue, nothing is sent by itself.</li>
-<li>Speed: faster scan and a faster map for big repos.</li>
-<li>Language packs: each language as an add-on you can install.</li>
-<li>C4MP Lite with a full code scan in the browser.</li>
-<li>The VS Code extension on Open VSX, for Cursor, Windsurf and VSCodium.</li>
-<li>A move command: move a file and fix imports and plan links.</li>
-</ul>
-<h3>Later</h3>
-<ul class="list">
-<li>A hosted version for teams.</li>
-<li>Several repos in one map.</li>
-<li>Plug-ins for the tools teams already use, such as Jira.</li>
-<li>Task flows: a route on the map for each task.</li>
-<li>A faster core in WebAssembly or Rust: being studied.</li>
-<li>More views.</li>
-</ul>
-<h2>Help C4MP grow</h2>
-<p>C4MP is open source, and two parts are a good place to start:</p>
-<ul class="list">
-<li><strong>Languages:</strong> is yours missing? Each language can be a pack in its own folder, so you can add one without changing the core. Better support for a language C4MP already reads is welcome too. Start with <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-language">Adding a language</a>.</li>
-<li><strong>Theme colors:</strong> C4MP has a light and a dark theme today. Make your own color theme and share it: see <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-color-theme">Adding a color theme</a>.</li>
-</ul>
-<p>Not a programmer? <a href="https://github.com/tgsoon2002/c4mp/issues">Open an issue</a> and tell us which language or colors you want.</p>
-<h2>Links</h2>
-<ul class="links">
-<li><a href="https://github.com/tgsoon2002/c4mp">Source code</a></li>
-<li><a href="https://github.com/tgsoon2002/c4mp-releases/releases">Releases and downloads</a></li>
-</ul>
-<footer>C4MP 0.13.0</footer>
+<a class="skip" href="#get">Skip to what you get</a>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div class="vignette"></div>
+
+<nav id="rail" aria-label="Story chapters">
+ <div class="track"><div class="fill" id="fill"></div></div>
+ <button type="button" data-i="0" aria-current="step"><span>Camp</span><i></i></button>
+ <button type="button" data-i="1"><span>Zoom</span><i></i></button>
+ <button type="button" data-i="2"><span>Drift</span><i></i></button>
+ <button type="button" data-i="3"><span>Simulate</span><i></i></button>
+ <button type="button" data-i="4"><span>Agents</span><i></i></button>
+ <button type="button" data-i="5"><span>Lite</span><i></i></button>
+ <button type="button" data-i="6"><span>See it</span><i></i></button>
+</nav>
+<button id="motion" type="button">Pause motion</button>
+
+<header class="hero">
+ <div class="panel">
+  <a class="logo" href="./"><img src="assets/c4mp-logo-dark@2x.png" alt="C4MP logo" width="744" height="256"></a>
+  <div class="status"><i></i>New: C4MP Lite, plus the VS Code extension</div>
+  <h1>C4MP: your crew, your map, your plan, in one camp.</h1>
+  <p class="about">A zoomable map of your code that tracks how it drifts from your plan, with a board, simulations and views for architecture, input/output and storage.</p>
+  <div class="btns"><a class="b b1" href="demo/">Try the demo</a><a class="b b2" href="lite/">Open C4MP Lite</a></div>
+  <p class="note">The demo is a made-up online shop, running in your browser with no install.</p>
+  <div class="chip c1 float" aria-hidden="true">Layer <b>system</b></div>
+  <div class="chip c2 float" aria-hidden="true">Plan check <b>on</b></div>
+ </div>
+ <div class="cue" aria-hidden="true">Scroll to lift off<span></span></div>
+</header>
+
+<section class="story" id="story" aria-label="A short tour of C4MP">
+ <div class="pin">
+  <article class="ch panel"><div class="n">1 of 6 · The map</div><h2>Zoom from the whole system down to one function.</h2><p>Fly in and the map opens up, layer by layer, so you always know where you are.</p></article>
+  <article class="ch panel"><div class="n">2 of 6 · Your plan</div><h2>See where the code drifts from your plan.</h2><p>The map shows what was built outside the plan, and the board links tasks, features, issues and bugs to the part of the plan they change.</p></article>
+  <article class="ch panel"><div class="n">3 of 6 · Simulations</div><h2>Walk through a flow, step by step.</h2><p>A simulation moves across the map one hop at a time, so you can follow a request from start to end.</p></article>
+  <article class="ch panel"><div class="n">4 of 6 · For AI agents too</div><h2>Give your AI agent the same map.</h2><p>Agents read the same map and plan over MCP, and work on the plan and the board with the same commands as you.</p></article>
+  <article class="ch panel wide" id="lite"><div class="n">5 of 6 · <b>New</b></div><h2>Open your own project in the browser.</h2><p>C4MP Lite shows the plan, the board and the simulations of any GitHub repository that has a <code>.c4mp</code> folder. Nothing to install, and it only reads.</p><img class="shot" src="assets/lite-dark.png" alt="C4MP Lite showing the map of the example shop repository" width="1280" height="723" loading="lazy"><div class="btns"><a class="b b1" href="lite/">Open C4MP Lite</a><a class="b b2" href="lite/#gh=tgsoon2002/c4mp-shop-demo">Open the example repository</a></div><p class="note">Public repositories need no sign-in. Your browser talks to GitHub directly; nothing is sent to us.</p></article>
+  <article class="ch panel wide"><div class="n">6 of 6 · See it</div><h2>Now see the real thing.</h2><img class="shot" src="assets/hero-dark.gif" alt="A short tour of the C4MP map, board and views" width="720" height="405" loading="lazy"><div class="btns"><a class="b b1" href="demo/">Try the demo</a><a class="b b2" href="#install">Install C4MP</a></div></article>
+ </div>
+</section>
+
+<main class="rest" id="rest">
+ <section class="band" id="get"><div class="wrap">
+  <h2>What you get</h2>
+  <div class="bento">
+   <div class="panel t-map"><h3>The map</h3><p>Zoom from the whole system down to one function, and see where the code drifts from your plan.</p><img src="assets/map-dark.png" alt="The C4MP map with systems and their parts" width="1280" height="425" loading="lazy"></div>
+   <div class="panel t-board"><h3>The board</h3><p>Tasks, features, issues and bugs, linked to the part of the plan they change.</p><img src="assets/board-dark.png" alt="The C4MP board" width="1280" height="295" loading="lazy"></div>
+   <div class="panel t-sim"><h3>Simulations</h3><p>Walk through a flow step by step on the map.</p><img src="assets/sim-dark-small.gif" alt="A simulation stepping across the map" width="560" height="315" loading="lazy"></div>
+   <div class="panel t-io"><h3>Input/output and storage views</h3><p>Your screens, commands and routes, and your tables and fields.</p><div class="pair"><img src="assets/io-dark.png" alt="The input and output view" width="1280" height="720" loading="lazy"><img src="assets/storage-dark.png" alt="The storage view" width="1280" height="720" loading="lazy"></div></div>
+   <div class="panel t-ai"><div class="dot" aria-hidden="true"><i></i></div><div><h3>For AI agents too</h3><p>They read the same map and plan over MCP, and work on the plan and the board with the same commands as you.</p></div></div>
+  </div>
+ </div></section>
+
+ <section class="band" id="install"><div class="wrap">
+  <h2>Install</h2>
+  <div class="cols">
+   <div class="cmd"><p class="lab">macOS or Linux, with Homebrew:</p><div class="code"><pre><code>brew install tgsoon2002/c4mp/c4mp</code></pre></div></div>
+   <div class="cmd"><p class="lab">macOS or Linux, with the install script:</p><div class="code"><pre><code>curl -fsSL https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.sh | sh</code></pre></div></div>
+   <div class="cmd"><p class="lab">Windows, in PowerShell:</p><div class="code"><pre><code>irm https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.ps1 | iex</code></pre></div></div>
+   <div class="cmd"><p class="lab">Windows, with Scoop:</p><div class="code"><pre><code>scoop bucket add c4mp https://github.com/tgsoon2002/scoop-c4mp
+scoop install c4mp</code></pre></div></div>
+  </div>
+  <p class="after">Then, in your project folder, run <code>c4mp init</code> and <code>c4mp serve</code>: the live map opens in your browser.</p>
+  <p class="note">C4MP reads TypeScript, JavaScript, Python, Rust, C#, PHP, C++ and Swift. Go, Java and Ruby need a language pack: see <a href="https://github.com/tgsoon2002/c4mp#languages">Languages</a>.</p>
+ </div></section>
+
+ <section class="band"><div class="wrap cols" style="margin-top:0">
+  <div class="panel">
+   <h2>VS Code extension</h2>
+   <p class="lede" style="font-size:17px">Your plan, board and map inside VS Code, with the plan checks in the Problems list. It uses the <code>c4mp</code> program you installed above.</p>
+   <p class="after">Install it from the <a href="https://marketplace.visualstudio.com/items?itemName=tgsoon2002.c4mp">Visual Studio Marketplace</a>, or search for <strong>C4MP</strong> in the Extensions view of VS Code. You can also run:</p>
+   <div class="code" style="margin-top:12px"><pre><code>code --install-extension tgsoon2002.c4mp</code></pre></div>
+  </div>
+  <div class="panel">
+   <h2>What is new in 0.13.0</h2>
+   <p class="note" style="margin-top:0">Since 0.11.0:</p>
+   <ul class="list">
+    <li>The VS Code extension, with a setting to keep it from starting by itself.</li>
+    <li>Big projects are much faster to check and draw, and the page of a big map is smaller.</li>
+    <li>The live page keeps its layout when you open it again.</li>
+    <li>Several systems of your own stand side by side on the top level of the map.</li>
+    <li>Change many plan or board items in one step, and get suggestions for links between plan and code.</li>
+   </ul>
+  </div>
+ </div></section>
+
+ <section class="band" id="roadmap"><div class="wrap">
+  <h2>Roadmap</h2>
+  <p class="lede">What we plan next. Order and timing can change.</p>
+  <div class="road">
+   <div class="panel now"><span class="tag">Now</span><h3>Built, in the next release</h3><ul class="list">
+    <li>Everyday code tools: find every use of a name, and rename it safely.</li>
+    <li>Rename and search also for CSS classes, ids and data- attributes.</li>
+    <li>Whole-word search and replace-text across many files.</li>
+    <li><code>c4mp update</code>: check for a new version and update (being built).</li>
+   </ul></div>
+   <div class="panel"><span class="tag">Next</span><h3>Next</h3><ul class="list">
+    <li>Report a bug from the app: a prefilled GitHub issue, nothing is sent by itself.</li>
+    <li>Speed: faster scan and a faster map for big repos.</li>
+    <li>Language packs: each language as an add-on you can install.</li>
+    <li>C4MP Lite with a full code scan in the browser.</li>
+    <li>The VS Code extension on Open VSX, for Cursor, Windsurf and VSCodium.</li>
+    <li>A move command: move a file and fix imports and plan links.</li>
+   </ul></div>
+   <div class="panel"><span class="tag">Later</span><h3>Later</h3><ul class="list">
+    <li>A hosted version for teams.</li>
+    <li>Several repos in one map.</li>
+    <li>Plug-ins for the tools teams already use, such as Jira.</li>
+    <li>Task flows: a route on the map for each task.</li>
+    <li>A faster core in WebAssembly or Rust: being studied.</li>
+    <li>More views.</li>
+   </ul></div>
+  </div>
+ </div></section>
+
+ <section class="band"><div class="wrap">
+  <h2>Help C4MP grow</h2>
+  <p class="lede">C4MP is open source, and two parts are a good place to start:</p>
+  <div class="cols">
+   <div class="panel"><h3>Languages</h3><p class="note">Is yours missing? Each language can be a pack in its own folder, so you can add one without changing the core. Better support for a language C4MP already reads is welcome too. Start with <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-language">Adding a language</a>.</p></div>
+   <div class="panel"><h3>Theme colors</h3><p class="note">C4MP has a light and a dark theme today. Make your own color theme and share it: see <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-color-theme">Adding a color theme</a>.</p></div>
+  </div>
+  <p class="after">Not a programmer? <a href="https://github.com/tgsoon2002/c4mp/issues">Open an issue</a> and tell us which language or colors you want.</p>
+  <div class="links"><a class="b b2" href="https://github.com/tgsoon2002/c4mp">Source code</a><a class="b b2" href="https://github.com/tgsoon2002/c4mp-releases/releases">Releases and downloads</a></div>
+ </div></section>
 </main>
+<footer><span>C4MP 0.13.0</span><span>Your crew, your map, your plan, in one camp.</span></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+
+/* copy buttons */
+document.querySelectorAll('.code').forEach(box=>{const b=document.createElement('button');b.type='button';b.className='copy';b.textContent='Copy';box.appendChild(b);
+ b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(box.querySelector('code').textContent);b.textContent='Copied'}catch(e){b.textContent='Select it'}setTimeout(()=>b.textContent='Copy',1800)})});
+
+/* ---------- sky ---------- */
+const cv=$('sky'),ctx=cv.getContext('2d');
+const mq=matchMedia('(prefers-reduced-motion: reduce)');
+let still=mq.matches,user=false;
+let W=0,H=0;
+const size=()=>{const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=Math.round(W*d);cv.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0)};
+size();addEventListener('resize',size);
+
+let sd=11;const r=()=>(sd=sd*16807%2147483647)/2147483647;
+const g=()=>{const u=r()||1e-6,v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(6.283*v)};
+const DEPTH=3600,small=W<700;
+const C=[];for(let i=0;i<10;i++)C.push({x:(r()-.5)*1300,y:(r()-.5)*700,z:500+i*330+r()*120});
+const P=[];
+C.forEach((c,ci)=>{const n=small?12:24;for(let k=0;k<n;k++)P.push({x:c.x+g()*110,y:c.y+g()*90,z:c.z+g()*90,c:ci,w:r()*6.283})});
+const loose=small?50:90;for(let k=0;k<loose;k++)P.push({x:(r()-.5)*2400,y:(r()-.5)*1500,z:200+r()*DEPTH,c:-1,w:r()*6.283});
+const E=[],adj=P.map(()=>[]),deg=P.map(()=>0);
+for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const a=P[i],b=P[j];const d=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);if(d<(a.c===b.c&&a.c>=0?150:200)&&deg[i]<4&&deg[j]<4){E.push([i,j]);adj[i].push(E.length-1);adj[j].push(E.length-1);deg[i]++;deg[j]++}}
+const S=P.map(()=>({v:0}));
+
+const story=$('story'),rest=$('rest'),fill=$('fill'),mb=$('motion');
+const chs=[...document.querySelectorAll('.ch')],rail=[...document.querySelectorAll('#rail button')];
+let gnd=1,cam=300,camX=0,camY=0,act=0,t=0,prev=performance.now(),driftC=-1,pulses=[];
+const NC=chs.length,fx=new Array(NC+1).fill(0);fx[0]=1;
+
+const measure=()=>{const y=scrollY,top=story.offsetTop,len=Math.max(story.offsetHeight-H,1);const all=Math.min(Math.max(y/(top+len),0),1);let a=0;if(y>=top-H*.3){const p=Math.min(Math.max((y-top)/len,0),.9999);a=1+Math.floor(p*NC)}return{all,a,y}};
+const setAct=()=>{chs.forEach((c,i)=>{const on=i+1===act;c.classList.toggle('on',on);c.toggleAttribute('inert',!on)});rail.forEach((b,i)=>b.setAttribute('aria-current',i===act?'step':'false'))};
+rail.forEach((b,i)=>b.addEventListener('click',()=>{const len=story.offsetHeight-H;const top=i===0?0:story.offsetTop+((i-1)/NC+.1)*len;scrollTo({top,behavior:still?'auto':'smooth'})}));
+const setStill=v=>{still=v;document.body.classList.toggle('still',v);mb.textContent=v?'Play motion':'Pause motion';if(v)document.documentElement.style.setProperty('--rx','0deg'),document.documentElement.style.setProperty('--ry','0deg')};
+setStill(still);
+mb.addEventListener('click',()=>{user=true;setStill(!still)});
+mq.addEventListener('change',e=>{if(!user)setStill(e.matches)});
+addEventListener('pointermove',e=>{if(still||e.pointerType!=='mouse')return;const s=document.documentElement.style;s.setProperty('--rx',((e.clientY/H-.5)*-4).toFixed(2)+'deg');s.setProperty('--ry',((e.clientX/W-.5)*6).toFixed(2)+'deg')});
+
+const visEdge=()=>{for(let k=0;k<30;k++){const e=(r()*E.length)|0;if(S[E[e][0]].v&&S[E[e][1]].v)return e}return (r()*E.length)|0};
+const MINT='143,217,194',EMB='233,139,75';
+
+const draw=dt=>{
+ ctx.clearRect(0,0,W,H);
+ const f=Math.min(W,H)*.95;
+ if(fx[2]>.01&&driftC<0){let best=1e9;C.forEach((c,i)=>{const d=Math.abs(c.z-(cam+700));if(d<best){best=d;driftC=i}})}
+ if(fx[2]<=.01)driftC=-1;
+ for(let i=0;i<P.length;i++){const p=P[i],s=S[i];let x=p.x,y=p.y,z=p.z;
+  if(p.c>=0){const c=C[p.c];const k=1+.6*Math.min(Math.max(1-(c.z-cam)/1200,0),1);x=c.x+(x-c.x)*k;y=c.y+(y-c.y)*k;z=c.z+(z-c.z)*k;if(p.c===driftC){x+=150*fx[2];y-=50*fx[2]}}
+  if(!still){x+=Math.sin(t*.00035+p.w)*9;y+=Math.cos(t*.0003+p.w*1.3)*7}
+  const dz=z-cam;
+  if(dz<60||dz>2600){s.v=0;continue}
+  const q=f/dz;s.x=W/2+(x-camX)*q;s.y=H/2+(y-camY)*q;s.r=Math.min(Math.max(.6,1.9*q),4);
+  s.a=Math.min((dz-60)/260,1)*Math.min((2600-dz)/1100,1);s.v=s.a>.01;s.d=p.c===driftC}
+ const dim=(1-.45*Math.max(fx[NC],fx[NC-1]*.6))*(1-.45*gnd);
+ ctx.lineWidth=1;
+ for(const [i,j] of E){const a=S[i],b=S[j];if(!a.v||!b.v)continue;const al=Math.min(a.a,b.a)*.3*dim;
+  ctx.strokeStyle=(a.d&&b.d)?`rgba(${EMB},${Math.min(al*2.4,1)})`:`rgba(150,180,235,${al})`;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+ for(const s of S){if(!s.v)continue;ctx.fillStyle=s.d?`rgba(245,165,115,${s.a})`:`rgba(225,236,255,${s.a*dim})`;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,6.283);ctx.fill()}
+ if(fx[3]>.02){
+  while(pulses.length<7){const e=visEdge();pulses.push({e,d:r()<.5,t:r()*.5})}
+  for(const u of pulses){
+   if(!still)u.t+=dt*.0005;
+   if(u.t>=1){const [a,b]=E[u.e];const end=u.d?a:b;const nx=adj[end].filter(k=>k!==u.e);if(nx.length){u.e=nx[(r()*nx.length)|0];u.d=E[u.e][1]===end;u.t=0}else{u.e=visEdge();u.t=0}}
+   const [a,b]=E[u.e];const A=S[u.d?b:a],B=S[u.d?a:b];if(!A.v||!B.v)continue;
+   const px=A.x+(B.x-A.x)*u.t,py=A.y+(B.y-A.y)*u.t;
+   ctx.strokeStyle=`rgba(${MINT},${.7*fx[3]})`;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(px,py);ctx.stroke();
+   ctx.fillStyle=`rgba(${MINT},${fx[3]})`;ctx.beginPath();ctx.arc(px,py,3.2,0,6.283);ctx.fill()}
+  ctx.lineWidth=1}
+ else pulses=[];
+ if(fx[4]>.02){const ax=W*.62,ay=H*.24;
+  ctx.setLineDash([4,7]);ctx.lineDashOffset=still?0:-t*.01;ctx.strokeStyle=`rgba(${MINT},${.5*fx[4]})`;
+  C.map(c=>{const dz=c.z-cam;if(dz<150||dz>2300)return null;const q=f/dz;return{x:W/2+(c.x-camX)*q,y:H/2+(c.y-camY)*q}}).filter(Boolean).slice(0,6).forEach(v=>{ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(v.x,v.y);ctx.stroke()});
+  ctx.setLineDash([]);ctx.fillStyle=`rgba(${MINT},${fx[4]})`;ctx.beginPath();ctx.arc(ax,ay,6,0,6.283);ctx.fill();
+  ctx.strokeStyle=`rgba(${MINT},${.35*fx[4]})`;ctx.beginPath();ctx.arc(ax,ay,15+(still?0:Math.sin(t*.0015)*3),0,6.283);ctx.stroke()}
+};
+
+/* ---------- base camp (top of page) ---------- */
+const embers=[];let emT=0;
+const tent=(x,y,h,side)=>{const w=h*.62;ctx.fillStyle='#0b1120';ctx.beginPath();ctx.moveTo(x-w,y);ctx.lineTo(x,y-h);ctx.lineTo(x+w,y);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#04060b';ctx.beginPath();ctx.moveTo(x-h*.14,y);ctx.lineTo(x,y-h*.42);ctx.lineTo(x+h*.14,y);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='rgba(255,165,95,.45)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x+w*side,y);ctx.stroke()};
+const camp=(dt,y,g)=>{
+ const mob=W<700,k=mob?.8:1;
+ const hz=H*(mob?.86:.8)+y*1.05;
+ const fxp=mob?W*.5:W*.72,fyp=hz+16*k;
+ const fl=still?1:.9+.06*Math.sin(t*.011)+.04*Math.sin(t*.037+1);
+ ctx.save();
+ let gr=ctx.createRadialGradient(fxp,fyp,0,fxp,fyp,Math.max(W,H)*.65);
+ gr.addColorStop(0,`rgba(255,135,70,${.2*g*fl})`);gr.addColorStop(1,'rgba(255,135,70,0)');ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#0a0f1c';ctx.beginPath();ctx.moveTo(0,H+20);for(let x=0;x<=W+20;x+=20)ctx.lineTo(x,hz-16-Math.sin(x*.004+1)*20-Math.sin(x*.011)*8);ctx.lineTo(W,H+20);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#06090f';ctx.beginPath();ctx.moveTo(0,H+20);for(let x=0;x<=W+20;x+=20)ctx.lineTo(x,hz+Math.sin(x*.006)*5);ctx.lineTo(W,H+20);ctx.closePath();ctx.fill();
+ gr=ctx.createRadialGradient(fxp,fyp,0,fxp,fyp,230*k);gr.addColorStop(0,`rgba(255,150,80,${.3*fl})`);gr.addColorStop(1,'rgba(255,150,80,0)');ctx.fillStyle=gr;ctx.beginPath();ctx.ellipse(fxp,fyp,230*k,60*k,0,0,6.283);ctx.fill();
+ tent(fxp-150*k,fyp+6*k,74*k,1);tent(fxp+175*k,fyp+12*k,56*k,-1);
+ ctx.strokeStyle='#2a1a12';ctx.lineWidth=6*k;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(fxp-22*k,fyp+6*k);ctx.lineTo(fxp+22*k,fyp-2*k);ctx.moveTo(fxp-20*k,fyp-2*k);ctx.lineTo(fxp+22*k,fyp+6*k);ctx.stroke();ctx.lineCap='butt';
+ ctx.globalCompositeOperation='lighter';
+ [[74,24,'255,85,40',.75],[54,17,'255,150,55',.8],[32,9,'255,230,165',.9]].forEach(([h,w,c,a],i)=>{
+  const sw=still?0:Math.sin(t*.004+i*1.7)*4*k,hh=h*k*(still?1:fl+.05*Math.sin(t*.009+i)),ww=w*k,bx=fxp,by=fyp-2*k;
+  ctx.fillStyle=`rgba(${c},${a})`;ctx.beginPath();ctx.moveTo(bx-ww,by);ctx.quadraticCurveTo(bx-ww*1.15,by-hh*.5,bx+sw,by-hh);ctx.quadraticCurveTo(bx+ww*1.15,by-hh*.5,bx+ww,by);ctx.closePath();ctx.fill()});
+ if(!still){emT+=dt;while(emT>110){emT-=110;if(embers.length<70)embers.push({x:fxp+(Math.random()-.5)*24*k,y:fyp-26*k,vy:.03+Math.random()*.045,life:0,max:3200+Math.random()*3800,w:Math.random()*6.283,s:.8+Math.random()*1.4})}}
+ const lift=still?0:Math.min(Math.max(y-camp.lastY,0),80)*.6;camp.lastY=y;
+ const list=still?[0,1,2,3,4,5,6,7,8].map(i=>({x:fxp+Math.sin(i*2.3)*28*k,y:fyp-60*k-i*34*k,life:i/9,max:1,s:1.2,w:0})):embers;
+ for(let i=list.length-1;i>=0;i--){const e=list[i];
+  if(!still){e.life+=dt/e.max;e.y-=e.vy*dt+lift;e.x+=Math.sin(t*.0016+e.w)*.025*dt;if(e.life>=1||e.y<-20){embers.splice(i,1);continue}}
+  const u=Math.min(e.life*1.3,1),cr=Math.round(255-30*u),cg=Math.round(160+76*u),cb=Math.round(80+175*u);
+  const al=(u<.85?1:(1-e.life)/.15*.9+.1)*(1-e.life*.55);
+  ctx.fillStyle=`rgba(${cr},${cg},${cb},${Math.max(al,0)*.9})`;ctx.beginPath();ctx.arc(e.x,e.y,e.s*(1-u*.35),0,6.283);ctx.fill()}
+ ctx.restore()};
+camp.lastY=0;
+
+const frame=now=>{
+ const dt=Math.min(now-prev,50);prev=now;
+ const m=measure();
+ if(m.a!==act){act=m.a;setAct()}
+ fill.style.transform=`scaleY(${m.all})`;
+ document.body.classList.toggle('past',m.y>rest.offsetTop-H*.5);
+ const target=300+m.all*(DEPTH-1000);
+ if(still){cam=400}else{cam+=(target-cam)*Math.min(dt*.0022,1);t+=dt}
+ camX=still?0:Math.sin(t*.00006)*70;camY=still?0:Math.cos(t*.00005)*40;
+ for(let i=0;i<fx.length;i++){const goal=i===act?1:0;fx[i]=still?goal:fx[i]+(goal-fx[i])*Math.min(dt*.0018,1)}
+ gnd=Math.min(Math.max(1-m.y/(H*.95),0),1);
+ if(m.y<rest.offsetTop+H){draw(dt);if(gnd>0||embers.length)camp(dt,m.y,gnd)}
+ requestAnimationFrame(frame);
+};
+setAct();
+requestAnimationFrame(frame);
+}
+</script>
 </body>
 </html>

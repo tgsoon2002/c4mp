@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-e23KNrayGPK06OAPeWqO3PxuXs6ba03H33Y611/q0xM=' 'sha256-rHNVVxhNEJpix4EVCsgqNcAjcc93gxO1/7RdGhfwECQ='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-e23KNrayGPK06OAPeWqO3PxuXs6ba03H33Y611/q0xM=' 'sha256-9/Wd3ENG/nxY8ztXUk+fvkidIizAaztb/qFU9CU/aa4='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="generator" content="c4mp@0.13.0">   <!-- P33: the c4pm build that made this page (renderViewHtml) -->
   <title>C4MP</title>
@@ -9555,6 +9555,12 @@ Esc: clear the selection</div>
     const pts = new Map();
     let moved = 0;
     let lastTap = { t: 0, x: 0, y: 0 };
+    // Double tap fix (K 2026-12-19): a finger is not a mouse. A finger tap wobbles a few px (the old 6 px of path ended it as a
+    // pan, so the tap was lost) and two taps land further apart than two clicks. For touch: a tap is a press that stays within
+    // TAP_SLOP px of where it went down (the map does not pan until then), and two taps are a double tap within DBL_MS and DBL_PX.
+    const TAP_SLOP = 10, DBL_MS = { touch: 450, mouse: 350 }, DBL_PX = { touch: 40, mouse: 20 };
+    let down = null, far = 0;   // where the one finger went down, and how far it has gone from there
+    const isTouch = e => e.pointerType === 'touch' || e.pointerType === 'pen';
 
     const pos = e => {
       const r = cv.getBoundingClientRect();
@@ -9576,7 +9582,7 @@ Esc: clear the selection</div>
           before: window.C4PM_EDIT.snapshotRects(window.C4PM_EDIT.editNodes(op.n)) } : null;
       }
       pts.set(e.pointerId, p0);
-      if (pts.size === 1) moved = 0;
+      if (pts.size === 1) { moved = 0; down = p0; far = 0; }
       cancelAnimationFrame(map.anim);
       cv.classList.add('drag');
     });
@@ -9610,6 +9616,8 @@ Esc: clear the selection</div>
         moved += Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y);
         if (moved > 3) window.C4PM_EDIT.applyDrag(map.drag, cur, map.cam);
       } else if (pts.size === 1) {
+        if (down) far = Math.max(far, Math.hypot(cur.x - down.x, cur.y - down.y));
+        if (isTouch(e) && far <= TAP_SLOP) { pts.set(e.pointerId, cur); return; }   // still a tap: no pan yet
         map.cam.tx += cur.x - prev.x;
         map.cam.ty += cur.y - prev.y;
         moved += Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y);
@@ -9642,7 +9650,8 @@ Esc: clear the selection</div>
       const wasDrag = map.drag;
       map.drag = null;
       if (wasDrag && moved > 3) { recordEdit(wasDrag); st().requestDraw(); return; } // an edit drag: never also a click
-      if (pts.size || moved > 6) return;
+      const touch = isTouch(e);
+      if (pts.size || (touch ? moved > 6 || far > TAP_SLOP : moved > 6)) return;   // touch: moved counts only the pan past the slop
 
       const n = window.C4PM_CAM.hitTest(p.x, p.y);
       // Phase 17 E9 S2 (VS Code host only): a click on a box's open icon, or Alt+click on a box with a file, opens the file
@@ -9655,7 +9664,8 @@ Esc: clear the selection</div>
         }
       }
       const now = performance.now();
-      const dbl = now - lastTap.t < 350 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 20;
+      const kind = touch ? 'touch' : 'mouse';
+      const dbl = now - lastTap.t < DBL_MS[kind] && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < DBL_PX[kind];
       lastTap = { t: dbl ? 0 : now, x: p.x, y: p.y };
 
       if (dbl && n) {
@@ -14097,6 +14107,17 @@ Esc: clear the selection</div>
 
   // ---- selection ----
   const selectedId = () => selB;
+  // Double tap fix (K 2026-12-19): the first tap or click selects, and the drawer redraws (render() makes new cards and rows), so the
+  // second tap lands on a new element and a phone browser sends no dblclick. Two clicks on the same item within 450 ms are one
+  // double click here, whatever element they hit. The views ask this in their click handler and have no dblclick listener.
+  let tapId = null, tapT = 0;
+  function secondTap(id) {
+    const now = Date.now();
+    const two = id === tapId && now - tapT < 450;
+    tapId = two ? null : id;
+    tapT = two ? 0 : now;
+    return two;
+  }
   function select(id) {
     if (id === null || id === undefined) {
       if (selB === null) return true;   // nothing to clear; do not touch a selected c-item
@@ -14204,7 +14225,7 @@ Esc: clear the selection</div>
     data, boards, boardId, entry, setBoard, view, setView, views,
     hasArchived: () => (data.boards || []).some(b => b.archived), showArchived: () => showArchived, setShowArchived,
     open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open,
-    item, entryOf, children, dependents, select, selectedId, litNodeIds,
+    item, entryOf, children, dependents, select, selectedId, litNodeIds, secondTap,
     onChange: fn => { if (typeof fn === 'function') listeners.push(fn); },
     isCollapsed, toggleCollapsed, today, setToday, dayDiff, isOverdue, validDate,
   };
@@ -15126,8 +15147,8 @@ Esc: clear the selection</div>
     tr.appendChild(el('td', 'bd-n', '⛓ ' + (it.linked || []).length));
 
     const pick = () => B.select(it.id);
-    tr.addEventListener('click', ev => { pick(); if (window.C4PM_SIDE) window.C4PM_SIDE.reveal(ev); });
-    tr.addEventListener('dblclick', () => { B.select(it.id); if (window.C4MP_LITE === true && window.C4PM_SIDE) { window.C4PM_SIDE.preview(); return; } if (typeof B.zoomToLinked === 'function') B.zoomToLinked(); });
+    const twice = () => { B.select(it.id); if (window.C4MP_LITE === true && window.C4PM_SIDE) { window.C4PM_SIDE.preview(); return; } if (typeof B.zoomToLinked === 'function') B.zoomToLinked(); };
+    tr.addEventListener('click', ev => { if (B.secondTap(it.id)) { twice(); return; } pick(); if (window.C4PM_SIDE) window.C4PM_SIDE.reveal(ev); });
     tr.addEventListener('keydown', e => {
       if (e && (e.key === 'Enter' || e.key === ' ')) { if (e.preventDefault) e.preventDefault(); pick(); }
     });
@@ -15507,8 +15528,8 @@ Esc: clear the selection</div>
       l2.appendChild(m);
     }
     c.appendChild(l2);
-    c.addEventListener('click', ev => { B.select(it.id); if (window.C4PM_SIDE) window.C4PM_SIDE.reveal(ev); });
-    c.addEventListener('dblclick', () => { B.select(it.id); if (window.C4MP_LITE === true && window.C4PM_SIDE) { window.C4PM_SIDE.preview(); return; } if (typeof B.zoomToLinked === 'function') B.zoomToLinked(); });
+    const twice = () => { B.select(it.id); if (window.C4MP_LITE === true && window.C4PM_SIDE) { window.C4PM_SIDE.preview(); return; } if (typeof B.zoomToLinked === 'function') B.zoomToLinked(); };
+    c.addEventListener('click', ev => { if (B.secondTap(it.id)) { twice(); return; } B.select(it.id); if (window.C4PM_SIDE) window.C4PM_SIDE.reveal(ev); });
     c.addEventListener('keydown', e => {
       if (!e || e.target !== c) return;
       if (e.key === 'Enter' || e.key === ' ') { if (e.preventDefault) e.preventDefault(); B.select(it.id); return; }
@@ -15996,8 +16017,7 @@ Esc: clear the selection</div>
       });
       if (r.lane) l.addEventListener('click', () => B.toggleCollapsed(entry.id, collapseKey));   // a lane is a group, not an item
       else {
-        l.addEventListener('click', ev => select(i.id, false, ev));
-        l.addEventListener('dblclick', () => select(i.id, true));
+        l.addEventListener('click', ev => select(i.id, B.secondTap(i.id), ev));   // the second click is the double click
       }
       labels.appendChild(l);
 
@@ -16026,8 +16046,7 @@ Esc: clear the selection</div>
       b.style.left = px(rect.x);   // bar or diamond from the dates; css-guard: dynamic
       b.style.top = px(one ? y + ROW / 2 - TL.DIAMOND / 2 : y + 6);   // css-guard: dynamic
       if (!one) b.style.width = px(rect.w);   // css-guard: dynamic
-      b.addEventListener('click', ev => select(i.id, false, ev));
-      b.addEventListener('dblclick', () => select(i.id, true));
+      b.addEventListener('click', ev => select(i.id, B.secondTap(i.id), ev));   // the second click is the double click
       canvas.appendChild(b);
       rects.set(i.id, { x: rect.x, w: rect.w, y: y + ROW / 2 });
     });
@@ -16068,8 +16087,7 @@ Esc: clear the selection</div>
         l.appendChild(el('span', kindClass(i.kind), kindLetter(i.kind)));
         l.appendChild(el('span', 't ui-ellipsis', i.title));
         l.appendChild(el('span', 'nd', 'no dates'));
-        l.addEventListener('click', ev => select(i.id, false, ev));
-        l.addEventListener('dblclick', () => select(i.id, true));
+        l.addEventListener('click', ev => select(i.id, B.secondTap(i.id), ev));   // the second click is the double click
         labels.appendChild(l);
       });
     }

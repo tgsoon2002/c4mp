@@ -1,0 +1,3 @@
+Brand logos of third-party AI agents and models, shown only to say that C4MP works with them.
+SVG files from the LobeHub icon set (@lobehub/icons-static-svg 1.107.0, MIT license).
+The logos and names are trademarks of their owners. One-color marks are shown in white.

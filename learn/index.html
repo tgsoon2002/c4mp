@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn · C4MP</title>
+<meta name="description" content="Calm, clear lessons on how big open-source projects really work, read from their own code with C4MP.">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="../assets/favicon.ico">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Learn · C4MP">
+<meta property="og:description" content="How big open-source projects really work, read from their own code.">
+<meta property="og:image" content="kafka/poster.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="learn.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+ <a class="logo" href="../"><img src="../assets/c4mp-logo-dark@2x.png" alt="C4MP home" width="744" height="256"></a>
+ <nav aria-label="Site"><a href="../">Home</a><a href="../lite/">Lite</a><a href="./" aria-current="page">Learn</a></nav>
+</div></header>
+
+<main class="wrap">
+ <section class="intro">
+  <div class="kicker"><i></i>New lesson: Apache Kafka</div>
+  <h1>Learn how big projects really work.</h1>
+  <p>Each lesson takes one well-known open-source project and reads it from its own code. You get the main flow, the features people use at work, and an idea you can borrow for your own app. Every lesson comes with its C4MP map, free to open.</p>
+ </section>
+
+ <section class="cards" aria-label="Lessons">
+  <a class="card panel" href="kafka/">
+   <img src="kafka/poster.jpg" alt="What does Kafka actually do?" width="1280" height="720" loading="lazy">
+   <div class="body">
+    <h3>What Kafka actually does</h3>
+    <p>Kafka is a log, not a queue. Follow one message from send() to disk to every reader, then build the core idea with two tables.</p>
+    <span class="tag">Video · 10 min · map included</span>
+   </div>
+  </a>
+  <div class="card panel soon" aria-label="Coming soon: Redis">
+   <div class="ph">Coming soon</div>
+   <div class="body">
+    <h3>Redis</h3>
+    <p>How one server answers so fast, and what it keeps in memory.</p>
+    <span class="tag">Next up</span>
+   </div>
+  </div>
+ </section>
+</main>
+
+<footer><div class="wrap"><span>C4MP 0.13.0</span><span><a href="../">Home</a> · <a href="../lite/">Lite</a> · <a href="./">Learn</a></span></div></footer>
+</body>
+</html>

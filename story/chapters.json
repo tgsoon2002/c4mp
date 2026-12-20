@@ -1,0 +1,69 @@
+{
+  "_readme": "The promo page story chapters. Edit this file, then run: node tools/build-story.mjs. Every chapter uses one template: label, title, text, optional logos, one media (image or video), optional buttons, optional note. title, text and note may hold simple HTML such as <code>.",
+  "chapters": [
+    {
+      "rail": "Zoom",
+      "label": "The map",
+      "title": "Zoom from the whole system down to one function.",
+      "text": "Layer by layer, you always know where you are.",
+      "media": { "type": "image", "src": "assets/shots/architecture.webp", "src800": "assets/shots/architecture-800.webp", "width": 1389, "height": 868, "alt": "The C4MP map showing the whole shop system: people, containers and outside services" }
+    },
+    {
+      "rail": "Drift",
+      "label": "Your plan",
+      "title": "See where the code drifts from your plan.",
+      "text": "Tasks and bugs link to the part of the plan they change.",
+      "media": { "type": "image", "src": "assets/shots/zoom-api.webp", "src800": "assets/shots/zoom-api-800.webp", "width": 1389, "height": 868, "alt": "Zoomed into the API on the map, with its part of the plan beside it" }
+    },
+    {
+      "rail": "Simulate",
+      "label": "Simulations",
+      "title": "Walk through a flow, step by step.",
+      "text": "Follow a request across the map, one hop at a time.",
+      "media": { "type": "video", "src": "assets/video/sim-dark-small.mp4", "poster": "assets/video/sim-dark-small-poster.webp", "width": 560, "height": 314, "label": "A simulation stepping across the map, one call at a time" }
+    },
+    {
+      "rail": "Agents",
+      "label": "For AI agents too",
+      "title": "Give your AI agent the same map.",
+      "text": "Over MCP, it reads the plan and the board, just like you.",
+      "logos": {
+        "lead": "Works with",
+        "tail": "and more",
+        "items": [
+          { "src": "assets/logos/claudecode.svg", "name": "Claude Code" },
+          { "src": "assets/logos/codex.svg", "name": "Codex" },
+          { "src": "assets/logos/cursor.svg", "name": "Cursor" },
+          { "src": "assets/logos/windsurf.svg", "name": "Windsurf" },
+          { "src": "assets/logos/githubcopilot.svg", "name": "GitHub Copilot" },
+          { "src": "assets/logos/geminicli.svg", "name": "Gemini CLI" },
+          { "src": "assets/logos/cline.svg", "name": "Cline" }
+        ]
+      },
+      "media": { "type": "image", "src": "assets/shots/kanban.webp", "src800": "assets/shots/kanban-800.webp", "width": 1389, "height": 868, "alt": "The map with the Kanban board below it, the same plan and board an agent reads" }
+    },
+    {
+      "id": "lite",
+      "rail": "Lite",
+      "isNew": true,
+      "title": "Open your own project in the browser.",
+      "text": "Any GitHub repo with a <code>.c4mp</code> folder. Nothing to install, and it only reads.",
+      "media": { "type": "image", "src": "assets/shots/lite.webp", "src800": "assets/shots/lite-800.webp", "width": 1280, "height": 723, "alt": "C4MP Lite showing the map of the example shop repository" },
+      "buttons": [
+        { "text": "Open C4MP Lite", "href": "lite/" },
+        { "text": "Open the example repository", "href": "lite/#gh=tgsoon2002/c4mp-shop-demo" }
+      ],
+      "note": "Public repos need no sign-in. Nothing is sent to us."
+    },
+    {
+      "rail": "See it",
+      "label": "See it",
+      "title": "Now see the real thing.",
+      "media": { "type": "video", "src": "assets/video/hero-dark.mp4", "poster": "assets/video/hero-dark-poster.webp", "width": 720, "height": 404, "label": "A short tour of the C4MP map, board and views" },
+      "buttons": [
+        { "text": "Try the demo", "href": "demo/" },
+        { "text": "Install C4MP", "href": "#install" }
+      ]
+    }
+  ]
+}

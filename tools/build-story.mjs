@@ -3,6 +3,7 @@
 // index.html between the story:start/end and rail:start/end markers.
 // The output stays plain HTML, so search engines, link previews and
 // visitors without JavaScript still see every chapter.
+// media is one image or video, or a list of images shown side by side.
 // Run from the repo root: node tools/build-story.mjs  (add --check to only verify)
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -13,10 +14,11 @@ const attr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').repla
 const N = chapters.length;
 
 const media = m => {
+  if (Array.isArray(m)) return `<div class="shots">` + m.map(x => media({ ...x, half: true })).join('') + `</div>`;
   if (m.type === 'video') {
     return `<video class="shot vid" src="${attr(m.src)}" poster="${attr(m.poster)}" width="${m.width}" height="${m.height}" muted loop playsinline preload="none" controls aria-label="${attr(m.label)}"></video>`;
   }
-  const srcset = m.src800 ? ` srcset="${attr(m.src800)} 800w, ${attr(m.src)} ${m.width}w" sizes="(max-width: 700px) 90vw, 780px"` : '';
+  const srcset = m.src800 ? ` srcset="${attr(m.src800)} 800w, ${attr(m.src)} ${m.width}w" sizes="${m.half ? '(max-width: 700px) 45vw, 380px' : '(max-width: 700px) 90vw, 780px'}"` : '';
   return `<img class="shot" src="${attr(m.src)}"${srcset} alt="${attr(m.alt)}" width="${m.width}" height="${m.height}" loading="lazy">`;
 };
 

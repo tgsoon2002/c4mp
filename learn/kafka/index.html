@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What Kafka actually does · Learn · C4MP</title>
-<meta name="description" content="Kafka is a log, not a queue. A calm 10-minute walk through Kafka's own code: one message from send() to disk to every reader, three features you'll use, and the core idea built with two tables.">
+<meta name="description" content="Kafka is a log, not a queue. One message's journey from send() to disk to every reader, the three features you'll use at work, and the core idea built with two tables. With a free C4MP map of Kafka's code.">
 <meta name="theme-color" content="#05070d">
 <link rel="icon" href="../../assets/favicon.ico">
-<meta property="og:type" content="video.other">
+<meta property="og:type" content="article">
 <meta property="og:title" content="What Kafka actually does">
 <meta property="og:description" content="Kafka is a log, not a queue. Read from its own code, with a free map to follow along.">
 <meta property="og:image" content="poster.jpg">
@@ -22,75 +22,80 @@
  <nav aria-label="Site"><a href="../../">Home</a><a href="../../lite/">Lite</a><a href="../" aria-current="page">Learn</a></nav>
 </div></header>
 
-<main class="wrap">
+<main class="wrap post">
  <section class="intro">
-  <div class="kicker"><i></i>Lesson 1 · Apache Kafka · 10 min</div>
+  <div class="kicker"><i></i>Lesson 1 · Apache Kafka · 6 min read</div>
   <h1>What Kafka actually does</h1>
-  <p>Kafka isn't really a queue. It's a log. We follow one message from send() to disk to every reader, look at the three features you'll use at work, and finish with a small pattern you can build in your own database when a whole Kafka cluster is too much.</p>
+  <p>Everyone says "just use Kafka". We opened its source code, about 1.6 million lines, to see what it really does. Here's the short version, with the map we used so you can follow along.</p>
  </section>
 
- <div class="panel player">
-  <video id="v" controls preload="metadata" playsinline poster="poster.jpg" width="1920" height="1080">
-   <source src="kafka-explained.mp4" type="video/mp4">
-   Your browser can't play this video. <a href="kafka-explained.mp4">Download it</a> instead.
-  </video>
- </div>
-
  <div class="grid">
-  <section class="panel" aria-labelledby="ch">
-   <h2 id="ch">Chapters</h2>
-   <ol class="chapters" id="chapters">
-    <li><button type="button" data-t="0"><span class="t">0:00</span><span>Intro</span></button></li>
-    <li><button type="button" data-t="35"><span class="t">0:35</span><span>1. What Kafka is</span></button></li>
-    <li><button type="button" data-t="127"><span class="t">2:07</span><span>2. The journey of one message</span></button></li>
-    <li><button type="button" data-t="300"><span class="t">5:00</span><span>Quick quiz</span></button></li>
-    <li><button type="button" data-t="349"><span class="t">5:49</span><span>3. Three features you'll use</span></button></li>
-    <li><button type="button" data-t="456"><span class="t">7:36</span><span>4. Steal the idea, skip the cluster</span></button></li>
-    <li><button type="button" data-t="571"><span class="t">9:31</span><span>5. Wrap-up</span></button></li>
-   </ol>
-  </section>
-
   <section class="panel" aria-labelledby="map">
    <h2 id="map">Follow along on the map</h2>
-   <p>Every code reference in the video comes from this C4MP map of Kafka. Zoom from the whole project down to each file. It opens in any browser, works offline and holds no source code.</p>
+   <p>Every code reference below comes from this C4MP map of Kafka. Zoom from the whole project down to each file. It opens in any browser, works offline and holds no source code.</p>
    <div class="btns">
     <a class="b b1" href="kafka-c4mp-map.html" target="_blank" rel="noopener">Open the map</a>
     <a class="b b2" href="kafka-c4mp-map.html" download="kafka-c4mp-map.html">Download (16 MB)</a>
    </div>
    <p class="note">Best on a computer. The file is large, so give it a few seconds to load.</p>
   </section>
- </div>
-
- <div class="grid">
-  <section class="panel" aria-labelledby="you">
-   <h2 id="you">What you'll take away</h2>
-   <ul class="learn-list">
-    <li>Kafka keeps messages after they're read: 7 days by default.</li>
-    <li>Every reader keeps its own bookmark, called an offset.</li>
-    <li>How send() batches, how the log is cut into segments, and how reads use zero copy.</li>
-    <li>Partitions, consumer groups and replay: the three features you'll use most.</li>
-    <li>The core idea in your own database: an insert-only events table plus one bookmark per reader.</li>
-   </ul>
-  </section>
-
-  <section class="panel" aria-labelledby="talk">
-   <h2 id="talk">Your turn</h2>
-   <p>What would you put in a log like this, in your own app? And which open-source project should we read next?</p>
-   <p class="credits">Voice: Piper text-to-speech, LibriTTS voice (CC BY 4.0). Music: original, made for this lesson. Kafka source: Apache Kafka (Apache License 2.0).</p>
+  <section class="panel" aria-labelledby="watch">
+   <h2 id="watch">Prefer to watch?</h2>
+   <p>The same lesson as a calm 10-minute video, with a quiz in the middle.</p>
+   <div class="btns" id="yt"><span class="b b2" aria-disabled="true">Video coming soon on YouTube</span></div>
   </section>
  </div>
+
+ <article class="panel prose">
+  <h2>1. It's a log, not a queue</h2>
+  <p>Four words first. A <b>producer</b> is any app that writes messages. A <b>topic</b> is a named stream of messages, like <i>orders</i>. A <b>broker</b> is a Kafka server. A <b>consumer</b> is any app that reads.</p>
+  <p>A queue hands each message to one reader, and then the message is gone. Kafka is different: every message is added to the end of a file and stays there after it's read. By default Kafka keeps it for 7 days.</p>
+  <p>Each reader keeps its own bookmark, called an <b>offset</b>: the position number of the next message to read. Billing can be at message 5 while analytics is at message 9. That's why teams like it. One "order placed" event is written once, and billing, shipping and analytics each read it at their own pace.</p>
+
+  <h2>2. The journey of one message</h2>
+  <ol class="steps">
+   <li><b>Write.</b> Your app calls <code>send()</code>, but the message goes into a batch first. The producer waits up to 5 ms or until the batch reaches 16 KB (<code>linger.ms</code>, <code>batch.size</code>). <span class="ref">RecordAccumulator.java</span></li>
+   <li><b>Ship.</b> A background thread, the Sender, sends full batches over the network. Your app never waits for it. By default the producer waits until every copy has the data (<code>acks=all</code>) and retries never make duplicates (<code>enable.idempotence=true</code>). <span class="ref">Sender.java</span></li>
+   <li><b>Store.</b> The broker adds the batch to the end of the log, a plain file on disk, cut into 1 GB segments, each with a small index. <span class="ref">UnifiedLog.java</span></li>
+   <li><b>Copy.</b> Other brokers copy the new messages from the leader. Teams usually keep 3 copies, so one broker can fail. <span class="ref">ReplicaFetcherThread.scala</span></li>
+   <li><b>Read.</b> A consumer asks for everything after offset 42, and the broker reads the file from that spot. On plain connections it hands the bytes straight from file to network (zero copy). The consumer then saves its bookmark in a special topic, <code>__consumer_offsets</code>, every 5 seconds by default. <span class="ref">KafkaConsumer.java</span></li>
+  </ol>
+
+  <h2>3. Three features you'll use at work</h2>
+  <ul>
+   <li><b>Partitions.</b> A topic is split into lanes so many brokers share the work. Messages with the same key go to the same lane, so they stay in order. Order is only kept inside one lane.</li>
+   <li><b>Consumer groups.</b> Put several workers in one group and Kafka splits the lanes between them. Each lane goes to one worker, so with 6 lanes and 8 workers, 2 sit idle. A brand-new group starts at the end of the log (<code>auto.offset.reset=latest</code>).</li>
+   <li><b>Replay.</b> Found a bug? Fix it, move the bookmark back with <code>seek()</code>, and process the messages again. They're still there.</li>
+  </ul>
+
+  <h2>4. Steal the idea, skip the cluster</h2>
+  <p>For a small app a whole Kafka cluster can be overkill. The core idea fits in the database you already have: an insert-only log plus one bookmark per reader.</p>
+<pre><code>-- insert only, never update
+CREATE TABLE events (
+  id BIGSERIAL PRIMARY KEY,
+  topic TEXT, key TEXT, payload JSONB,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+-- one bookmark per reader
+CREATE TABLE reader_offsets (
+  reader TEXT PRIMARY KEY,
+  last_id BIGINT NOT NULL DEFAULT 0
+);</code></pre>
+  <p>Each reader loops: fetch the rows after its bookmark, handle them, and save the new bookmark in the same transaction. A few rules make it safe:</p>
+  <ul>
+   <li>Make handlers safe to run twice. A reader that crashes before saving its bookmark sees the message again, just like in Kafka.</li>
+   <li>Hash the key to pick a lane, so one customer's events stay in order.</li>
+   <li>With many writers, read with a short delay so a late commit isn't skipped.</li>
+   <li>Delete old rows on a schedule, like Kafka's 7-day retention.</li>
+  </ul>
+  <p>Start there. Move to Kafka when one database can't keep up, or when many servers need to share the load.</p>
+
+  <h2>Your turn</h2>
+  <p>What would you put in a log like this in your own app? And which open-source project should we read next? Tell us in the video's comments.</p>
+  <p class="credits">Kafka source: Apache Kafka (Apache License 2.0). Map made with C4MP 0.13.</p>
+ </article>
 </main>
 
 <footer><div class="wrap"><span>C4MP 0.13.0</span><span><a href="../../">Home</a> · <a href="../../lite/">Lite</a> · <a href="../">Learn</a></span></div></footer>
-
-<script>
-{
- const v=document.getElementById('v'),items=[...document.querySelectorAll('#chapters li')];
- const times=items.map(li=>+li.querySelector('button').dataset.t);
- items.forEach((li,i)=>li.querySelector('button').addEventListener('click',()=>{v.currentTime=times[i];v.play().catch(()=>{});v.scrollIntoView({behavior:'smooth',block:'center'})}));
- v.addEventListener('timeupdate',()=>{let k=0;times.forEach((t,i)=>{if(v.currentTime>=t)k=i});items.forEach((li,i)=>li.classList.toggle('on',i===k))});
- const m=location.hash.match(/^#t=(\d+)$/);if(m)v.currentTime=+m[1];
-}
-</script>
 </body>
 </html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How VS Code actually works · Learn · C4MP</title>
+<meta name="description" content="VS Code runs extensions from thousands of strangers and still doesn't freeze while you type. Follow one hover through its source code, and borrow five ideas for your own app. With a free C4MP map of VS Code's core.">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="../../assets/favicon.ico">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How VS Code actually works">
+<meta property="og:description" content="One hover, three processes, read from its own source, with a free map to follow along.">
+<meta property="og:image" content="poster.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../learn.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+ <a class="logo" href="../../"><img src="../../assets/c4mp-logo-dark@2x.png" alt="C4MP home" width="744" height="256"></a>
+ <nav aria-label="Site"><a href="../../">Home</a><a href="../../lite/">Lite</a><a href="../" aria-current="page">Learn</a></nav>
+</div></header>
+
+<main class="wrap post">
+ <section class="intro">
+  <div class="kicker"><i></i>Lesson 2 · VS Code · 5 min read</div>
+  <h1>How VS Code actually works</h1>
+  <p>You probably have VS Code open right now. It runs extensions written by thousands of strangers, and it still doesn't freeze while you type. We opened its core, about 2.25 million lines of TypeScript, to see how.</p>
+ </section>
+
+ <div class="grid">
+  <section class="panel" aria-labelledby="map">
+   <h2 id="map">Follow along on the map</h2>
+   <p>The code references below come from the same source as this C4MP map of VS Code's core folder, <code>src/vs</code>. Zoom from the whole project down to each file. It opens in any browser, works offline and holds no source code.</p>
+   <div class="btns">
+    <a class="b b1" href="vscode-c4mp-map.html" target="_blank" rel="noopener">Open the map</a>
+    <a class="b b2" href="vscode-c4mp-map.html" download="vscode-c4mp-map.html">Download (14 MB)</a>
+   </div>
+   <p class="note">Best on a computer. Search for a file named in this lesson, like <code>rpcProtocol.ts</code>.</p>
+  </section>
+  <section class="panel" aria-labelledby="watch">
+   <h2 id="watch">Prefer to watch?</h2>
+   <p>The same lesson as a calm 10-minute video, with a quiz in the middle.</p>
+   <div class="btns" id="yt"><span class="b b2" aria-disabled="true">Video coming soon on YouTube</span></div>
+  </section>
+ </div>
+
+ <article class="panel prose">
+  <h2>1. Not one program, but several</h2>
+  <p>VS Code is an <b>Electron</b> app. Electron bundles Chromium, the engine inside Chrome, which draws the screen, with Node.js, which can read files and start other programs. So VS Code is a web page with superpowers, split into separate processes:</p>
+  <ul>
+   <li><b>Main</b> starts first. It opens windows, builds the menus and checks for updates. <code>code/electron-main/main.ts</code></li>
+   <li><b>Window</b> is the part you see: the editor, the sidebar and the panels. Each window gets its own process.</li>
+   <li><b>Extension host</b> sits next to every window. Your extensions run there, not in the window.</li>
+   <li><b>Helpers</b> run on the side, like one for your terminals and one that watches files for changes.</li>
+  </ul>
+  <p>Why split it up? The window has one job: stay smooth. If an extension does heavy work, it burns time in its own process, and your typing doesn't wait for it.</p>
+
+  <h2>2. The map: four floors</h2>
+  <p>C4MP read about 7,700 files in the core. Most of them sit in four big folders, stacked like a building:</p>
+  <ul>
+   <li><b>Base</b> is the ground floor: small tools like events, lists and basic buttons.</li>
+   <li><b>Platform</b> holds shared services, like files, settings and storage.</li>
+   <li><b>Editor</b> is the text editor itself. You'll also find it on websites, where it's called Monaco.</li>
+   <li><b>Workbench</b> is the biggest floor: everything around the editor.</li>
+  </ul>
+  <p>Upper floors use lower floors, not the other way round, and a lint rule checks it on every import. We found one arrow going up: three imports in a single file, which borrows the editor's diff code. The rule has a written exception for exactly that file. <code>eslint.config.js</code></p>
+
+  <h2>3. The journey of one hover</h2>
+  <p>You rest your mouse on a function name, and a little box shows its type. Here's where the box comes from.</p>
+  <ol class="steps">
+   <li><b>Ask.</b> In the window, the editor checks a list: who can answer a hover for this TypeScript file?</li>
+   <li><b>Stand in.</b> The list has an entry, but it's a stand-in for the real extension. It turns the question into a message. <span class="ref">MainThreadLanguageFeatures</span></li>
+   <li><b>Cross.</b> The message goes to the extension host. It's a function call, packed up on one side and unpacked on the other. <span class="ref">rpcProtocol.ts</span></li>
+   <li><b>Call.</b> The extension host calls the TypeScript extension's hover code, the same kind any extension author writes. <span class="ref">ExtHostLanguageFeatures</span></li>
+   <li><b>Look it up.</b> The extension asks <b>tsserver</b>, TypeScript's own process, which knows your types. The answer travels all the way back.</li>
+  </ol>
+  <p>That's three processes for one small box. It's also where a code map goes blind: ask C4MP who calls the hover code in the extension host, and it says nobody, because the call arrives as a message. For those paths, read the file that lists both sides. <code>workbench/api/common/extHost.protocol.ts</code></p>
+  <p>So what happens when an extension gets stuck in an endless loop? You can keep typing, but hovers and other extension features wait in line behind it. After 3 seconds with no answer, VS Code marks the extension host as unresponsive.</p>
+
+  <h2>4. Three ideas that hold it together</h2>
+  <ul>
+   <li><b>Ask for services, don't build them.</b> A class lists what it needs, and VS Code hands it over. That's how the desktop app and the web version can use different clipboard code without changing the code that calls it.</li>
+   <li><b>Features register themselves.</b> Each one says: here's my command, here's my view, start me after the window opens. The workbench has 107 folders of them. <code>workbench/contrib</code></li>
+   <li><b>Load late.</b> Every extension says when it's needed. The TypeScript one says: wake me when a TypeScript or JavaScript file opens. Until then, its code isn't loaded.</li>
+  </ul>
+<pre><code>class TextFileService {            // shortened
+  constructor(
+    @IFileService fileService: IFileService,
+    @IDialogService dialogService: IDialogService,
+  ) {}
+}</code></pre>
+
+  <h2>5. Steal the ideas</h2>
+  <p>You don't need two million lines to use these:</p>
+  <ul>
+   <li>If your app takes plugins, run them in their own process.</li>
+   <li>Talk across that gap with small messages.</li>
+   <li>Make your layers a rule that the build checks, not a habit.</li>
+   <li>Ask for services instead of building them, so parts are easy to swap.</li>
+   <li>Load a feature only when someone needs it.</li>
+  </ul>
+  <p>If your app has no plugins, skip the extra process. The layer rule is the cheapest one to start with, because it's a few lines of lint config.</p>
+
+  <h2>Your turn</h2>
+  <p>Which extension would you never work without? And which open-source project should we read next? Tell us in the video's comments.</p>
+  <p class="credits">VS Code source: microsoft/vscode, read on Dec 22, 2026 (MIT License). Counts leave out tests. Map made with C4MP 0.13.</p>
+ </article>
+</main>
+
+<footer><div class="wrap"><span>C4MP 0.13.0</span><span><a href="../../">Home</a> · <a href="../../lite/">Lite</a> · <a href="../">Learn</a></span></div></footer>
+</body>
+</html>

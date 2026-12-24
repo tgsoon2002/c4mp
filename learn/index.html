@@ -10,11 +10,12 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Learn · C4MP">
 <meta property="og:description" content="How big open-source projects really work, read from their own code.">
-<meta property="og:image" content="temporal/poster.jpg">
+<meta property="og:image" content="vscode/poster.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
 <link rel="stylesheet" href="learn.css">
+<style>[hidden]{display:none!important}</style>
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -24,17 +25,26 @@
 
 <main class="wrap">
  <section class="intro">
-  <div class="kicker"><i></i>New lesson: Temporal</div>
+  <div class="kicker" data-until="2026-12-27T20:00:00+07:00"><i></i>New lesson: VS Code</div>
+  <div class="kicker" data-release="2026-12-27T20:00:00+07:00" hidden><i></i>New lesson: Temporal</div>
   <h1>Learn how big projects really work.</h1>
   <p>Each lesson takes one well-known open-source project and reads it from its own code. You get the main flow, the features people use at work, and an idea you can borrow for your own app. Every lesson comes with its C4MP map, free to open.</p>
  </section>
 
  <section class="cards" aria-label="Lessons">
-  <a class="card panel" href="temporal/">
+  <a class="card panel" href="temporal/" data-release="2026-12-27T20:00:00+07:00" hidden>
    <img src="temporal/poster.jpg" alt="Temporal: how does it actually work?" width="1280" height="720">
    <div class="body">
     <h3>How Temporal actually works</h3>
     <p>Code that survives a crash. Follow one order through a 30-day wait, then build the core idea with two tables.</p>
+    <span class="tag">5 min read · map included</span>
+   </div>
+  </a>
+  <a class="card panel" href="vscode/">
+   <img src="vscode/poster.jpg" alt="VS Code: how does it actually work?" width="1280" height="720" loading="lazy">
+   <div class="body">
+    <h3>How VS Code actually works</h3>
+    <p>One hover, three processes. See why a stuck extension can't freeze your typing, then borrow five ideas for your own app.</p>
     <span class="tag">5 min read · map included</span>
    </div>
   </a>
@@ -51,12 +61,13 @@
    <div class="body">
     <h3>Redis</h3>
     <p>How one server answers so fast, and what it keeps in memory.</p>
-    <span class="tag">Next up</span>
+    <span class="tag">Next up · Friday, Dec 25</span>
    </div>
   </div>
  </section>
 </main>
 
 <footer><div class="wrap"><span>C4MP 0.13.0</span><span><a href="../">Home</a> · <a href="../lite/">Lite</a> · <a href="./">Learn</a></span></div></footer>
+<script src="release.js"></script>
 </body>
 </html>

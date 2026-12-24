@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Temporal actually works · Learn · C4MP</title>
+<meta name="description" content="Temporal lets a plain function survive crashes and 30-day waits. Follow one order through its source code, see a real crash test, and build the core idea with two tables. With a free C4MP map of Temporal's code.">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="../../assets/favicon.ico">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How Temporal actually works">
+<meta property="og:description" content="Code that survives a crash, read from its own source, with a free map to follow along.">
+<meta property="og:image" content="poster.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../learn.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+ <a class="logo" href="../../"><img src="../../assets/c4mp-logo-dark@2x.png" alt="C4MP home" width="744" height="256"></a>
+ <nav aria-label="Site"><a href="../../">Home</a><a href="../../lite/">Lite</a><a href="../" aria-current="page">Learn</a></nav>
+</div></header>
+
+<main class="wrap post">
+ <section class="intro">
+  <div class="kicker"><i></i>Lesson 3 · Temporal · 5 min read</div>
+  <h1>How Temporal actually works</h1>
+  <p>Charge a card, wait 30 days, send an email. Three lines of code, until the computer restarts on day 12. We opened Temporal's source code, about 450,000 lines of Go, to see how it carries on anyway. You don't need to know Temporal for this.</p>
+ </section>
+
+ <div class="grid">
+  <section class="panel" aria-labelledby="map">
+   <h2 id="map">Follow along on the map</h2>
+   <p>The code references below come from the same source as this C4MP map of the Temporal server. Zoom from the whole project down to each file. It opens in any browser, works offline and holds no source code.</p>
+   <div class="btns">
+    <a class="b b1" href="temporal-c4mp-map.html" target="_blank" rel="noopener">Open the map</a>
+    <a class="b b2" href="temporal-c4mp-map.html" download="temporal-c4mp-map.html">Download (6 MB)</a>
+   </div>
+   <p class="note">Best on a computer. Give it a few seconds to load.</p>
+  </section>
+  <section class="panel" aria-labelledby="watch">
+   <h2 id="watch">Prefer to watch?</h2>
+   <p>The same lesson as a calm 10-minute video, with a quiz in the middle.</p>
+   <div class="btns" id="yt"><span class="b b2" aria-disabled="true">Video coming soon on YouTube</span></div>
+  </section>
+ </div>
+
+ <article class="panel prose">
+  <h2>1. The problem it solves</h2>
+<pre><code>func Order(order string) {   // simplified
+    receipt := ChargeCard(order)
+    Sleep(30 * days)
+    SendEmail(receipt)
+}</code></pre>
+  <p>If the computer restarts during the wait, a normal program forgets everything. The usual fix is a pile of extra parts: a table for where each order is, a timer job, a queue, and code that tries again.</p>
+  <p>Temporal takes over that pile, and you keep the plain function. Two words to learn. The function is a <b>workflow</b>: the plan, in order. Each step that touches the outside world, like charging a card, is an <b>activity</b>.</p>
+
+  <h2>2. The server never runs your code</h2>
+  <p>Your code runs in your own program, called a <b>worker</b>. The server only remembers what has happened and says what comes next. It's made of four services:</p>
+  <ul>
+   <li><b>Frontend</b> is the front door. Every request comes in here.</li>
+   <li><b>History</b> keeps the story of every workflow. It's also where the hard part lives: about 108,000 lines, more than the other three together.</li>
+   <li><b>Matching</b> is the job board. It holds work until a worker asks for it.</li>
+   <li><b>Worker</b> isn't yours, despite the name. It does Temporal's own housekeeping.</li>
+  </ul>
+  <p>History sorts workflows into numbered drawers, called <b>shards</b>. A workflow's name picks its drawer, and each drawer belongs to one History server at a time. You choose the number of drawers once, when you set up the cluster. <code>common/util.go</code></p>
+
+  <h2>3. The journey of one order</h2>
+  <ol class="steps">
+   <li><b>Start.</b> Your app asks for order 42. History writes the first line of its story, then puts a note on the job board: somebody please run this code. <span class="ref">WorkflowExecutionStarted</span></li>
+   <li><b>Ask.</b> A worker picks up the note and runs your function until it reaches the card. It doesn't charge it yet. It sends a command back, and History writes that down first. <span class="ref">ActivityTaskScheduled</span></li>
+   <li><b>Do.</b> A worker picks up the next note and really charges the card. The receipt goes into the history. <span class="ref">ActivityTaskCompleted</span></li>
+   <li><b>Wait.</b> The 30 days become a row in the database with a date on it. No worker has to stay on. <span class="ref">TimerStarted</span></li>
+   <li><b>Carry on.</b> On day 30 the timer fires, a worker picks up the order, and the email goes out. <span class="ref">TimerFired</span></li>
+  </ol>
+  <p>We tried it for real, with a 25-second wait instead of 30 days, and killed the worker in the middle. A new worker finished the order. The card was charged once and the email went out once.</p>
+
+  <h2>4. Three ideas that hold it together</h2>
+  <ul>
+   <li><b>Replay.</b> After a crash, a new worker runs your function again from line one. Finished steps get their saved results from the history, so a finished charge is never repeated. The one rule: your function has to take the same road every time, so use <code>workflow.Now</code> instead of the computer's clock.</li>
+   <li><b>One safe save.</b> On a SQL database, Temporal adds the new history lines first. Then it saves the workflow's new state and its next tasks in one transaction, so it can't remember a step and forget the next one. <code>common/persistence/sql/execution.go</code></li>
+   <li><b>Expect failure.</b> A failed activity is tried again after 1 s, 2 s, 4 s and so on, up to 100 s apart, and by default it never gives up. The catch: a worker can charge the card and crash before it reports back, so a step can run twice. Send an order number the bank can recognise. <code>common/retrypolicy/retry_policy.go</code></li>
+  </ul>
+
+  <h2>5. Steal the idea, skip the cluster</h2>
+  <p>For a small app a whole Temporal cluster can be overkill. The core idea fits in the database you already have: a list of finished steps, plus one row that says when to look again.</p>
+<pre><code>-- one line per finished step, never updated
+CREATE TABLE job_history (
+  job_id TEXT, step TEXT, result JSONB,
+  done_at TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (job_id, step)
+);
+-- when to look at each job again
+CREATE TABLE job_next (
+  job_id TEXT PRIMARY KEY,
+  run_at TIMESTAMPTZ NOT NULL
+);</code></pre>
+  <p>A small loop picks up jobs whose <code>run_at</code> has passed, skips the steps already in the history, and does the next one. A few rules make it safe:</p>
+  <ul>
+   <li>Save the step's result and the new <code>run_at</code> in the same transaction.</li>
+   <li>A 30-day wait is just a <code>run_at</code> 30 days from now, not a sleeping program.</li>
+   <li>Lock the job's row while you work on it, so two loops don't take the same job.</li>
+   <li>Make every outside step safe to repeat, just like in Temporal.</li>
+  </ul>
+  <p>If your job is short and you can simply run it again, you don't need any of this. Move to Temporal when you have many long jobs with many steps.</p>
+
+  <h2>Your turn</h2>
+  <p>What's the longest your code has had to wait? And which open-source project should we read next? Tell us in the video's comments.</p>
+  <p class="credits">Temporal source: temporalio/temporal, read on Dec 23, 2026 (MIT License). Line counts leave out tests and generated code. Map made with C4MP 0.13.</p>
+ </article>
+</main>
+
+<footer><div class="wrap"><span>C4MP 0.13.0</span><span><a href="../../">Home</a> · <a href="../../lite/">Lite</a> · <a href="../">Learn</a></span></div></footer>
+</body>
+</html>

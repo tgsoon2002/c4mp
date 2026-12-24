@@ -46,6 +46,20 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--ember);outline-offs
 .card.soon .ph{aspect-ratio:16/9;display:grid;place-items:center;color:var(--mute);border-bottom:1px solid var(--line);font:600 15px "Space Grotesk",system-ui,sans-serif}
 a.card:hover{border-color:rgba(143,217,194,.45)}
 
+/* series roadmap */
+.series{padding:20px 0 48px;scroll-margin-top:76px}
+.series h2{font-size:clamp(24px,3.4vw,32px)}
+.series .lede{color:var(--soft);max-width:640px;margin:8px 0 20px}
+.tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px}
+.tracks h3{font-size:20px}
+.tracks .note{margin-top:4px}
+.tracks ol{list-style:none;margin:14px 0 0;padding:0}
+.tracks li{display:grid;grid-template-columns:88px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.tracks time{color:var(--mint);font-size:15px;white-space:nowrap}
+.tracks h4{font:700 17px/1.4 "Space Grotesk",system-ui,sans-serif;margin:0}
+.tracks li p{color:var(--mute);font-size:15px;margin:2px 0 0}
+.tracks .tag{color:var(--ember);border-color:rgba(233,139,75,.5);margin-top:8px}
+
 /* lesson page */
 .player{padding:0;overflow:hidden}
 .player video{display:block;width:100%;height:auto;background:#000;aspect-ratio:16/9}

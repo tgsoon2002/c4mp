@@ -101,9 +101,15 @@ describe('make-release.sh targets', () => {
     });
 
     it('the up-front refusal and the copy of install.ps1 are guarded by WINDOWS', () => {
-      expect(release).toMatch(/^for F in install\.sh \$\{WINDOWS:\+install\.ps1\} LICENSE; do$/m);
+      expect(release).toMatch(/^for F in install\.sh \$\{WINDOWS:\+install\.ps1\} LICENSE "\$\(c4mp_weblite_name "\$VERSION"\)"; do$/m);
       expect(release).toMatch(/^if \[ -n "\$WINDOWS" \]; then\n.*\n {2}cp "\$SCRIPT_DIR\/install\.ps1" "\$OUT\/install\.ps1"/m);
     });
+  });
+
+  it('builds the private web page only where WebLite/ exists, after the checksums', () => {
+    const step = release.indexOf('if [ -f "$REPO_DIR/WebLite/src/main.ts" ]; then');
+    expect(step).toBeGreaterThan(release.indexOf('"$SCRIPT_DIR/sha256sums.sh" "$OUT"'));
+    expect(release.indexOf('"$SCRIPT_DIR/build-web.sh"')).toBeGreaterThan(step);
   });
 
   it('runs the Rosetta self-test only when bun-darwin-x64 is in the list', () => {

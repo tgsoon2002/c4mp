@@ -1,7 +1,9 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
 import { C4pmConfig } from '../src/types';
-import { chromeInstalled, runChrome } from './helpers/chrome';
+import { chromeInstalled, runChromeDom } from './helpers/chrome';
+import { WHEN_DRAWN } from './helpers/pageWaits';
 import { tmpDir, makeTree } from './helpers/tmp';
 
 // P14-I10: real-Chrome gate for bean size and deep zoom. Beans are measured in the browser at the
@@ -52,7 +54,8 @@ interface Measure {
 const SCRIPT = `(function(){
 window.requestAnimationFrame = function(cb){ return setTimeout(function(){ cb(performance.now()); }, 100); };
 var walk = function(n, fn){ fn(n); (n.children || []).forEach(function(c){ walk(c, fn); }); };
-setTimeout(function(){
+${WHEN_DRAWN}
+__whenDrawn(function(){
   var st = window.C4PM_STATE, CAM = window.C4PM_CAM, data = window.C4PM_DATA;
   var out = { beans: [], deep: null };
   walk(data.root, function(p){
@@ -74,20 +77,20 @@ setTimeout(function(){
   walk(data.root, function(n){ if (!deepest || n.depth > deepest.depth) deepest = n; });
   st.map.cam = CAM.fitCam(deepest);
   st.requestDraw();
-  setTimeout(function(){
+  __whenDrawn(function(){
     var m = st.map;
     CAM.zoomAt(m.cw / 2, m.ch / 2, 1e6);
     var f = CAM.focusNode();
     out.deep = { deepestId: deepest.id, zoomS: m.cam.s, focusId: f ? f.id : null,
       scale: f && typeof f.scale === 'number' ? f.scale : null, maxSNow: CAM.maxS() };
     finish();
-  }, 600);
-}, 600);
+  });
+});
 })();`;
 
 function measure(html: string): Measure {
   const file = path.join(makeTree(tmpDir('c4pm-layout-chrome-'), { 'page.html': html.replace('</body>', () => `<script>${SCRIPT}</script></body>`) }), 'page.html');
-  const dom = runChrome([
+  const dom = runChromeDom([
     '--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=8000',
     '--window-size=1400,900', `file://${file}`,
   ]);
@@ -152,6 +155,11 @@ function checkBeans(m: Measure, label: string): void {
 
 describe('P14-I10 real-Chrome layout gate', () => {
   chromeIt('C4PM: beans are one size per parent and large enough at the parent camera', () => {
+    const planDir = path.join(REPO_ROOT, '.c4mp', 'projects', 'c4mp', 'plan');
+    if (!fs.existsSync(planDir)) {
+      console.warn('layout-chrome: skip C4PM beans, .c4mp/projects/c4mp/plan is missing');
+      return;
+    }
     const m = measureOrNull(REPO_ROOT, C4PM_CONFIG);
     if (!m) return;
     checkBeans(m, 'C4PM');

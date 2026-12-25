@@ -277,4 +277,27 @@ describe('history', () => {
     // the newest history snapshot is the live tree: no change at all
     expect(compareSnapshots(history[2], live).changes).toEqual([]);
   });
+
+  it('b482: the "(loose files)" root container of the same commit stored twice (two temp export folders) is identical and named after the repo folder', () => {
+    const tempRepo = gitInit(makeTree(tmpDir('c4pm-history-loose-'), {
+      'stray.ts': 'export const s = 1;\n',
+      'svc/package.json': '{"name":"svc"}\n',
+      'svc/src/a.ts': 'export function a() { return 1; }\n'
+    }));
+    gitCommit(tempRepo, 'one', { date: '2026-01-01T10:00:00Z' });
+
+    const loose = (store: string) => {
+      const entries = runHistory({ repo: tempRepo, store, quiet: true });
+      expect(entries).toHaveLength(1);
+      const repoId = toId(runSnapshot({ repo: tempRepo, write: false, quiet: true }).meta.repoName);
+      const snap = loadFromHistory(store, repoId, loadManifest(store, repoId).entries[0]);
+      return snap.containers.filter((c) => c.id === '_root');
+    };
+    const first = loose(tmpDir('c4pm-store-loose-a-'));
+    const second = loose(tmpDir('c4pm-store-loose-b-'));
+    expect(first).toHaveLength(1);
+    expect(second).toEqual(first);
+    expect(first[0].name).toContain('(loose files)');
+    expect(first[0].name).not.toMatch(/c4pm-export/i);
+  });
 });

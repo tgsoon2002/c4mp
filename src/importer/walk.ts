@@ -1,5 +1,7 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { isSystemFolder } from '../util/projectSignature';
 import { IGNORE_DIRS } from '../constants';
 import { isAnchorExportDir } from '../paths';
 import { log } from '../log';
@@ -42,6 +44,8 @@ export function listSourceFiles(repoRoot: string, opts: ListSourceFilesOptions):
   const ignoreMatcher = createIgnoreMatcher([...(opts.ignore ?? []), ...languageIgnores]);
 
   const files: string[] = [];
+  const home = os.homedir();
+  const repoInSystemFolder = isSystemFolder(repoRoot, home);
 
   function walk(dir: string): void {
     let entries;
@@ -73,6 +77,11 @@ export function listSourceFiles(repoRoot: string, opts: ListSourceFilesOptions):
         // Skip ignored directories
         if (IGNORE_DIRS.includes(entry.name) || isAnchorExportDir(fullPath)) {
           log('walk', 'skip dir', { path: repoRelPath });
+          continue;
+        }
+        // b1351: ~/Library, ~/Applications, ~/AppData hold no projects (skipped even with --allow-home, unless the repo is inside one)
+        if (!repoInSystemFolder && isSystemFolder(fullPath, home)) {
+          log('walk', 'skip dir', { path: repoRelPath, reason: 'system folder' });
           continue;
         }
         // Skip dot-directories

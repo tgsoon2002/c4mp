@@ -229,12 +229,19 @@
   const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   function reduceMotion() { return !!(motionQuery && motionQuery.matches); }
   // The glow pulse at time t (ms) from 0 to 1 (period about 1.4 s); 1, steady, under reduced motion.
-  function pulse(t) { return reduceMotion() ? 1 : 0.5 + 0.5 * Math.sin((t || 0) / 220); }
+  // b1248 (D6): calling it means a glow is drawn this frame (map.pulsed: the loop may go on); an idle map (map.still) draws it at the mid value 0.5.
+  function pulse(t) {
+    if (reduceMotion()) return 1;
+    const map = st().map;
+    map.pulsed = true;
+    return map.still ? 0.5 : 0.5 + 0.5 * Math.sin((t || 0) / 220);
+  }
 
   // Fly to (animate camera)
   function flyTo(target) {
     const { map } = st();
     cancelAnimationFrame(map.anim);
+    st().wake();   // b1248: a flight is activity (the glow keeps pulsing during and just after it)
     // b1289: no flight until the map has a size and a finite target; a bad camera jumps
     if (!(map.cw > 0) || !(map.ch > 0) || !(target && target.s > 0)) return;
     if (!map.cam || !(map.cam.s > 0)) {

@@ -1,10 +1,8 @@
-// The pack copy of the built-in Project/src/languages/cpp/macros.ts (b573, b1172). `blankMatches` is the core's helper
-// of define.ts, a pure function, copied here (the pack requires nothing of c4mp at run time).
+import { blankMatches, firstBranchOnly } from './cfamily/preproc';
 
-/** Every match of the global regex `re` turned into spaces, newlines kept: each line and column stays. */
-function blankMatches(re: RegExp, code: string): string {
-  return code.replace(re, (m) => m.replace(/[^\n]/g, ' '));
-}
+// The pack copy of the built-in Project/src/languages/cpp/macros.ts (b573, b1172). `blankMatches` and `firstBranchOnly`
+// live in cfamily/preproc.ts (shared with the C pack); `firstBranchOnly` is re-exported here for its callers.
+export { firstBranchOnly };
 
 // Likely macros of a C++ file with parse errors (define.ts retryMacros, b573, b1172). There is no preprocessor, so
 // the retry blanks (or, for a template parameter, replaces) what is most likely a macro, each form seen in fmt and
@@ -110,51 +108,6 @@ const B573_FORMS = new RegExp([
  */
 export function cppRetryTexts(code: string): string[] {
   return [cppRetryText(code), blankMatches(B573_FORMS, code), cppRetryText(firstBranchOnly(code))];
-}
-
-// A conditional directive line and its word (`#ifdef X`, `#  else`, `#endif // X`).
-const DIRECTIVE = /^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b/;
-// What does not count when braces are counted on one line: string and character literals, a `//` comment.
-const NOT_CODE = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/\/.*$/g;
-
-/**
- * b1107: an `#if` / `#ifdef` / `#ifndef` group with an `#else` or `#elif` whose branches do not each balance their
- * braces (`#ifdef WIN32` / `void f(int a) {` / `#else` / `void f(long a) {` / `#endif`: two heads for one body) keeps
- * only its first branch: the `#if` line and everything from the first `#else` / `#elif` to the `#endif` are blanked.
- * There is no preprocessor, and the grammar cannot read a body opened twice: the parse error lost the function and
- * everything after it. Groups whose branches balance stay as they are (the grammar reads those). Every line and column
- * stays; nested groups are counted into the branch that holds them.
- */
-export function firstBranchOnly(code: string): string {
-  if (!code.includes('#')) return code;
-  const lines = code.split('\n');
-  type Group = { ifLine: number; elseLine: number | null; nets: number[] };
-  const stack: Group[] = [];
-  const blank = new Set<number>();
-  const addNet = (n: number) => { const g = stack[stack.length - 1]; if (g) g.nets[g.nets.length - 1] += n; };
-  lines.forEach((line, i) => {
-    const d = DIRECTIVE.exec(line);
-    if (!d) {
-      if (stack.length === 0) return;
-      const c = line.replace(NOT_CODE, '');
-      addNet((c.match(/\{/g) ?? []).length - (c.match(/\}/g) ?? []).length);
-      return;
-    }
-    const word = d[1];
-    if (word === 'if' || word === 'ifdef' || word === 'ifndef') { stack.push({ ifLine: i, elseLine: null, nets: [0] }); return; }
-    const g = stack[stack.length - 1];
-    if (!g) return;   // an #else / #endif without its #if (a slice of a file): left as it is
-    if (word === 'elif' || word === 'else') { g.elseLine ??= i; g.nets.push(0); return; }
-    stack.pop();   // #endif
-    const fold = g.elseLine !== null && g.nets.some((n) => n !== 0);
-    if (fold) {
-      blank.add(g.ifLine);
-      for (let k = g.elseLine!; k <= i; k++) blank.add(k);
-    }
-    addNet(g.nets[0]);   // the braces the parent sees: those of the branch that is read (the first)
-  });
-  if (blank.size === 0) return code;
-  return lines.map((line, i) => (blank.has(i) ? line.replace(/[^\r]/g, ' ') : line)).join('\n');
 }
 
 /**

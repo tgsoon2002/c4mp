@@ -1,15 +1,5 @@
-import type { ImportRule, PackHost, RawImport, Tree } from './kit';
-
-const RULES: Record<string, ImportRule> = {
-  preproc_include: {
-    hits(node) {
-      const pathNode = node.childForFieldName('path');
-      if (pathNode?.type === 'string_literal') return [{ spec: pathNode.text.slice(1, -1) }];
-      if (pathNode?.type === 'system_lib_string') return [{ spec: pathNode.text }];
-      return [];
-    },
-  },
-};
+import { INCLUDE_RULES } from './cfamily/includeRule';
+import type { PackHost, RawImport, Tree } from './kit';
 
 /**
  * #include directives of one C++ file. The spec is the path as written: `a/b.h` for `#include "a/b.h"`
@@ -18,5 +8,5 @@ const RULES: Record<string, ImportRule> = {
  * (`#include MACRO`) has no literal path and is skipped.
  */
 export function createImports(host: PackHost): (tree: Tree) => RawImport[] {
-  return (tree) => host.collectImports(tree, RULES, 'cpp-imports');
+  return (tree) => host.collectImports(tree, INCLUDE_RULES, 'cpp-imports');
 }

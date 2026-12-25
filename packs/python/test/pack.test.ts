@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
+import { npmPackJson } from '../../../test/helpers/npmPack';
 import { createPackHost, PACK_API_VERSION, validatePackManifest, type LanguagePack } from '../../../src/languages/packApi';
 import { loadPackFromDir } from '../../../src/languages/packs/loader';
 import { pythonHandler } from '../../../src/languages/python';
@@ -75,7 +76,7 @@ describe('manifest and contract', () => {
 describe('the built entry (dist)', () => {
   it('requires only its own files and the node built-in `path`', () => {
     const files = fs.readdirSync(path.join(PACK, 'dist')).filter((f) => f.endsWith('.js'));
-    expect(files.sort()).toEqual(['calls.js', 'imports.js', 'index.js', 'kit.js', 'outline.js', 'resolve.js', 'stubs.js']);
+    expect(files.sort()).toEqual(['calls.js', 'imports.js', 'index.js', 'kit.js', 'outline.js', 'resolve.js', 'stubs.js', 'submodules.js']);
     const required = new Set<string>();
     for (const f of files) for (const m of read('dist', f).matchAll(/\brequire\((["'])([^"']+)\1\)/g)) required.add(m[2]);
     expect([...required].filter((s) => !s.startsWith('./')).sort()).toEqual(['path']);
@@ -144,11 +145,10 @@ describe('the build script', () => {
 
 describe('npm pack', () => {
   it('the tarball holds the files the loader needs and nothing else; unpacked it loads', () => {
-    const out = execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', tmp], { cwd: PACK, encoding: 'utf8' });
-    const [info] = JSON.parse(out) as { filename: string; size: number; unpackedSize: number; files: { path: string }[] }[];
+    const info = npmPackJson(PACK, tmp);
     expect(info.files.map((f) => f.path).sort()).toEqual([
       'LICENSE', 'README.md', 'c4mp-pack.json', 'dist/calls.js', 'dist/imports.js', 'dist/index.js', 'dist/kit.js', 'dist/outline.js',
-      'dist/resolve.js', 'dist/stubs.js', 'grammars/LICENSE.tree-sitter-python', 'grammars/SOURCE.txt', 'grammars/python.wasm', 'package.json',
+      'dist/resolve.js', 'dist/stubs.js', 'dist/submodules.js', 'grammars/LICENSE.tree-sitter-python', 'grammars/SOURCE.txt', 'grammars/python.wasm', 'package.json',
     ]);
     expect(info.size).toBeLessThan(250 * 1024);          // packed (wasm compresses to about half)
     expect(info.unpackedSize).toBeLessThan(600 * 1024);

@@ -7,6 +7,7 @@ import { missingLanguageProblem } from '../src/languages/packs/loader';
 import { formatPackLock, packLockFile, readPackLock, writePackLock, type PackLock } from '../src/languages/packs/lock';
 import { decidePackTrust, type PackTrustRequest } from '../src/languages/packs/trust';
 import { CLI_JS, PROJECT_ROOT, runCli, SPAWN_TIMEOUT_MS } from './helpers/runCli';
+import { projectRepo } from './helpers/tmp';
 
 // Phase 39 LP-4a (b1056): the pack loader. The toy pack (test/fixtures/packs/toy) declares the language 'toy' (.toy)
 // with the python grammar and python's outline rules: a language c4mp does not have, loaded from a folder.
@@ -431,7 +432,7 @@ describe('CLI (dist): every command prepares the languages first', () => {
   function project(): string {
     const repo = path.join(tmp, 'repo');
     fs.cpSync(TOY_PROJECT, repo, { recursive: true });
-    fs.mkdirSync(path.join(repo, '.c4mp'));
+    projectRepo(repo);
     return repo;
   }
   const env = { ...process.env, C4MP_NO_NOTES: '1' };

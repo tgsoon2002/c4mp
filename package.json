@@ -1,8 +1,11 @@
 {
   "name": "c4mp",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "license": "Apache-2.0",
   "description": "Architecture-first project tool: zoomable C4 map, task boards, simulations",
+  "bugs": {
+    "url": "https://github.com/tgsoon2002/c4mp/issues"
+  },
   "main": "dist/src/index.js",
   "bin": {
     "c4mp": "dist/bin/cli.js",

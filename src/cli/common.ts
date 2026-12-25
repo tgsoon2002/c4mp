@@ -14,8 +14,9 @@ import { defaultRepoRoot, isSameOrInside, newProjectBesideOthers, repoDefault } 
 import type { NewProjectBesideOthers } from '../scan/project';
 import type { Candidate, CmdError, Opts, WriteReport } from '../services/planState';
 import type { BoardItem, C4pmConfig, PlanFinding, RenameSite, ViewName } from '../types';
-import { CMD_NAME, LEGACY_CMD_NAME, VIEW_NAMES } from '../constants';
-import { noteOnce } from '../env';
+import { CMD_NAME, ISSUES_URL, LEGACY_CMD_NAME, TOOL_VERSION, VIEW_NAMES } from '../constants';
+import { noteOnce, readEnv } from '../env';
+import { recordLastError, redactText } from '../services/bugReport';
 import { failureCode, guardedWriteJson, thrownOutcome } from '../query/guardedWrite';
 import type { GuardedOutcome } from '../query/guardedWrite';
 import { commitAsked, commitBoardFile, commitMessage, commitNeedsYes, printCommitReport } from './boardCommit';
@@ -172,6 +173,7 @@ export function emitResult(opts: Opts, r: WriteReport): number {
   out.push(r.headline ?? `${r.command}${r.target ? ` ${r.target.fqn}${r.target.uid ? `  (uid ${r.target.uid})` : ''}` : ''}`);
   for (const f of r.files) out.push(f.diff.replace(/\n$/, ''));
   out.push(...moveLines(r));
+  if (r.replaced) out.push(...replacedBlock(r.replaced));
   if (r.renamed) out.push(...siteBlock('renamed', r.renamed, 'kind'));
   if (r.unproven) out.push(...siteBlock('same name, not proven', r.unproven, 'caller',r.unproven.length > 0 ? '  add --all-matches to rename these too' : undefined));
   for (const [label, list] of [['new findings', r.findings.new], ['fixed findings', r.findings.fixed]] as const) {
@@ -193,6 +195,15 @@ export function emitResult(opts: Opts, r: WriteReport): number {
 }
 
 const MAX_MENTION_LINES = 20;
+
+/** `edit replace-text`: `replaced (12 in 4 files):` then ` a.css: 3`. */
+function replacedBlock(rows: { file: string; count: number }[]): string[] {
+  const total = rows.reduce((s, x) => s + x.count, 0);
+  return [
+    `replaced (${total} in ${rows.length} file${rows.length === 1 ? '' : 's'}):`,
+    ...rows.map((row) => ` ${row.file}: ${row.count}`),
+  ];
+}
 
 /** One rename site list (edit rename): `<label> (N):`, one `file:line:column kind[ caller]` line each, capped, then the hint. */
 function siteBlock(label: string, sites: RenameSite[], what: 'kind' | 'caller', hint?: string): string[] {
@@ -254,10 +265,50 @@ export function runAction(opts: Opts, command: string, body: () => number): void
   }
 }
 
+/** The value of `--repo <x>` / `--repo=x` in a raw argv, else null. */
+function repoFromArgv(argv: readonly string[]): string | null {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--repo') return argv[i + 1] ?? null;
+    if (argv[i].startsWith('--repo=')) return argv[i].slice('--repo='.length);
+  }
+  return null;
+}
+
+/**
+ * b771 (Phase 33): an error no command caught. Prints on stderr one line `c4mp <version>: internal error: <first line of
+ * the message>` and one line asking for a report (the stack only when C4MP_DEBUG / C4PM_DEBUG is set), records it with
+ * recordLastError, and returns the exit code 1 (the caller sets process.exitCode; never process.exit). Message and stack
+ * pass through redactText (privacy rule: no paths outside the repo, no tokens). Sends nothing anywhere.
+ */
+export function reportInternalError(err: unknown, argv: readonly string[]): number {
+  const repo = repoFromArgv(argv) ?? process.cwd();
+  const roots = { repo };
+  const version = TOOL_VERSION.split('@')[1];
+  recordLastError(repo, err, argv);
+  console.error(`${CMD_NAME} ${version}: internal error: ${redactText(errorText(err).split('\n')[0], roots)}`);
+  console.error(`please report it: ${ISSUES_URL} (version ${version})`);
+  if (readEnv('DEBUG') && err instanceof Error && err.stack) console.error(redactText(err.stack, roots));
+  return 1;
+}
+
 // --- the --repo check (b564), run once for every command by a preAction hook in bin/cli.ts --------------------
 
 /** Thrown by a preAction check that refused the command and already printed why: bin/cli.ts sets exit code 1 and the action never runs. */
 export class CommandRefused extends Error {}
+
+/**
+ * b1095: every command (and sub-command) refuses words after its operands: commander's default is to ignore them, so
+ * `c4mp check foo` ran as `c4mp check`. Now it prints `error: too many arguments for 'check'. Expected 0 arguments but
+ * got 1.` and exits 1. Commands in `selfChecked` (top-level names) report extra words themselves, with their own
+ * message (`languages`: rejectExtra in src/cli/languagesCmd.ts), so they and their sub-commands are left alone.
+ */
+export function refuseExcessArguments(root: Command, selfChecked: ReadonlySet<string> = new Set()): void {
+  for (const c of root.commands) {
+    if (selfChecked.has(c.name())) continue;
+    c.allowExcessArguments(false);
+    refuseExcessArguments(c);
+  }
+}
 
 /** Full command name without the program name: `check`, `board list`, `plan show`. */
 export function commandPath(cmd: Command): string {
@@ -275,7 +326,7 @@ export function commandPath(cmd: Command): string {
  */
 const COMMANDS_WITHOUT_CODE = new Set([
   'board', 'sim', 'plan tree', 'plan ids', 'plan remove', 'plan apply-layout', 'snapshots', 'diff', 'guide',
-  'config init', 'init', 'install', 'uninstall', 'migrate', 'uninstall-hooks',
+  'config init', 'init', 'install', 'uninstall', 'update', 'migrate', 'uninstall-hooks',
 ]);
 
 /** b1094: true when the command reads code and so needs the project's languages (packs included) prepared. */

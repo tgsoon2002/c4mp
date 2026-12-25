@@ -161,7 +161,7 @@ describe('createPackHost', () => {
   it('exposes exactly the kit of pack API 1', () => {
     expect(Object.keys(createPackHost({})).sort()).toEqual([
       'MODULE_CALLER', 'TEST_NAME_SEP', 'apiVersion', 'collectImports', 'collectNameUses', 'countLines', 'createCallsCollector',
-      'createOutlineBuilder', 'createOwnerSweep', 'defineLanguage', 'grammar', 'log', 'nodePosition', 'parseWithGrammar', 'releaseTree',
+      'createOutlineBuilder', 'createOwnerSweep', 'defineLanguage', 'grammar', 'log', 'nodePosition', 'ownRefNames', 'parseWithGrammar', 'releaseTree',
       'resolveKit', 'sortElements',
     ]);
   });

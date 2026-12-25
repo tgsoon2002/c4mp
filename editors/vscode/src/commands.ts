@@ -1,7 +1,9 @@
 // Command registration and the S1 command bodies. Later slices replace the stubs.
 import * as vscode from 'vscode';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { userDirCandidates } from '../../../src/util/projectSignature';
 import { COMMANDS } from './commandTable';
 import { MIN_C4MP } from './c4mpBinary';
 import type { C4mpCommand } from './c4mpBinary';
@@ -55,6 +57,8 @@ export function projectInput(setting: string, activeFile: string | null): Projec
     setting,
     workspaceFolders: (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
     activeFile,
+    home: os.homedir(),
+    userDirs: userDirCandidates(process.env, os.homedir()),
     exists: (p) => fs.existsSync(p),
     isDir,
     listDirs: (p) => {

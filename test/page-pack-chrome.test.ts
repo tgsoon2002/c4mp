@@ -3,7 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { buildPageModel, pageData, renderViewHtml } from '../src/page/html';
 import type { ViewModel } from '../src/types';
-import { chromeInstalled, runChrome } from './helpers/chrome';
+import { chromeInstalled, runChromeDom } from './helpers/chrome';
+import { WHEN_DRAWN } from './helpers/pageWaits';
 
 // b574: a packed page (C4MP_PAGE_PACK=1, what `view` writes for a big repo) in real Chrome: no page error, window.C4PM_DATA
 // is the plain page data, and the map, the IO view and the tree draw the same as on the plain page. Skipped when Chrome is missing.
@@ -19,7 +20,8 @@ window.addEventListener('error', function(e){ window.__errs.push('error: ' + (e.
 const SCRIPT = `(function(){
 var out = { err: null };
 var finish = function(){ out.errs = window.__errs; var pre = document.createElement('pre'); pre.id = '__m'; pre.textContent = encodeURIComponent(JSON.stringify(out)); document.body.appendChild(pre); };
-setTimeout(function(){ try {
+${WHEN_DRAWN}
+__whenDrawn(function(){ try {
   out.json = window.__json;
   var st = window.C4PM_STATE;
   st.draw(performance.now());
@@ -28,7 +30,7 @@ setTimeout(function(){ try {
   window.C4PM_MODE.set('io');
   st.draw(performance.now());
   out.io = st.map.canvas.toDataURL();
-} catch (e) { out.err = String(e && e.stack || e); } finish(); }, 1500);
+} catch (e) { out.err = String(e && e.stack || e); } finish(); });
 })();`;
 
 let tmp: string;
@@ -56,7 +58,7 @@ function run(pack: boolean): Result {
   const at = html.indexOf(';</script>', html.indexOf('window.C4PM_DATA = ')) + 1;
   const withJson = `${html.slice(0, at)}window.__json = JSON.stringify(window.C4PM_DATA);${html.slice(at)}`;
   fs.writeFileSync(file, withJson.replace('<head>', () => `<head>${ERRS}`).replace('</body>', () => `<script>${SCRIPT}</script></body>`));
-  const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=8000', '--window-size=1400,900', `file://${file}`]);
+  const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=8000', '--window-size=1400,900', `file://${file}`]);
   const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
   if (!m) throw new Error('measurement element not found in dumped DOM');
   return JSON.parse(decodeURIComponent(m[1]));

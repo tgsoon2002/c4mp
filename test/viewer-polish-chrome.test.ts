@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { buildView, renderViewHtml } from '../src/page/html';
-import { chromeInstalled, runChrome } from './helpers/chrome';
+import { chromeInstalled, runChromeDom } from './helpers/chrome';
 import { loadSample } from './helpers/nav-view';
+import { WHEN_DRAWN, afterDraw, afterFit } from './helpers/pageWaits';
 import { tmpDir } from './helpers/tmp';
 
 // Viewer polish (Dec 12): layout and theme checks that need a real browser. The page is the nav-view sample (arch + io)
@@ -10,7 +11,7 @@ import { tmpDir } from './helpers/tmp';
 // pattern). State and rects only, never pixels. Skipped without Chrome.
 
 const chromeIt = chromeInstalled ? it : it.skip;
-const CHROME_ARGS = ['--headless', '--disable-gpu', '--hide-scrollbars', '--virtual-time-budget=6000'];
+const CHROME_ARGS = ['--headless', '--disable-gpu', '--hide-scrollbars', '--virtual-time-budget=45000'];   // b1328: room for the bounded polls of helpers/pageWaits (virtual time: costs no real time)
 const TIMEOUT = 120000;
 
 // Headless Chrome under --virtual-time-budget runs no animation frames after load (the map draws in rAF): a timer stand-in,
@@ -22,15 +23,16 @@ beforeAll(() => {
   page = path.join(tmpDir('c4mp-polish-chrome-'), 'view.html');
 });
 
-/** Opens the page at `hash` with `measure` (the body of a function run 2.5 s after load that returns a JSON value or a
+/** Opens the page at `hash` with `measure` (the body of a function run once the map has drawn, b1328, that returns a JSON value or a
  * promise of one); `head` is markup put first in <head> (runs before the viewer scripts); `html` the page (default: the sample). */
 function measure<T>(hash: string, size: string, body: string, extraArgs: string[] = [], head = '', html = renderViewHtml(loadSample())): T {
-  const script = `<script>setTimeout(function(){ var write = function(out){ var pre = document.createElement('pre'); pre.id = '__m'; pre.textContent = encodeURIComponent(JSON.stringify(out)); document.body.appendChild(pre); };
+  const script = `<script>${WHEN_DRAWN}
+__whenDrawn(function(){ var write = function(out){ var pre = document.createElement('pre'); pre.id = '__m'; pre.textContent = encodeURIComponent(JSON.stringify(out)); document.body.appendChild(pre); };
 var fail = function(e){ write({ err: String(e && e.stack || e) }); };
-try { Promise.resolve((function(){ ${body} })()).then(write, fail); } catch (e) { fail(e); } }, 2500);</script>`;
+try { Promise.resolve((function(){ ${body} })()).then(write, fail); } catch (e) { fail(e); } });</script>`;
   const withHead = html.replace('<head>', () => `<head>${RAF}${head}`);
   fs.writeFileSync(page, withHead.replace('</body>', () => `${script}</body>`));
-  const dom = runChrome([...CHROME_ARGS, ...extraArgs, '--dump-dom', `--window-size=${size}`, `file://${page}${hash}`], { timeout: 45000 });
+  const dom = runChromeDom([...CHROME_ARGS, ...extraArgs, '--dump-dom', `--window-size=${size}`, `file://${page}${hash}`], { timeout: 45000 });
   const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
   if (!m) throw new Error(`measurement element not found in the dumped DOM of ${hash}`);
   const out = JSON.parse(decodeURIComponent(m[1]));
@@ -91,20 +93,20 @@ const themeRead = (pick: string | null) => `
 var S = window.C4PM_SETTINGS;
 document.getElementById('btn-gear').click();
 ${pick ? `Array.prototype.find.call(document.querySelectorAll('#settings-pop .seg button'), function(b){ return b.textContent === '${pick}'; }).click();` : ''}
-return new Promise(function(done){ setTimeout(function(){
+${afterDraw(`
   done({ theme: S.get('theme'), attr: document.documentElement.getAttribute('data-theme'), canvas: document.getElementById('map').toDataURL(),
-    colours: ${JSON.stringify(SURFACES)}.map(function(s){ var e = document.querySelector(s[0]); return e ? getComputedStyle(e).getPropertyValue(s[1]) : 'missing'; }) });
-}, 800); });`;
+    colours: ${JSON.stringify(SURFACES)}.map(function(s){ var e = document.querySelector(s[0]); return e ? getComputedStyle(e).getPropertyValue(s[1]) : 'missing'; }) });`)}`;
 const OS_DARK = ['--force-dark-mode', '--blink-settings=preferredColorScheme=0'];
+const OS_LIGHT = ['--blink-settings=preferredColorScheme=1'];   // headless Chrome follows the Mac's appearance: a "light OS" page needs this on a Mac in Dark mode
 const ATTR_DARK = `<script>document.documentElement.setAttribute('data-theme', 'dark');</script>`;
 const ATTR_LIGHT = `<script>document.documentElement.setAttribute('data-theme', 'light');</script>`;
 const rows = (a: ThemeM, b: ThemeM) => SURFACES.map((s, i) => `${s.join(' ')}: ${a.colours[i]} vs ${b.colours[i]}`).filter((_, i) => a.colours[i] !== b.colours[i]);
 
 describe('b780: a theme picked in the settings after load reaches every surface (real Chrome)', () => {
   chromeIt('light OS, Dark picked: every surface and the map look as on a page loaded with data-theme dark', () => {
-    const picked = measure<ThemeM>('#arch', '1280,800', themeRead('Dark'));
+    const picked = measure<ThemeM>('#arch', '1280,800', themeRead('Dark'), OS_LIGHT);
     const loaded = measure<ThemeM>('#arch', '1280,800', themeRead(null), [], ATTR_DARK);
-    const light = measure<ThemeM>('#arch', '1280,800', themeRead(null));
+    const light = measure<ThemeM>('#arch', '1280,800', themeRead(null), OS_LIGHT);
     expect(picked.attr).toBe('dark');
     expect(picked.colours).not.toContain('missing');
     expect(rows(picked, loaded)).toEqual([]);
@@ -146,7 +148,12 @@ return new Promise(function(done, fail){
     if (!S2) { if (++tries > 100) { fail(new Error('the iframe viewer did not load')); return; } setTimeout(wait, 50); return; }
     var before = document.documentElement.getAttribute('data-theme');
     S2.set('theme', '${pick}');
-    setTimeout(function(){ Promise.resolve((function(){ ${themeRead(null)} })()).then(function(m){ m.before = before; done(m); }, fail); }, 300);
+    // the 'storage' event arrives asynchronously: wait until this window shows the picked theme, then read it
+    var seen = 0;
+    (function got(){
+      if (document.documentElement.getAttribute('data-theme') !== '${pick}' && ++seen < 100) { setTimeout(got, 50); return; }
+      Promise.resolve((function(){ ${themeRead(null)} })()).then(function(m){ m.before = before; done(m); }, fail);
+    })();
   })();
 });`;
 
@@ -231,10 +238,12 @@ var S = window.C4PM_STATE;
 S.map.cam = { s: NaN, tx: NaN, ty: NaN };
 document.getElementById('btn-fit').click();
 return new Promise(function(done){
-  setTimeout(function(){
-    var c = S.map.cam;
-    done({ cam: [c.s, c.tx, c.ty] });
-  }, 1000);
+  // b1328: wait (bounded) until the camera is finite instead of a fixed 1000 ms; a camera that stays NaN is still reported
+  var tries = 0;
+  (function poll(){
+    var c = S.map.cam, v = [c.s, c.tx, c.ty];
+    if (v.every(Number.isFinite) || ++tries > 100) done({ cam: v }); else setTimeout(poll, 100);
+  })();
 });`;
     const m = measure<NanFitM>('#arch', '1280,800', body);
     expect(m.cam.every(Number.isFinite)).toBe(true);
@@ -247,19 +256,27 @@ const FIXTURE = path.join(__dirname, 'fixtures', 'sim-demo-shop');
 const TEXTS = `<script>window.__texts = []; (function(){ var f = CanvasRenderingContext2D.prototype.fillText;
 CanvasRenderingContext2D.prototype.fillText = function(t){ window.__texts.push(String(t)); return f.apply(this, arguments); }; })();</script>`;
 interface FitM { frames: { id: string; title: string; w: number }[]; texts: string[] }
-const FIT = `
-var IOV = window.C4PM_IOVIEW, nav = window.C4PM_DATA.nav;
-document.getElementById('btn-fit').click();
-return new Promise(function(done){ setTimeout(function(){
-  window.__texts = []; window.C4PM_STATE.draw(performance.now());
-  done({ texts: window.__texts, frames: nav.groups.map(function(g){ return { id: g.fqn, title: g.title, w: IOV.rect(g.fqn).w }; }) });
-}, 1500); });`;
+/** measure() again (up to 3 runs) when the map never got a size in that Chrome run (diag.draws 0, cam null: headless Chrome under
+ * load sometimes never lays the canvas out, so there is nothing to wait for; seen as cw 0, ch 0 in b1328). A run that did draw is
+ * never repeated, so a real fault (a title not drawn) still fails. */
+function measureSized<T extends { diag?: { draws: number } }>(hash: string, size: string, body: string, head: string, html: string): T {
+  const once = (last: boolean): (T & { err?: string }) | null => {
+    try { return measure<T & { err?: string }>(hash, size, body, [], head, html); } catch (e) { if (last) throw e; return null; }   // a script that threw (no map) leaves no result
+  };
+  let m = once(false);
+  for (let i = 1; i < 3 && (!m || m.err || (m.diag && m.diag.draws === 0)); i++) m = once(i === 2) ?? m;
+  return m as T;
+}
+// b1327/b1328: afterFit (helpers/pageWaits) clicks Fit and waits for a real drawn frame with text instead of a fixed timer;
+// window.__texts then holds the text of that very draw (no second draw: a repeat draw once wrote none, texts []).
+const FIT = afterFit(`
+  var IOV = window.C4PM_IOVIEW, nav = window.C4PM_DATA.nav;
+  var MP = window.C4PM_STATE.map;   // not M: the wait's own M would be shadowed by the hoisted var
+  done({ texts: window.__texts, diag: { cw: MP.cw, ch: MP.ch, draws: MP.draws, cam: MP.cam }, frames: nav.groups.map(function(g){ return { id: g.fqn, title: g.title, w: IOV.rect(g.fqn).w }; }) });`);
 
 // b1205: every screen entry whose frame is on the canvas; zoom > 1 zooms the camera about the 'Order confirmation' frame after Fit
-const SCREENS = (zoom: number) => `
-var nav = window.C4PM_DATA.nav, S = window.C4PM_STATE;
-document.getElementById('btn-fit').click();
-return new Promise(function(done){ setTimeout(function(){
+const SCREENS = (zoom: number) => afterFit(`
+  var nav = window.C4PM_DATA.nav, S = window.C4PM_STATE;
   var c = S.map.cam, cv = document.getElementById('map'), oc = window.C4PM_IOVIEW.rect(nav.groups.map(function(g){ return g.entries; }).flat().find(function(e){ return e.title === 'Order confirmation'; }).fqn);
   var cx = (oc.x + oc.w / 2) * c.s + c.tx, cy = (oc.y + oc.h / 2) * c.s + c.ty;
   c.tx = cx - (cx - c.tx) * ${zoom}; c.ty = cy - (cy - c.ty) * ${zoom}; c.s *= ${zoom};
@@ -268,8 +285,7 @@ return new Promise(function(done){ setTimeout(function(){
   nav.groups.forEach(function(g){ g.entries.forEach(function(e){ if (e.kind === 'screen') all.push(e); }); });
   all.forEach(function(e){ var r = window.C4PM_IOVIEW.rect(e.fqn), x = r.x * c.s + c.tx, y = r.y * c.s + c.ty, w = r.w * c.s;
     if (x < cv.clientWidth && x + w > 0 && y < cv.clientHeight && y + r.h * c.s > 0) vis.push(e.title); });
-  done({ texts: window.__texts, frames: [], screens: vis });
-}, 1500); });`;
+  done({ texts: window.__texts, frames: [], screens: vis, diag: { draws: S.map.draws } });`);
 
 describe('b781: an IO app frame is wide enough for its title at Fit (real Chrome, sim-demo-shop)', () => {
   let shopHtml = '';
@@ -283,16 +299,18 @@ describe('b781: an IO app frame is wide enough for its title at Fit (real Chrome
 
   for (const size of ['1280,800', '1600,1000', '1000,800']) {
     chromeIt(`${size}: every frame title is drawn whole, 'Shop MCP' too`, () => {
-      const m = measure<FitM>('#io', size, FIT, [], TEXTS, shopHtml);
+      const m = measureSized<FitM & { diag?: { draws: number } }>('#io', size, FIT, TEXTS, shopHtml);
       expect(m.frames.map(f => f.title)).toContain('Shop MCP');
-      for (const f of m.frames) expect({ title: f.title, drawn: m.texts.includes(f.title) }).toEqual({ title: f.title, drawn: true });
+      for (const f of m.frames) {
+        if (!m.texts.includes(f.title)) throw new Error(`'${f.title}' not drawn whole; frames ${JSON.stringify(m.frames)}; texts ${JSON.stringify(m.texts)}; map ${JSON.stringify((m as FitM & { diag?: unknown }).diag)}`);
+      }
     }, TIMEOUT);
   }
 
   // b1205: the title of every screen (in its title bar, or written above a small frame) is drawn whole, at Fit and zoomed in
   for (const [size, zoom] of [['1280,800', 1], ['1600,1000', 1], ['1000,800', 1], ['1280,800', 2.5], ['1280,800', 3.7], ['1000,800', 4.5], ['1280,800', 6]] as const) {
     chromeIt(`b1205 ${size}, Fit x ${zoom}: every screen title is drawn whole ('Order confirmation' was cut to 'Order confir…')`, () => {
-      const m = measure<FitM & { screens: string[] }>('#io', size, SCREENS(zoom), [], TEXTS, shopHtml);
+      const m = measureSized<FitM & { screens: string[]; diag?: { draws: number } }>('#io', size, SCREENS(zoom), TEXTS, shopHtml);
       expect(m.screens).toContain('Order confirmation');
       for (const t of m.screens) expect({ title: t, drawn: m.texts.includes(t) }).toEqual({ title: t, drawn: true });
     }, TIMEOUT);

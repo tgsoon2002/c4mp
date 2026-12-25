@@ -67,10 +67,10 @@ describe('buildNav with wireframes: io-shop', () => {
   const nav = buildNav(plan, files)!;
   const ioFiles = fs.readdirSync(path.join(root, 'io')).filter(f => f.endsWith('.html'));
 
-  it('3 screens have a wireframe, every ref resolves, nothing missing; ref counts come from the files (T5)', () => {
+  it('5 screens have a wireframe, every ref resolves, nothing missing; ref counts come from the files (T5)', () => {
     const withWf = entriesOf(nav).filter(e => e.wireframe);
     expect(withWf.map(e => e.fqn).sort()).toEqual(ioFiles.map(f => f.replace(/\.html$/, '')).sort());
-    expect(withWf).toHaveLength(3);
+    expect(withWf).toHaveLength(5);   // map_page, io_view, own_window + the lite page's lite_form, lite_map
     for (const e of withWf) {
       const wf = e.wireframe!;
       expect(wf.error).toBeUndefined();

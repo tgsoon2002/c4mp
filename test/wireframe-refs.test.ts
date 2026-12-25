@@ -109,8 +109,8 @@ describe('DEVICE_VIEWPORT / parseViewport', () => {
   const refsOf = (html: string) => [...html.matchAll(/data-c4="([^"]+)"/g)].map(m => m[1]);
   const files = fs.readdirSync(ioDir).filter(f => f.endsWith('.html'));
 
-  it('has the 3 wireframes and a clean plan', () => {
-    expect(files.length).toBe(3);
+  it('has the 5 wireframes and a clean plan', () => {
+    expect(files.length).toBe(5);
     expect(real.issues).toEqual([]);
   });
   it('every ref resolves, nothing missing, refFor is never longer than the path', () => {
@@ -127,7 +127,7 @@ describe('DEVICE_VIEWPORT / parseViewport', () => {
         expect(short.split('.').length).toBeLessThanOrEqual((x.fqn as string).slice(screen.length + 1).split('.').length);
       }
     }
-    // distinct refs per file: map_page 45, io_view 5 (b608: only what #io&bare shows), own_window 5
-    expect(resolved).toBe(55);
+    // distinct refs per file: map_page 46 (set_report is planned, b774), io_view 5 (b608: only what #io&bare shows), own_window 5, lite_form + lite_map 16 (lite page)
+    expect(resolved).toBe(72);
   });
 });

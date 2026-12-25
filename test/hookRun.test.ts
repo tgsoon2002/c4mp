@@ -166,12 +166,11 @@ describe('runHook', () => {
     const lines = hookLines();
     expect(lines).toHaveLength(2);
     for (const l of lines) expect(l).toMatch(/\| ok$/);
-    // the second one waited for the whole first run: it found both commits stored, and its time includes that wait
+    // the second one ran after the whole first run: it found both commits stored. Its seconds column is not compared:
+    // it counts from that hook's own process start, and under load the second child can start seconds after the first (b1308).
     const [first, second] = lines; // written in the lock, so in run order
     expect(first.split(' | ')[3]).toBe(`refs ${before.slice(0, 7)} ${tip.slice(0, 7)}`);
     expect(second.split(' | ')[3]).toBe('refs none');
-    const secondsOf = (l: string) => Number(l.split(' | ')[6].replace(' s', ''));
-    expect(secondsOf(second)).toBeGreaterThan(secondsOf(first));
   }, 120000);
 
   it('b1116: 6 hooks fired while one runs: one waits, the other 5 exit at once; the waiter records all 6 commits, one line each, the page once', async () => {

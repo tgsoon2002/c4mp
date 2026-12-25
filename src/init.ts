@@ -1,5 +1,7 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { unsafeRepoMessage, unsafeRepoReason, userDirCandidates } from './util/projectSignature';
 import { AnchorNotFoundError, findAnchor, ProjectPaths, resolvePaths } from './paths';
 import { DEFAULT_CONFIG } from './config';
 import { log } from './log';
@@ -38,11 +40,18 @@ export function ensureInternalDir(paths: ProjectPaths): void {
   if (!exists) fs.writeFileSync(ignoreFile, INTERNAL_GITIGNORE, 'utf8');
 }
 
+/** b1351 P6: `allowHome` lets init run on the home folder or a system folder; `home` is a test seam (default os.homedir()). */
+export interface InitOptions {
+  allowHome?: boolean;
+  home?: string;
+}
+
 /**
- * Creates the .c4pm project folders. Idempotent, never overwrites a file,
+ * Creates the .c4pm project folders. b1351: refuses when the anchor is the home folder, `/`, a system folder or a
+ * user settings folder (the stray ~/.c4pm came from this), unless opts.allowHome. Idempotent, never overwrites a file,
  * works without git (target itself becomes the anchor), writes only under <anchor>/.c4pm.
  */
-export function initProject(target: string): InitResult {
+export function initProject(target: string, opts: InitOptions = {}): InitResult {
   let anchor: string;
   try {
     anchor = findAnchor(target);
@@ -50,6 +59,12 @@ export function initProject(target: string): InitResult {
     if (!(err instanceof AnchorNotFoundError)) throw err;
     anchor = path.resolve(target);
     log('init', 'no anchor found, using target as anchor', { anchor });
+  }
+  if (!opts.allowHome) {
+    const home = opts.home ?? os.homedir();
+    const resolved = path.resolve(anchor);
+    const why = userDirCandidates(process.env, home).includes(resolved) ? 'your user settings folder' : unsafeRepoReason(resolved, home);
+    if (why) throw new Error(unsafeRepoMessage('init', resolved, why === 'the home folder' ? 'your home folder' : why));
   }
   const p = resolvePaths(target, { anchor });
   const created: string[] = [];

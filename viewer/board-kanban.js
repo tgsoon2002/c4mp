@@ -350,8 +350,8 @@
       l2.appendChild(m);
     }
     c.appendChild(l2);
-    c.addEventListener('click', ev => { B.select(it.id); if (window.C4PM_SIDE) window.C4PM_SIDE.reveal(ev); });
-    c.addEventListener('dblclick', () => { B.select(it.id); if (typeof B.zoomToLinked === 'function') B.zoomToLinked(); });
+    const twice = () => { B.select(it.id); if (window.C4MP_LITE === true && window.C4PM_SIDE) { window.C4PM_SIDE.preview(); return; } if (typeof B.zoomToLinked === 'function') B.zoomToLinked(); };
+    c.addEventListener('click', ev => { if (B.secondTap(it.id)) { twice(); return; } B.select(it.id); if (window.C4PM_SIDE) window.C4PM_SIDE.reveal(ev); });
     c.addEventListener('keydown', e => {
       if (!e || e.target !== c) return;
       if (e.key === 'Enter' || e.key === ' ') { if (e.preventDefault) e.preventDefault(); B.select(it.id); return; }

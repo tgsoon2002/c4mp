@@ -75,5 +75,6 @@ module.exports = async () => {
   }
   // LP-7 (b1060): the language packs (packs/<id>/dist) are built once here, before any worker loads one.
   const packs = require('../scripts/build-pack.js');
-  for (const dir of packs.allPacks()) packs.buildPack(dir);
+  // b1329: only stale or missing packs are rebuilt, under a lock file, so two jest runs in one worktree do not race.
+  packs.ensurePacksBuilt();
 };

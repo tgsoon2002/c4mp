@@ -1,0 +1,9 @@
+# @c4mp/lang-c grammar: WebAssembly tree-sitter grammar. Written by packs/c/scripts/build-grammar.sh; do not edit.
+# built-with: tree-sitter-cli 0.26.13 (tree-sitter build --wasm), wasi-sdk 29.0 (llvm-version 21.1.4)
+# built-on: Darwin arm64, 2026-12-24
+# source: the grammar's npm package at the version below, its committed src/parser.c, not regenerated; no source patch
+# columns: file  package@version  folder  abi  bytes  shipped (the wasm the npm package ships, if any:
+#          none | same | differs:<sha256>:<bytes>)
+c.wasm  tree-sitter-c@0.24.1  .  abi=15  bytes=645145  shipped=differs:c852c2a85ebf2beb636aa3b0ef7f7e70458684d74f6741b20dcb296885bed9f9:625918
+# sha256: ebe5cd34439e5c95908c97eb6d3cdc7e93b1f001cba1b3059d8adb3e46703885
+# licence: LICENSE.tree-sitter-c (MIT)

@@ -89,6 +89,13 @@ describe('language registry', () => {
     expect(() => defineLanguage({ ...own, blankMacros: /X/g })).toThrow('language own: blankMacros and retryMacros need the grammar parse');
   });
 
+  it('yieldExtensions must be extensions of the language; a valid list is on the descriptor (C1, b1366)', () => {
+    const own = { id: 'own', extensions: ['.y'], parse: fake.parse, smoke: [], outline: fake.outline, outlineTypes: false };
+    expect(() => defineLanguage({ ...own, yieldExtensions: ['.x'] })).toThrow("language own: yieldExtensions lists '.x', which is not in extensions");
+    expect(defineLanguage({ ...own, yieldExtensions: ['.y'] }).yieldExtensions).toEqual(['.y']);
+    expect(defineLanguage(own).yieldExtensions).toBeUndefined();
+  });
+
   it('rejects a repeated id', () => {
     expect(() => buildRegistry([fake, fake])).toThrow('language fake listed twice');
   });

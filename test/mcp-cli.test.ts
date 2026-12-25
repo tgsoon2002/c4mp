@@ -2,7 +2,7 @@ import { spawn } from 'child_process';
 import { CLI_JS, PROJECT_ROOT, runCli } from './helpers/runCli';
 import { buildTools } from '../src/mcp/tools';
 import { makeSimRepo } from './helpers/simHarness';
-import { listing, tmpDir, makeTree } from './helpers/tmp';
+import { listing, tmpDir, projectRepo } from './helpers/tmp';
 import { fixture } from './helpers/fixtures';
 
 // P15-T7c: the real `c4mp mcp` process. A scripted JSON-RPC client, stdout purity with C4MP_DEBUG=*, fail-fast start-up.
@@ -98,7 +98,7 @@ describe('c4mp mcp', () => {
   });
 
   it('invalid config -> exit 1, message on stderr, empty stdout', async () => {
-    const tmp = makeTree(tmpDir('c4mp-t7c-'), { '.c4mp/config.json': '{ not json' });
+    const tmp = projectRepo(tmpDir('c4mp-t7c-'), { '.c4mp/config.json': '{ not json' });
     const r = await runMcp(['--repo', tmp], req(1, 'ping'));
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('error:');

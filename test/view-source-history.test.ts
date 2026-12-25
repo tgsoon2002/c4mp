@@ -25,12 +25,25 @@ import { allNodes } from './helpers/viewModelBuild';
 
 const makeRepo = (prefix: string, files: Record<string, string>): string => gitInit(makeTree(tmpDir(prefix), files));
 
+/** Drop git-lfs `-c filter.*` pairs so public CI matches a machine without LFS config. */
+function withoutFilterC(args: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '-c' && i + 1 < args.length && args[i + 1].startsWith('filter.')) {
+      i += 1;
+      continue;
+    }
+    out.push(args[i]);
+  }
+  return out;
+}
+
 /** The git argument lists (after `-C <repo>`) of every git call made by run(), execFileSync and spawnSync alike. */
 function gitCallsOf(run: () => void): string[][] {
   const calls: string[][] = [];
   const bin = gitBin();   // resolved before the spies record, so its own xcrun call is not counted (b628)
   const record = (file: unknown, args: unknown) => {
-    if (file === bin && Array.isArray(args)) calls.push((args[0] === '-C' ? args.slice(2) : args) as string[]);
+    if (file === bin && Array.isArray(args)) calls.push(withoutFilterC((args[0] === '-C' ? args.slice(2) : args) as string[]));
   };
   const exec = childProcess.execFileSync as unknown as jest.Mock;
   const spawn = childProcess.spawnSync as unknown as jest.Mock;
@@ -168,7 +181,7 @@ describe('runHistory refs [HEAD]: no meta git calls', () => {
     const head = git(repo, ['rev-parse', 'HEAD']);
     const branch = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']);
     const calls = gitCallsOf(() => { runHistory({ repo, store, refs: ['HEAD'], quiet: true }); });
-    expect(calls).toEqual([
+    expect(calls.map(withoutFilterC)).toEqual([
       ['rev-parse', '--abbrev-ref', 'HEAD'],                         // currentBranch
       ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'],          // commitInfo
       ['log', '-1', '--format=%H%x1f%cI%x1f%s', head],                // commitInfo
@@ -176,7 +189,7 @@ describe('runHistory refs [HEAD]: no meta git calls', () => {
       ['read-tree', head],                                            // exportCommit (b1124)
       ['config', '--name-only', '--get-regexp', '^filter\\..*\\.(smudge|process|clean|required)$'],   // exportCommit: filter drivers (b1184)
       ['checkout-index', '-a', '-f', expect.stringMatching(/^--prefix=.*c4pm-export-.*\/$/)],   // exportCommit
-    ]);
+    ].map(withoutFilterC));
 
     const repoId = toId('t5-history');
     const [entry] = loadManifest(store, repoId).entries;

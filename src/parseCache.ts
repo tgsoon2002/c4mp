@@ -2,7 +2,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Tree } from './syntax';
-import { FileOutline, FileCalls, FileRole, LanguageHandler, PackageScope, RawImport } from './types';
+import { FileOutline, FileCalls, FileRole, ImportName, LanguageHandler, PackageScope, RawImport } from './types';
 import { fileOnlyOutline } from './languages/files';
 import { withFileLock } from './util/fileLock';
 import { writeAtomic } from './util/fsAtomic';
@@ -40,9 +40,11 @@ export interface ParsedFile {
   calls?: FileCalls;
   scope?: PackageScope;   // b1130: set when the language declares packageScope and the file has a scope
   resolverFacts?: unknown;   // b1207: set with calls when the language declares resolverFacts (its resolver reads it, no second parse)
+  importNames?: ImportName[];   // b1306: set when the language declares submodules (Python)
 }
 
-interface Entry { gen: number; value: ParsedFile; }
+/** b1324: an entry is held as JSON bytes, never as an object; a hit parses them into a new ParsedFile. */
+interface Entry { gen: number; bytes: Buffer; }
 
 const cache = new Map<string, Entry>();
 const stats = { hits: 0, misses: 0 };
@@ -64,15 +66,20 @@ let generation = 0;
 // 17: b594 C++ and Swift files carry calls, Swift files their package scope (16 is b1193's)
 // 18: b1207 files with calls carry their resolverFacts (C++: the names each file defines, for the call names resolver)
 // 19: b1101 C# files with a NUL byte keep their outline (the parse input turns each NUL into a space)
-const DISK_FORMAT = 19;
+// 20: b1297 TypeScript and Python files carry nameRefs (uses of values, classes, types and imported names)
+// 21: b1306 Python files carry their import names (importNames), nameRefs the member after a name that may be a module
+// 22: b1300 TypeScript nameRefs list `typeof fn` of the file's own functions
+// 23: b1324 the body is one line per entry (JSON key, tab, JSON value), read entry by entry
+const DISK_FORMAT = 23;
 const DISK_FILE = 'parse-cache.json';
 const LOCK_FILE = 'parse-cache.lock';
 const loadedDirs = new Set<string>();   // a dir is read once per process
 let dirty = false;                       // set by storeParse and by a sweep that drops an entry
 
 /**
- * The disk file, two lines: header `{ format, tool, sha1 }`, then the body `{ <key>: ParsedFile }` (JSON);
- * sha1 = hex sha1 of the body text. Key = `<path>\0<sha1 of content>\0<language id>[ <pack>@<version>]\0<role>`.
+ * The disk file: line 1 the header `{ format, tool, sha1 }`, then the body, one line per entry
+ * `<key as JSON string>\t<ParsedFile as JSON>` (JSON never writes a raw tab or newline), lines joined by `\n`;
+ * sha1 = hex sha1 of the body bytes. Key = `<path>\0<sha1 of content>\0<language id>[ <pack>@<version>]\0<role>`.
  */
 interface DiskHeader { format: number; tool: string; sha1: string; }
 
@@ -136,6 +143,7 @@ function readTree(handler: LanguageHandler, tree: Tree, file: string, code: stri
   const parsed: ParsedFile = { outline, rawImports: handler.imports(tree) };
   if (wantCalls && handler.calls && handler.resolverFacts) parsed.resolverFacts = handler.resolverFacts(tree, outline);
   if (wantCalls && handler.calls) parsed.calls = handler.calls(tree, outline);
+  if (handler.submodules) parsed.importNames = handler.submodules.names(tree);
   const scope = handler.packageScope ? handler.packageScope(tree, outline) : null;
   if (scope) parsed.scope = scope;
   return parsed;
@@ -184,22 +192,38 @@ function keyOf(file: string, code: string, handler: LanguageHandler | null, role
   return `${file}\0${hash}\0${language}\0${role ?? ''}`;
 }
 
-/** Cached value (a private copy) for this file content; undefined = miss. A hit counts as used in this generation. */
+/** b1324: a new ParsedFile parsed from the entry's JSON bytes (never shared); undefined = bad JSON or wrong shape (a miss). */
+function entryValue(entry: Entry): ParsedFile | undefined {
+  try {
+    const value: unknown = JSON.parse(entry.bytes.toString('utf8'));
+    return isParsedFile(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Cached value (a new object parsed from the entry bytes, the caller's own) for this file content; undefined = miss. A hit counts as used in this generation. */
 export function getCachedParse(file: string, code: string, handler: LanguageHandler | null, wantCalls: boolean, role?: FileRole): ParsedFile | undefined {
-  const entry = cache.get(keyOf(file, code, handler, role));
-  const needsCalls = !!entry && wantCalls && !!handler?.calls && !entry.value.calls;
-  if (entry && !needsCalls) {
-    entry.gen = generation;
-    stats.hits++;
-    return structuredClone(entry.value);
+  const key = keyOf(file, code, handler, role);
+  const entry = cache.get(key);
+  if (entry) {
+    const value = entryValue(entry);
+    if (!value) {
+      cache.delete(key);   // a broken entry is dropped; the file is parsed again
+      dirty = true;
+    } else if (!(wantCalls && !!handler?.calls && !value.calls)) {
+      entry.gen = generation;
+      stats.hits++;
+      return value;
+    }
   }
   stats.misses++;
   return undefined;
 }
 
-/** Store the value of a file just parsed from `code` (a private copy); it counts as used in this generation. */
+/** Store the value of a file just parsed from `code` as JSON bytes (the caller's object is not kept); it counts as used in this generation. */
 export function storeParse(file: string, code: string, handler: LanguageHandler | null, value: ParsedFile, role?: FileRole): void {
-  cache.set(keyOf(file, code, handler, role), { gen: generation, value: structuredClone(value) });
+  cache.set(keyOf(file, code, handler, role), { gen: generation, bytes: Buffer.from(JSON.stringify(value)) });
   dirty = true;
 }
 
@@ -217,8 +241,43 @@ export function endParseGeneration(): void {
   }
 }
 
-/** Why a disk file (its parsed header line and its body text) can't be used, or null when it can. */
-function diskProblem(header: unknown, body: string): string | null {
+/**
+ * b1324: the entries of a disk body, key -> a view of that entry's JSON bytes (no copy). A line without a tab, or whose
+ * key is not a JSON string, is skipped; the last of a duplicate key wins. Never throws.
+ */
+function indexDiskBody(body: Buffer): Map<string, Buffer> {
+  const entries = new Map<string, Buffer>();
+  let start = 0;
+  while (start <= body.length) {
+    let end = body.indexOf(10, start);
+    if (end < 0) end = body.length;
+    const tab = body.indexOf(9, start);
+    if (tab >= 0 && tab < end) {
+      try {
+        const key: unknown = JSON.parse(body.toString('utf8', start, tab));
+        if (typeof key === 'string') entries.set(key, body.subarray(tab + 1, end));
+      } catch {
+        // a broken key: the line is skipped
+      }
+    }
+    start = end + 1;
+  }
+  return entries;
+}
+
+/** b1324: the disk body of these entries: one line `<JSON key>\t<value bytes>` each, joined by `\n`. */
+function diskBody(entries: Iterable<[string, Buffer]>): Buffer {
+  const parts: Buffer[] = [];
+  const newline = Buffer.from('\n');
+  for (const [key, bytes] of entries) {
+    if (parts.length > 0) parts.push(newline);
+    parts.push(Buffer.from(`${JSON.stringify(key)}\t`), bytes);
+  }
+  return Buffer.concat(parts);
+}
+
+/** Why a disk file (its parsed header line and its body bytes) can't be used, or null when it can. */
+function diskProblem(header: unknown, body: Buffer): string | null {
   if (!header || typeof header !== 'object') return 'no header';
   const h = header as Partial<DiskHeader>;
   if (h.format !== DISK_FORMAT) return `format ${String(h.format)}`;
@@ -236,23 +295,19 @@ export function loadParseCacheDisk(dir: string): void {
   if (loadedDirs.has(dir)) return;
   loadedDirs.add(dir);
   try {
-    const text = fs.readFileSync(path.join(dir, DISK_FILE), 'utf8');
-    const newline = text.indexOf('\n');
-    const body = newline < 0 ? '' : text.slice(newline + 1);
-    const problem = newline < 0 ? 'no header' : diskProblem(JSON.parse(text.slice(0, newline)), body);
+    const buf = fs.readFileSync(path.join(dir, DISK_FILE));
+    const newline = buf.indexOf(10);
+    const body = newline < 0 ? Buffer.alloc(0) : buf.subarray(newline + 1);
+    const problem = newline < 0 ? 'no header' : diskProblem(JSON.parse(buf.toString('utf8', 0, newline)), body);
     if (problem) {
       log('parse-cache', 'disk ignored', { dir, reason: problem });
       return;
     }
-    const entries: unknown = JSON.parse(body);
-    if (!entries || typeof entries !== 'object') {
-      log('parse-cache', 'disk ignored', { dir, reason: 'no entries' });
-      return;
-    }
+    // b1324: entries stay JSON bytes (views of the one file buffer); the shape is checked when an entry is hit (entryValue)
     let loaded = 0;
-    for (const [key, value] of Object.entries(entries as Record<string, ParsedFile>)) {
-      if (cache.has(key) || !isParsedFile(value)) continue;
-      cache.set(key, { gen: generation - 1, value });
+    for (const [key, bytes] of indexDiskBody(body)) {
+      if (cache.has(key)) continue;
+      cache.set(key, { gen: generation - 1, bytes });
       loaded++;
     }
     log('parse-cache', 'disk loaded', { dir, entries: loaded });
@@ -281,13 +336,14 @@ export function saveParseCacheDisk(dir: string): void {
   if (!dirty) return;
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const entries: Record<string, ParsedFile> = {};
+    const pieces: [string, Buffer][] = [];
     for (const [key, entry] of cache) {
-      if (entry.gen === generation) entries[key] = entry.value;
+      if (entry.gen === generation) pieces.push([key, entry.bytes]);
     }
-    const body = JSON.stringify(entries);
+    const body = diskBody(pieces);
     const header: DiskHeader = { format: DISK_FORMAT, tool: TOOL_VERSION, sha1: crypto.createHash('sha1').update(body).digest('hex') };
-    withFileLock(path.join(dir, LOCK_FILE), () => writeAtomic(path.join(dir, DISK_FILE), `${JSON.stringify(header)}\n${body}`), { waitMs: 2000 });
+    const file = Buffer.concat([Buffer.from(`${JSON.stringify(header)}\n`), body]);
+    withFileLock(path.join(dir, LOCK_FILE), () => writeAtomic(path.join(dir, DISK_FILE), file), { waitMs: 2000 });
     dirty = false;
   } catch (err) {
     log('parse-cache', 'disk save skipped', {

@@ -9,7 +9,7 @@
  */
 import type { Command } from 'commander';
 import { addExamples, addRepo, addScanOptions, collectValues as collect } from '../cliHelp';
-import { addRules, loadPlanState } from '../services/planState';
+import { PART_KINDS, addRules, loadPlanState } from '../services/planState';
 import { NO_PLAN_MESSAGE, cmdError, emitResult, failedReport, runAction, runWrite, withQuietLogs } from './common';
 import type { Candidate, CmdError, Opts, PlanEditDeps, TargetInfo, WriteReport } from './common';
 import type { RemoveOutcome } from '../services/planFileEdits';
@@ -100,6 +100,36 @@ export function removeElementReport(target: string, found: RemoveOutcome, opts: 
   }
 }
 
+/** b431: the hint of the unknown-option error being printed ('' when none). */
+let hint = '';
+
+/**
+ * b431: commander reads a flag name like `--out` (`plan add flag --out`) as an option of `plan add` itself. The hint names the
+ * way out: put the name after `--` (or give it through `--title`). Empty for a kind that is not an IO part or a name without a dash.
+ */
+export function partFlagHint(kind: string | undefined, flag: string): string {
+  if (!kind || !PART_KINDS.has(kind) || !flag.startsWith('-')) return '';
+  return `\n(a ${kind} name that starts with '-' is read as an option of plan add: put it after --, e.g. c4mp plan add ${kind} -- ${flag} --parent <target> --repo . ; or give it as --title "${flag}")`;
+}
+
+/**
+ * b431: make the unknown-option error of `cmd` carry partFlagHint. commander shares one output configuration between a command
+ * and the ones created from it (plan add and its old top-level alias), so the hint lives at module level. commander's types
+ * leave unknownOption out (internal): when a commander version drops it, nothing is hooked, the plain error prints, and
+ * false is returned (registration must never crash the whole CLI).
+ */
+export function hookUnknownOption(cmd: Command): boolean {
+  const hooked = cmd as unknown as { unknownOption?: (flag: string) => void };
+  if (typeof hooked.unknownOption !== 'function') return false;
+  const commanderUnknown = hooked.unknownOption.bind(cmd);
+  hooked.unknownOption = (flag: string): void => {
+    hint = partFlagHint(cmd.args[0], flag);
+    commanderUnknown(flag);
+  };
+  cmd.configureOutput({ outputError: (str, write) => write(hint ? str.replace(/\n$/, '') + hint + '\n' : str) });
+  return true;
+}
+
 export function registerAddCommand(program: Command, deps: PlanEditDeps): void {
   registerPlanCommand(program, { name: 'add', args: '<kind> <name>' }, cmd => buildAdd(cmd, deps));
 }
@@ -141,6 +171,7 @@ function buildAdd(cmd: Command, deps: PlanEditDeps): Command {
   ).action((kind: string, name: string, opts: Opts) => {
     runAction(opts, 'add', () => emitResult(opts, withQuietLogs(() => runAdd(kind, name, opts, deps))));
   });
+  hookUnknownOption(addCmd);
   addExamples(addCmd, [
     'c4mp plan add component Billing --parent api --repo .',
     'c4mp plan add component Billing --parent api --repo . --yes',
@@ -150,6 +181,8 @@ function buildAdd(cmd: Command, deps: PlanEditDeps): Command {
     'c4mp plan add field customer_id --parent orders --meta type=uuid --meta fk=customers.id --repo .',
     'c4mp plan add planned-fn chargeCard --parent billing --repo . \\',
     '  --signature "chargeCard(id: string): void" --status planned --yes',
+    'c4mp plan add flag json --parent shop.cli.show --title "--json" --repo .   # the label with dashes goes in --title',
+    'c4mp plan add flag --repo . --parent shop.cli.show -- --out   # or after -- (a name that starts with - is an option otherwise)',
     'c4mp plan add test "groups files by folder" --parent billing --repo .',
     'c4mp plan add test "cli help" --parent cli --case "test/cli-help.test.ts#help › lists commands" --repo .',
   ]);

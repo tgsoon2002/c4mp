@@ -3,6 +3,7 @@
 // large lexers of some grammars (swift; cpp and csharp about 2x) on a big scan; the flag cannot be set from inside
 // the process or in NODE_OPTIONS, only on the node command line (Document/Roadmap/Phase39/W1B_RUNTIME.md). Scans stay
 // faster than native tree-sitter 0.21 with it. `env -S` needs coreutils 8.30+ on Linux; npm's Windows shim reads it.
+import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { Command, Option } from 'commander';
@@ -30,6 +31,8 @@ import type { SkillFormat } from '../src/guideSkill';
 import {
   PROGRAM_DESCRIPTION,
   PROGRAM_HELP_AFTER,
+  formatMostUsedHelp,
+  waitForHelpOutput,
   addRepo,
   addOptionalRepo,
   addScanOptions,
@@ -57,10 +60,12 @@ import { planUpgradeService } from '../src/services/planUpgrade';
 import { generatePlan } from '../src/services/planGenerate';
 import { applyLayoutFile, backfillPlanIds, removeElement } from '../src/services/planFileEdits';
 import { planGroup, registerPlanCommand } from '../src/cli/planGroup';
-import { CommandRefused, addViewOption, checkRepoOption, commandPath, commandReadsCode, emitError, emitResult, emitThrown, formatErrorText, noteLegacyCommandName, parseView, runAction, withQuietLogs } from '../src/cli/common';
+import { CommandRefused, addViewOption, checkRepoOption, commandPath, commandReadsCode, emitError, emitResult, emitThrown, formatErrorText, noteLegacyCommandName, parseView, refuseExcessArguments, reportInternalError, runAction, withQuietLogs } from '../src/cli/common';
 import { isViewGenerate, runGenerateView } from '../src/cli/generateView';
 import { commandWritesProject, holdCommandWriteLock, releaseCommandWriteLock } from '../src/cli/writeLockCmd';
 import { registerInstallCommands } from '../src/cli/installCmd';
+import { realUpdateEnv, registerUpdateCommand } from '../src/cli/updateCmd';
+import { versionLine } from '../src/selfUpdate';
 import { registerLanguagesCommand } from '../src/cli/languagesCmd';
 import { registerMigrateCommand } from '../src/cli/migrateCmd';
 import { registerAckCommands } from '../src/cli/ackCmd';
@@ -83,6 +88,8 @@ program
   .name(CMD_NAME)
   .description(PROGRAM_DESCRIPTION)
   .version(TOOL_VERSION.split('@')[1])
+  .addHelpText('beforeAll', waitForHelpOutput)
+  .addHelpText('before', formatMostUsedHelp())
   .addHelpText('after', PROGRAM_HELP_AFTER);
 
 /**
@@ -238,9 +245,10 @@ const initCmd = addRepo(
   ),
   'code folder to initialise',
 )
+  .option('--allow-home', 'init even when the folder is your home folder, the file system root or a system folder (refused by default)')
   .action((opts: Record<string, unknown>) => {
     try {
-      const result = setupProject(path.resolve(opts.repo as string));
+      const result = setupProject(path.resolve(opts.repo as string), { allowHome: opts.allowHome === true });
       if (result.created.length === 0) {
         console.log('already initialised');
       } else {
@@ -1194,6 +1202,7 @@ registerPlanCommand(program, { name: 'show', args: '[target]', old: 'element', o
     ],
   ));
 registerInstallCommands(program);
+registerUpdateCommand(program);
 registerLanguagesCommand(program);
 registerMigrateCommand(program);
 // Phase 30 SV7 (b794): c4mp serve (src/cli/serveCmd.ts).
@@ -1228,10 +1237,21 @@ for (const c of [...program.commands, ...planGroup(program).commands]) {
   c.summary(first);
 }
 
+// b1095: extra words after a command's operands are a usage error (exit 1), not ignored; `languages` checks its own.
+// The hidden git-hook command never fails (an old hook block may pass more words), so it is left alone too.
+refuseExcessArguments(program, new Set(['languages', 'hook']));
+
 // b518: the reader closed the pipe early (`c4mp guide ai | head`): stop quietly, as other Unix tools do.
 process.stdout.on('error', (err: NodeJS.ErrnoException) => {
   if (err.code === 'EPIPE') process.exit(0);
-  throw err;
+  // b1099: any other write error (EBADF, ENOSPC, EIO ...) is a lost output: one line naming the code, exit 1, no stack.
+  // A closed stderr too: the write below fails silently (try) and the exit code still says it.
+  try {
+    fs.writeSync(2, `c4mp: cannot write output: ${err.code ?? 'error'} ${err.message}\n`);
+  } catch {
+    /* stderr is gone as well: the exit code is all that is left */
+  }
+  process.exit(1);
 });
 
 // b564: every command with --repo checks it once here (src/cli/common.ts checkRepoOption): not a folder = refused
@@ -1291,8 +1311,15 @@ program.hook('postAction', () => releaseCommandWriteLock());
 
 noteLegacyCommandName();   // Phase 35 B: one stderr line when started as `c4pm`
 
-program.parseAsync(process.argv).catch((err: unknown) => {
-  // A refused --repo was already reported by the hook; the action never ran.
-  if (!(err instanceof CommandRefused)) throw err;
-  process.exitCode = 1;
-});
+if (process.argv.length === 3 && (process.argv[2] === '--version' || process.argv[2] === '-V')) {
+  // b1320: the version exactly as commander prints it, then (terminal, compiled binary, not offline) one new-version line.
+  console.log(TOOL_VERSION.split('@')[1]);
+  versionLine(realUpdateEnv()).then(line => {
+    if (line) console.log(line);
+  });
+} else {
+  program.parseAsync(process.argv).catch((err: unknown) => {
+    // A refused --repo was already reported by the hook; the action never ran.
+    process.exitCode = err instanceof CommandRefused ? 1 : reportInternalError(err, process.argv);
+  });
+}

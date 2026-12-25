@@ -159,7 +159,7 @@ function packSpec() {
 describe('the descriptor of the pack equals the built-in one', () => {
   it('every field, regexes and runner names included; only `pack` differs; both have calls', () => {
     const pack = loadPack();
-    expect(pack.pack).toBe('@c4mp/lang-cpp@0.1.4');
+    expect(pack.pack).toBe('@c4mp/lang-cpp@0.1.5');
     expect(cppHandler.pack).toBeUndefined();
     const { pack: _tag, ...rest } = pack;
     const names = ['TEST(OrderTest, Totals)', 'TEST_F( Fixture , Multi )', 'plain', 'Order.total'];

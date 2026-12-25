@@ -39,20 +39,65 @@
   // state.data is the tree of the current mode (P20-T5-B, b256); read it at call time
 
   // Request redraw
+  // b1248 (D6): the one place that asks for a frame. A hidden tab asks for none (stale: the frame is drawn when it shows again).
+  function schedule() {
+    if (!map.ctx || map.raf) return;
+    if (document.visibilityState === 'hidden') { map.stale = true; return; }
+    map.raf = requestAnimationFrame(draw);
+  }
   function req() {
-    if (map.ctx && !map.raf) map.raf = requestAnimationFrame(draw);
+    markActive();
+    schedule();
   }
   window.C4PM_STATE.requestDraw = req;
+
+  // b1248 (D6): the glow pulses while the user is active, for PULSE_ACTIVE_MS after the last input or change, then settles.
+  const PULSE_ACTIVE_MS = 3000;
+  const PULSE_HALF = 220 * Math.PI;   // a mid crossing of camera.js pulse(t) = 0.5 + 0.5 sin(t / 220) every 220 pi ms
+  function markActive() { map.pulseUntil = performance.now() + PULSE_ACTIVE_MS; }
+
+  // An input or a change marks the map active and restarts the glow loop when the last frame drew a pulsing glow.
+  function wake() {
+    markActive();
+    if (map.pulsed && !map.pulse) schedule();
+  }
+  window.C4PM_STATE.wake = wake;
+
+  // Should the glow keep pulsing at time `now`? Inside the active window; after it, until the next mid crossing (one still
+  // frame at the mid value follows, then no more frames). False in a hidden tab and under reduced motion (steady glow).
+  function pulseWanted(now) {
+    if (document.visibilityState === 'hidden' || window.C4PM_CAM.reduceMotion()) return false;
+    return Math.floor(now / PULSE_HALF) <= Math.floor(map.pulseUntil / PULSE_HALF);
+  }
+
+  // The tab hid: no more frames. The tab shows: the frame that was missed (stale), then the loop wakes.
+  function onVisibility() {
+    if (document.visibilityState === 'hidden') {
+      cancelAnimationFrame(map.pulse);
+      map.pulse = 0;
+      if (map.raf) { cancelAnimationFrame(map.raf); map.raf = 0; map.stale = true; }
+    } else {
+      if (map.stale) { map.stale = false; req(); }
+      wake();
+    }
+  }
 
   // Main draw function. `now` is the rAF timestamp (ms); drawEdges uses it to pulse the glow on
   // edges touching the selected node, so draw keeps re-scheduling itself via map.pulse while a
   // selection is active (ported from the mock's draw/req split).
   function draw(now) {
+    // b1248 (D6): a direct call (flyTo) and a pending request never both draw in one frame
+    if (map.raf) cancelAnimationFrame(map.raf);
     map.raf = 0;
     if (!map.ctx || !map.cam) return;
     // A hidden map (0 x 0, e.g. #map-wrap hidden in the sequence's own window, UI14) draws nothing: its fit scale is 0 and
     // the grid loops below (step *= 2 until >= 18) would never end.
     if (!(map.cw > 0) || !(map.ch > 0) || !(map.cam.s > 0)) return;
+    const tNow = now || performance.now();
+    map.draws++;
+    map.pulseT = tNow;                    // the one clock of this frame (render.js ring, drawEdges, sim-map.js)
+    map.still = !pulseWanted(tNow);       // no input for a while: the glow is drawn at its mid value
+    map.pulsed = false;                   // camera.js pulse() sets it when a glow is really drawn
     const C = RD.theme.readColors();
     const dpr = window.devicePixelRatio || 1;
     const { cw, ch } = map;
@@ -60,7 +105,8 @@
 
     const ctx = map.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = C.panel2;
+    ctx.clearRect(0, 0, cw, ch);   // b1332: with a see-through --map-bg (lite page art) the old frame must not show through
+    ctx.fillStyle = C.mapBg || C.panel2;
     ctx.fillRect(0, 0, cw, ch);
 
     // Dot grid
@@ -94,9 +140,11 @@
     CT.updateHud();
 
     // Keep the glow pulsing while something is selected or lit (board item, s-item), or while openness is easing -- each frame re-requests the next one.
-    if (map.selectedId || map.animating || map.hi || map.sim) {
-      cancelAnimationFrame(map.pulse);
-      map.pulse = requestAnimationFrame(() => req());
+    // b1248 (D6): only while openness eases, or a glow was drawn and the map is still active (pulseWanted); else no more frames.
+    cancelAnimationFrame(map.pulse);
+    map.pulse = 0;
+    if (map.animating || (map.pulsed && pulseWanted(tNow))) {
+      map.pulse = requestAnimationFrame(() => { map.pulse = 0; schedule(); });
     }
   }
 
@@ -108,6 +156,12 @@
     return r && r.w > 0 && r.h > 0 ? CAM.fitCam(r, 0.85) : { s: 1, tx: 0, ty: 0 };
   }
 
+  // b1246 (D4): document.fonts loadingdone: the cached text widths may be stale; drop them and ask for one frame.
+  function onFontsLoaded() {
+    RD.text.resetTextCache();
+    req();
+  }
+
   // Initialize map
   function initMap() {
     map.canvas = document.getElementById('map');
@@ -115,8 +169,16 @@
     const wrap = document.getElementById('map-wrap');
 
     if (map.ro) map.ro.disconnect();
+    // b1246 (D4): a font that arrives later changes text widths: drop the width cache and redraw once.
+    if (!map.fontsHooked && document.fonts && document.fonts.addEventListener) {
+      map.fontsHooked = true;
+      document.fonts.addEventListener('loadingdone', onFontsLoaded);
+    }
     map.ro = new ResizeObserver(() => {
       const dpr = window.devicePixelRatio || 1;
+      // b1246 (D4): measureText does not depend on dpr in Chrome (checked); a dpr change still drops the cache, belt and braces.
+      if (map.textDpr !== undefined && map.textDpr !== dpr) RD.text.resetTextCache();
+      map.textDpr = dpr;
       const first = !map.cw;
       const oldCw = map.cw, oldCh = map.ch;
       map.cw = wrap.clientWidth;
@@ -150,6 +212,10 @@
     // Wire buttons
     CT.wireButtons({ resetLayout: CT.resetLayout, downloadLayout: CT.downloadLayout, undoEdit: CT.undoEdit, redoEdit: CT.redoEdit, autoArrange: CT.autoArrangeSelected });
     document.addEventListener('keydown', CT.onKeydown);
+    // b1248 (D6): input keeps the glow pulsing for a while (Q3: a hover counts); a hidden tab draws nothing
+    ['pointermove', 'pointerdown', 'wheel'].forEach(t => map.canvas.addEventListener(t, wake, { passive: true }));
+    document.addEventListener('keydown', wake);
+    document.addEventListener('visibilitychange', onVisibility);
 
     CT.wirePointers();
   }
@@ -183,6 +249,7 @@
     state.data = tree.root === data.root ? data : Object.create(data, { root: { value: tree.root }, edges: { value: tree.edges } });
     map.selectedId = null;
     cancelAnimationFrame(map.pulse);
+    map.pulse = 0;
     map.listeners.forEach(fn => fn(null));
     map.lockDepth = -1;   // autoLevel is kept
     map.opens = [];
@@ -254,6 +321,7 @@
       console.debug('[C4PM_MAP] select', id || null);
       map.selectedId = id || null;
       cancelAnimationFrame(map.pulse);
+      map.pulse = 0;
       map.listeners.forEach(fn => fn(id ? nodeById[id] : null));
       req();
       return true;

@@ -54,6 +54,9 @@
  * Older helpers (unchanged): planEditHarness (makeRepo: a tmpDir, no cleanup needed; writeSource; listing and CliRun re-exported), boardHarness
  *   (also START_BOARD, PLAN_WITH_UIDS), runCli (child-process CLI), nav-view, viewer-board-fixture, chrome,
  *   simHarness, sim-view, storage-view, tests-fixture.
+ * npm pack: npmPack.ts (b1322)
+ *   npmPackJson(packDir, destDir)  `npm pack --json` of a package folder, run in a temp copy (npm reads "#" in a path as a URL
+ *                             fragment, so a checkout under "#Work" breaks a direct pack). Used by packs/<id>/test/pack.test.ts.
  * Watchers: simulatedWatch.ts (b1214)
  *   simulatedWatch(intervalMs?)  an fs.watch stand-in (WatchTuning.watch, startProjectWatch tuning) that reads the
  *                             folder and emits fs.watch-like events: watcher tests that must not depend on fs.watch.

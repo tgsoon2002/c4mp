@@ -155,6 +155,24 @@ describe('MCP core over a real process', () => {
     expect(m[1].id).toBe(1);
   });
 
+  // b1117: the client matches answers by id, so an oversized request is answered with its id when it is in the first bytes
+  test.each([
+    ['string id', 'p1048577', '"id":"p1048577"'],
+    ['number id', 7, '"id":7'],
+  ])('oversized line with %s: the answer carries the id', async (_n, id, frag) => {
+    const big = '{"jsonrpc":"2.0",' + frag + ',"method":"tools/call","params":{"pad":"' + 'a'.repeat(1024 * 1024 + 10) + '","id":"inner"}}\n';
+    const r = await run(big + req(1, 'ping'));
+    const m = parse(r.stdoutLines);
+    expect(m).toHaveLength(2);
+    expect(m[0]).toEqual({ jsonrpc: '2.0', id, error: expect.objectContaining({ code: -32600 }) });
+    expect(m[1].id).toBe(1);
+  });
+
+  test('oversized line that arrives whole (id at its end) still gets its id; no id -> null', async () => {
+    const r = await run('{"pad":"' + 'a'.repeat(1024 * 1024 + 10) + '","id":5}\n' + req(1, 'ping'));
+    expect(parse(r.stdoutLines)[0].id).toBe(5); // a chunk with the newline is parsed whole; only a line still arriving is read from its kept start
+  });
+
   test('C4PM_DEBUG=*: every stdout line is JSON; debug text lands on stderr', async () => {
     const r = await run(req(1, 'tools/call', { name: 'echo', arguments: { text: 'x' } }) + req(2, 'ping'), { C4PM_DEBUG: '*' });
     expect(r.code).toBe(0);
@@ -170,6 +188,10 @@ describe('handleLine in-process', () => {
     expect(await server.handleLine('')).toBeNull();
     expect(await server.handleLine('{"jsonrpc":"2.0","method":"anything"}')).toBeNull();
     expect(JSON.parse((await server.handleLine('{"jsonrpc":"2.0","id":"0","method":"ping"}'))!).id).toBe('0');
+  });
+  test('b1117: handleLine on an oversized complete line echoes its id', async () => {
+    const line = '{"id":"x1","method":"ping","params":{"pad":"' + 'a'.repeat(1024 * 1024 + 10) + '"}}';
+    expect(JSON.parse((await server.handleLine(line))!)).toMatchObject({ id: 'x1', error: { code: -32600 } });
   });
   test('duplicate tool names are rejected at creation', () => {
     const t = { name: 'a', description: '', inputSchema: {}, handler: () => 1 };

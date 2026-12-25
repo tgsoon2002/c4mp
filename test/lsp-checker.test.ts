@@ -107,7 +107,20 @@ describe('createCheckRunner (fake runCheck, fake timers)', () => {
       [uri(C4B), ['q.c@1:1']],
     ]);
     expect(h.runs[0]).toMatchObject({ total: 3, bySeverity: { critical: 1, warning: 1, info: 1 }, error: null, skipped: false, published: 2 });
-    expect(h.logs).toEqual([{ message: expect.stringMatching(/^c4mp check: 3 findings in \d+\.\d s$/), type: 3 }]);
+    expect(h.logs).toEqual([{ message: expect.stringMatching(/^c4mp check: 3 findings in \d+\.\d s \(0 files, heap \d+ MB\)$/), type: 3 }]);
+    cleanup();
+  });
+
+  it('b1351 P5: the log line carries the scanned files and the heap, and the resource note gets the same numbers', () => {
+    const seen: { files?: number; heapBytes: number; ms: number }[] = [];
+    const scanned = (): CheckResult => ({ ...resultOf([]), snapshot: { files: [{}, {}, {}] } as unknown as Snapshot });
+    const { runner, h, cleanup } = harness({ runCheck: scanned, resourceNote: { check: (m) => void seen.push(m) } });
+    runner.start();
+    jest.runOnlyPendingTimers();
+    expect(h.logs).toEqual([{ message: expect.stringMatching(/^c4mp check: 0 findings in \d+\.\d s \(3 files, heap \d+ MB\)$/), type: 3 }]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].files).toBe(3);
+    expect(seen[0].heapBytes).toBeGreaterThan(0);
     cleanup();
   });
 

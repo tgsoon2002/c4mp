@@ -95,7 +95,82 @@ function allPacks() {
     .filter((e) => e.isDirectory() && fs.existsSync(path.join(root, e.name, 'c4mp-pack.json'))).map((e) => path.join(root, e.name));
 }
 
-module.exports = { buildPack, allPacks };
+function newestMtime(dir, accept) {
+  let newest = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) newest = Math.max(newest, newestMtime(p, accept));
+    else if (accept(e.name)) newest = Math.max(newest, fs.statSync(p).mtimeMs);
+  }
+  return newest;
+}
+
+/** True when <pack>/dist holds the manifest's main and is newer than the pack's src, manifest, package.json and this script. */
+function packIsFresh(dir) {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'c4mp-pack.json'), 'utf8'));
+    const main = path.join(dir, manifest.main);
+    if (!fs.existsSync(main)) return false;
+    const dist = path.join(dir, 'dist');
+    const built = Math.min(statOldest(dist), fs.statSync(main).mtimeMs);
+    const inputs = Math.max(
+      newestMtime(path.join(dir, 'src'), (n) => n.endsWith('.ts')),
+      fs.statSync(path.join(dir, 'c4mp-pack.json')).mtimeMs,
+      fs.statSync(path.join(dir, 'package.json')).mtimeMs,
+      fs.statSync(__filename).mtimeMs,
+    );
+    return built > inputs;
+  } catch {
+    return false;
+  }
+}
+
+function statOldest(dir) {
+  let oldest = Infinity;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    oldest = Math.min(oldest, e.isDirectory() ? statOldest(p) : fs.statSync(p).mtimeMs);
+  }
+  return oldest;
+}
+
+const LOCK_FILE = path.join(PROJECT, 'node_modules', '.c4mp-pack-build.lock');
+const LOCK_WAIT_MS = 120000; // give up waiting (and fail) after this long
+const LOCK_STALE_MS = 60000; // a lock older than this belongs to a killed run and is taken over
+
+/** Runs fn() holding an exclusive lock file (O_EXCL create), so two processes never build the packs at once (b1329). */
+function withBuildLock(fn) {
+  fs.mkdirSync(path.dirname(LOCK_FILE), { recursive: true });
+  const start = Date.now();
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(LOCK_FILE, 'wx'));
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      try {
+        if (Date.now() - fs.statSync(LOCK_FILE).mtimeMs > LOCK_STALE_MS) fs.rmSync(LOCK_FILE, { force: true });
+      } catch { /* the holder just released it */ }
+      if (Date.now() - start > LOCK_WAIT_MS) throw new Error(`pack build lock ${LOCK_FILE} still held after ${LOCK_WAIT_MS} ms`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    fs.rmSync(LOCK_FILE, { force: true });
+  }
+}
+
+/** Builds every pack that is missing or stale, under the build lock; a second process waits, then finds them fresh and skips. */
+function ensurePacksBuilt() {
+  if (allPacks().every(packIsFresh)) return;
+  withBuildLock(() => {
+    for (const dir of allPacks()) if (!packIsFresh(dir)) buildPack(dir);
+  });
+}
+
+module.exports = { buildPack, allPacks, ensurePacksBuilt };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

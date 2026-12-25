@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { loadQueryContext, openQueryBase } from '../src/query/context';
-import { searchContent, SEARCH_MAX_FILE_BYTES } from '../src/query/search';
+import { searchContent, SEARCH_MAX_FILE_BYTES, wordMatcher } from '../src/query/search';
 import { formatSearch } from '../src/query/format';
 import { QueryError } from '../src/query/errors';
 import { buildTools } from '../src/mcp/tools';
@@ -111,5 +111,86 @@ describe('CLI --json and MCP return the same object', () => {
     const res = (await tool.handler({ query: 'payment declined', context: 1, max: 3 })) as { content: { text: string }[] };
     expect(res.content[0].text).toBe(cli.stdout.trimEnd());
     expect(JSON.parse(cli.stdout).truncated).toBe(true);
+  });
+});
+
+describe('b1301 word, count, files, several texts', () => {
+  let wordRepo: string;
+  beforeAll(() => {
+    wordRepo = makeTree(tmpDir('c4pm-search-word-'), {
+      'names.css': ['.ad-box { }', '.ad-box-large { }', '.my-ad-box { }', '.ad-top { }', '/* read-only */', '.ad { }'].join('\n') + '\n',
+      'many.ts': Array.from({ length: 8 }, (_, i) => `const n${i} = 'hit';`).join('\n') + '\n',
+      'or.ts': 'alpha\nbeta\n',
+    });
+  });
+
+  it.each([
+    ['ad-box', 'ad-box-large', false],
+    ['ad-box', 'my-ad-box', false],
+    ['ad-box', 'ad-box', true],
+    ['ad', 'ad-box', true],
+    ['ad-', 'ad-top', true],
+    ['ad-', 'read-only', false],
+  ] as const)('--word %s in %s → %s', (needle, hay, hit) => {
+    const at = wordMatcher(needle);
+    const i = hay.indexOf(needle);
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(at(hay, i)).toBe(hit);
+  });
+
+  it('searchContent --word follows the hyphen rule on files', async () => {
+    const ctx = loadQueryContext(wordRepo);
+    const files = async (q: string) =>
+      (await searchContent(ctx, { query: q, word: true, ext: ['.css'] })).results.map((h) => `${h.file}:${h.line}:${h.text}`);
+    expect(await files('ad-box')).toEqual(['names.css:1:.ad-box { }']);
+    expect(await files('ad')).toEqual([
+      'names.css:1:.ad-box { }',
+      'names.css:2:.ad-box-large { }',
+      'names.css:3:.my-ad-box { }',
+      'names.css:4:.ad-top { }',
+      'names.css:6:.ad { }',
+    ]);
+    expect(await files('ad-')).toEqual(['names.css:1:.ad-box { }', 'names.css:2:.ad-box-large { }', 'names.css:4:.ad-top { }']);
+  });
+
+  it('--count and --files count every hit, past --max', async () => {
+    const ctx = loadQueryContext(wordRepo);
+    const cut = await searchContent(ctx, { query: 'hit', max: 2, ext: ['.ts'] });
+    expect(cut.results).toHaveLength(2);
+    expect(cut.total).toBe(8);
+    const counted = await searchContent(ctx, { query: 'hit', max: 2, count: true, ext: ['.ts'] });
+    expect(counted).toEqual({ files: [{ file: 'many.ts', count: 8 }], total: 8 });
+    const named = await searchContent(ctx, { query: 'hit', max: 2, files: true, ext: ['.ts'] });
+    expect(named).toEqual(counted);
+    expect(formatSearch(counted).split('\n')).toEqual(['many.ts:8', '8']);
+    expect(formatSearch(named, true)).toBe('many.ts');
+  });
+
+  it('several texts are OR', async () => {
+    const r = await searchContent(loadQueryContext(wordRepo), { query: 'alpha', any: ['beta'], ext: ['.ts'] });
+    expect(r.results.map((h) => h.text)).toEqual(['alpha', 'beta']);
+    expect(r.total).toBe(2);
+  });
+
+  it('refuses --word with --regex, and count/files with each other or --context', async () => {
+    const ctx = loadQueryContext(wordRepo);
+    await expect(searchContent(ctx, { query: 'a', regex: true, word: true })).rejects.toThrow(QueryError);
+    await expect(searchContent(ctx, { query: 'a', count: true, files: true })).rejects.toThrow(QueryError);
+    await expect(searchContent(ctx, { query: 'a', count: true, context: 1 })).rejects.toThrow(QueryError);
+    await expect(searchContent(ctx, { query: 'a', files: true, context: 1 })).rejects.toThrow(QueryError);
+  });
+
+  it('MCP --json equals CLI for --count, --files, --word and several texts', async () => {
+    const tool = buildTools(wordRepo, {}).find((t) => t.name === 'search')!;
+    const same = async (cliArgs: string[], mcp: Record<string, unknown>) => {
+      const cli = runCli(['search', ...cliArgs, '--repo', wordRepo, '--json']);
+      expect(cli.status).toBe(0);
+      const res = (await tool.handler(mcp)) as { content: { text: string }[] };
+      expect(res.content[0].text).toBe(cli.stdout.trimEnd());
+    };
+    await same(['hit', '--count', '--max', '2', '--ext', '.ts'], { query: 'hit', count: true, max: 2, ext: ['.ts'] });
+    await same(['hit', '--files', '--ext', '.ts'], { query: 'hit', files: true, ext: ['.ts'] });
+    await same(['ad-box', '--word', '--ext', '.css'], { query: 'ad-box', word: true, ext: ['.css'] });
+    await same(['alpha', 'beta', '--ext', '.ts'], { query: 'alpha', any: ['beta'], ext: ['.ts'] });
   });
 });

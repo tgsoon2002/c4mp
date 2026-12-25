@@ -4,6 +4,7 @@ import { callIndex, MODULE_CALLER, type CallSite } from '../callGraph/callResolv
 import { ignoreReachMatcher } from '../importer/testMatch';
 import { localId, SYSTEM_ID_QUALIFIER } from '../names';
 import { ownerIdOf } from './ownership';
+import { ownPlanSystem } from './applyLayout';
 import { actorHolding } from '../plan/standIn';
 import { matchPlannedTest, plannedTestsUnder } from './planTests';
 import { log, timed } from '../log';
@@ -48,6 +49,8 @@ export interface CItemTree {
   childrenOf(id: string): string[];
   kindOf(id: string): AttachLevel | undefined;   // undefined: not a node of the tree
   systemId: string;
+  /** fqn of the plan system our system is (ownPlanSystem); null = none maps, every plan system counts as ours (as before b1236). */
+  ownSystem: string | null;
 }
 
 export interface TestIndex {
@@ -103,11 +106,17 @@ function buildTree(snapshot: Snapshot, ownership: Ownership | null, plan: Plan |
   const systemId = nodeIds.has(snapshot.system.id) ? snapshot.system.id + SYSTEM_ID_QUALIFIER : snapshot.system.id;
   kind.set(systemId, 'system');
   parent.set(systemId, null);
+  // b1236: another plan system is an own system beside ours (the model draws it as a plan-only node): a root of the tree,
+  // at level 'external' (a root beside the system that holds containers), so its elements and tests resolve to it.
+  const ownSystem = plan ? ownPlanSystem(plan, snapshot.system.id) : null;
+  for (const el of plan && ownSystem !== null ? plan.elements : []) {
+    if (el.kind === 'system' && el.id !== ownSystem && !kind.has(el.id)) { kind.set(el.id, 'external'); parent.set(el.id, null); }
+  }
   for (const c of snapshot.containers) { kind.set(c.id, 'container'); parent.set(c.id, systemId); }
   for (const c of snapshot.components) {
     if (!kind.has(c.containerId)) {   // plan-only container
       // b663: one an external holds (actorHolding, as the map draws it) hangs under that external, not under our system.
-      const holder = plan ? actorHolding(plan, c.containerId) : null;
+      const holder = plan ? actorHolding(plan, c.containerId, ownSystem) : null;
       const under = holder !== null && (kind.get(holder) ?? 'external') === 'external' ? holder : systemId;
       if (holder !== null && under !== holder) log('test-attach', 'external id clashes with a tree node; container kept under the system', { container: c.containerId, holder });
       if (under === holder) { kind.set(holder, 'external'); parent.set(holder, null); }
@@ -158,6 +167,7 @@ function buildTree(snapshot: Snapshot, ownership: Ownership | null, plan: Plan |
       childrenOf: (id) => children.get(id) ?? [],
       kindOf: (id) => kind.get(id),
       systemId,
+      ownSystem,
     },
     ownersOfFile,
   };
@@ -528,7 +538,8 @@ function handLinks(plan: Plan | null, tree: CItemTree, isTestFile: (file: string
 
 /** treeIdOfPlan on a tree (see there). */
 function treeIdOf(tree: CItemTree, el: PlanElement): string | null {
-  if (el.kind === 'system') return tree.systemId;
+  // b1236: the plan system we are maps to the tree system; another plan system to its own root node (buildTree), else null.
+  if (el.kind === 'system' && (tree.ownSystem === null || tree.ownSystem === el.id)) return tree.systemId;
   if (tree.kindOf(el.id) !== undefined) return el.id;
   if (el.kind === 'container' && tree.kindOf(localId(el.id)) === 'container') return localId(el.id);
   const link = el.links.find((l) => l.name !== null);

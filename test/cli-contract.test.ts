@@ -382,7 +382,7 @@ describeNotRoot('b723: a write into a read-only .c4mp names the file, through th
     try {
       const r = runCli(['board', 'add', '--repo', repo, '--title', 'T3', '--kind', 'task', '--board', 'main', '--yes']);
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(new RegExp(`^error: cannot write ${escape(boardFile)}: permission denied\\n$`));
+      expect(r.stderr).toMatch(new RegExp(`^error: invalid: cannot write ${escape(boardFile)}: permission denied\\n$`));
       expect(fs.readFileSync(boardFile, 'utf8')).toBe(before);
       expect(fs.statSync(boardFile).mode & 0o777).toBe(0o444);
     } finally {

@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
-import { chromeInstalled, runChrome } from './helpers/chrome';
+import { chromeInstalled, runChromeDom } from './helpers/chrome';
+import { WHEN_DRAWN } from './helpers/pageWaits';
 import { makeRepo } from './helpers/planEditHarness';
 import { privatePlanDir } from './helpers/privateRepo';
 
@@ -27,9 +28,9 @@ window.requestAnimationFrame = function(cb){ return setTimeout(function(){ cb(pe
 window.cancelAnimationFrame = function(id){ clearTimeout(id); };
 var out = { err: null, frames: [], dbl: null };
 var finish = function(){ var pre = document.createElement('pre'); pre.id = '__m'; pre.textContent = encodeURIComponent(JSON.stringify(out)); document.body.appendChild(pre); };
-// b840: wait for the camera and the first draw (map.cam is null until the first resize; V.hit reads lastHits, filled only by draw) instead of trusting the 1500 ms timer
-var ready = function(go, n){ var s = window.C4PM_STATE; if ((s && s.map && s.map.cam && !s.map.raf) || n <= 0) go(); else setTimeout(function(){ ready(go, n - 1); }, 100); };
-setTimeout(function(){ ready(function(){ try {
+${WHEN_DRAWN}
+// b840/b1328: wait for the camera and a real draw (map.cam is null until the first resize; V.hit reads lastHits, filled only by draw) instead of trusting a fixed timer
+__whenDrawn(function(){ try {
   var st = window.C4PM_STATE, V = window.C4PM_IOVIEW, d = window.C4PM_DATA, m = st.map, cv = m.canvas;
   var dpr = window.devicePixelRatio || 1, cx = cv.getContext('2d');
   out.cw = m.cw; out.ch = m.ch;
@@ -59,7 +60,7 @@ setTimeout(function(){ ready(function(){ try {
     out.dbl = { hitId: hit.id, s0: s0, s1: s1, rect: r, fill: Math.max(w / m.cw, h2 / m.ch),
       inside: l >= -1 && t >= -1 && l + w <= m.cw + 1 && t + h2 <= m.ch + 1 };
   } catch (e) { out.err = String(e); } finish(); }, 3000);
-} catch (e) { out.err = String(e && e.stack || e); finish(); } }, 100); }, 1500);
+} catch (e) { out.err = String(e && e.stack || e); finish(); } }, 100);
 })();`;
 
 // W15 (b311): runs before the page's own scripts and keeps every console.error and uncaught error (window.__errs), so a case can
@@ -76,7 +77,7 @@ function inChrome<T>(repo: string, script: string, size = '1400,900'): T {
     const html = buildView({ repo }).html;
     const file = path.join(dir, 'page.html');
     fs.writeFileSync(file, html.replace('<head>', () => `<head>${ERRS}`).replace('</body>', () => `<script>${script}</script></body>`));
-    const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=24000', `--window-size=${size}`, `file://${file}#io`]);
+    const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=24000', `--window-size=${size}`, `file://${file}#io`]);
     const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
     if (!m) throw new Error('measurement element not found in dumped DOM');
     return JSON.parse(decodeURIComponent(m[1]));
@@ -96,7 +97,8 @@ interface Box { ref: string; x: number; y: number; w: number; h: number; hidden:
 const wireScript = (screens: string[], parts: string[]) => `(function(){
 var out = { err: null };
 var finish = function(){ out.errs = window.__errs; var pre = document.createElement('pre'); pre.id = '__m'; pre.textContent = encodeURIComponent(JSON.stringify(out)); document.body.appendChild(pre); };
-setTimeout(function(){ try {
+${WHEN_DRAWN}
+__whenDrawn(function(){ try {
   var V = window.C4PM_IOVIEW, S = window.C4PM_IO_SCREENS, d = window.C4PM_DATA, screens = ${JSON.stringify(screens)};
   out.WORLD_PER_PX = S.WORLD_PER_PX; out.TB = S.TB; out.wire = {}; out.frame = {}; out.refs = {}; out.rect = {}; out.placed = {};
   var entries = {}; d.nav.groups.forEach(function(g){ g.entries.forEach(function(e){ entries[e.fqn] = e; }); });
@@ -107,7 +109,7 @@ setTimeout(function(){ try {
       if (r.fqn) out.rect[r.fqn] = V.rect(r.fqn); });
   });
   ${JSON.stringify(parts)}.forEach(function(p){ out.placed[p] = V.placed(p); out.rect[p] = V.rect(p); });
-} catch (e) { out.err = String(e && e.stack || e); } finish(); }, 1500);
+} catch (e) { out.err = String(e && e.stack || e); } finish(); });
 })();`;
 
 const PLAN = privatePlanDir() ?? '';   // C4PM's own plan; none in the public tree, where its block below skips (b985)
@@ -190,8 +192,8 @@ describe('IO view in real Chrome (Shop fixture)', () => {
     expect(k).toBeGreaterThan(1);
     const byRef = new Map<string, Box[]>();
     for (const b of golden) byRef.set(b.ref, [...(byRef.get(b.ref) ?? []), b]);
-    expect(golden.length).toBe(46);
-    expect(byRef.size).toBe(45);
+    expect(golden.length).toBe(47);
+    expect(byRef.size).toBe(46);
     const bad: unknown[] = [];
     for (const [ref, bs] of byRef) {
       const res = r.refs[MAP][ref];

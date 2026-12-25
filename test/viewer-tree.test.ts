@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vm from 'vm';
 import { buildView, renderViewHtml } from '../src/page/html';
-import { CHROME, runChrome } from './helpers/chrome';
+import { CHROME, runChromeDom } from './helpers/chrome';
 import { fakeLocation, loadViewer, runViewerScripts, settle } from './helpers/viewer-harness';
 import { storageModel } from './helpers/storage-view';
 
@@ -103,7 +103,7 @@ const DRIVE_SYNC = `(function(){setTimeout(function(){
 function run(page: string, dir: string = tmp): Record<string, any> {
   const file = path.join(dir, 'tree-page.html');
   fs.writeFileSync(file, page);
-  const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}`]);
+  const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}`]);
   const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
   if (!m) throw new Error('measurement element not found in dumped DOM');
   return JSON.parse(m[1].replace(/&quot;/g, '"'));
@@ -382,7 +382,7 @@ describe('b612 deep tree rows keep their name', () => {
     try {
       const file = path.join(dir, 'page.html');
       fs.writeFileSync(file, renderViewHtml(storageModel()).replace('</body>', () => `<script>${MEASURE}</script></body>`));
-      const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}#storage`]);
+      const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}#storage`]);
       const m = JSON.parse(decodeURIComponent(dom.match(/<pre id="__m">(.*?)<\/pre>/s)![1]));
       expect(m.panelW).toBe(270);
       expect(m.over).toBe(0);
@@ -491,7 +491,7 @@ describe('C1 A1 (b828): the context holder in the viewer', () => {
     try {
       const file = path.join(dir, 'page.html');
       fs.writeFileSync(file, page.replace('</body>', () => `<script>${PROBE}</script></body>`));
-      const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1600,1000', `file://${file}#arch`]);
+      const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1600,1000', `file://${file}#arch`]);
       const m = JSON.parse(dom.match(/<pre id="__m">(.*?)<\/pre>/s)![1]);
       const rgb = (hex: string) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
       for (const t of ['light', 'dark']) {

@@ -97,8 +97,9 @@ const RULES: Record<string, ImportRule> = {
           const child = node.child(i);
           if (!child) continue;
 
-          if (child.type === 'dotted_name') {
-            hits.push({ spec: dotPrefix + getDottedNameSpec(child) });
+          const name = child.type === 'aliased_import' ? child.childForFieldName('name') : child;   // `x as y` imports x (b1306)
+          if (name?.type === 'dotted_name') {
+            hits.push({ spec: dotPrefix + getDottedNameSpec(name) });
           }
         }
         return hits;

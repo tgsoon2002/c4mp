@@ -75,8 +75,8 @@
     tr.appendChild(el('td', 'bd-n', '⛓ ' + (it.linked || []).length));
 
     const pick = () => B.select(it.id);
-    tr.addEventListener('click', ev => { pick(); if (window.C4PM_SIDE) window.C4PM_SIDE.reveal(ev); });
-    tr.addEventListener('dblclick', () => { B.select(it.id); if (typeof B.zoomToLinked === 'function') B.zoomToLinked(); });
+    const twice = () => { B.select(it.id); if (window.C4MP_LITE === true && window.C4PM_SIDE) { window.C4PM_SIDE.preview(); return; } if (typeof B.zoomToLinked === 'function') B.zoomToLinked(); };
+    tr.addEventListener('click', ev => { if (B.secondTap(it.id)) { twice(); return; } pick(); if (window.C4PM_SIDE) window.C4PM_SIDE.reveal(ev); });
     tr.addEventListener('keydown', e => {
       if (e && (e.key === 'Enter' || e.key === ' ')) { if (e.preventDefault) e.preventDefault(); pick(); }
     });

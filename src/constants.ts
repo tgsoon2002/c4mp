@@ -10,6 +10,8 @@ export const DATA_DIR = '.c4mp';
 export const LEGACY_DATA_DIR = '.c4pm';
 export const ENV_PREFIX = 'C4MP_';
 export const LEGACY_ENV_PREFIX = 'C4PM_';
+/** Phase 33 (b776): the one place bug reports go (GitHub issues of the public repo); package.json "bugs.url" holds the same text. */
+export const ISSUES_URL = 'https://github.com/tgsoon2002/c4mp/issues';
 
 /** The running c4mp version (package.json "version"); a pack's `engines.c4mp` range is checked against it (LP-2). */
 export const PRODUCT_VERSION: string = pkg.version;

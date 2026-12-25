@@ -16,6 +16,26 @@ const SIGNATURE_TYPES = new Set(['function_signature', 'method_signature']);
 /** Values that make a `const x = ...` / `{ x: ... }` a function definition. */
 const FUNCTION_VALUES = new Set(['arrow_function', 'function_expression', 'function', 'generator_function']);
 
+/**
+ * The function a C or C++ declarator declares (`f(..)`, `*f(..)`, `(f)(..)`): its name and its parameter count (`()` = null,
+ * unspecified). C keeps the name inside the declarator, not in a `name` field. Null for a variable or a function pointer
+ * (`(*cb)(..)`), and for a method or qualified name.
+ */
+function declaredFunction(declarator: SyntaxNode | null): { name: SyntaxNode; arity: number | null } | null {
+  let fn: SyntaxNode | null = null;
+  let pointer = false;
+  for (let d = declarator; d; d = d.childForFieldName('declarator') ?? d.namedChildren.find((c) => /declarator$|^identifier$/.test(c.type)) ?? null) {
+    if (d.type === 'identifier') {
+      if (!fn || pointer) return null;
+      const params = fn.childForFieldName('parameters')?.namedChildren.filter((p) => p.type !== 'comment') ?? [];
+      return { name: d, arity: params.length === 0 ? null : params.length === 1 && params[0].text === 'void' ? 0 : params.length };
+    }
+    if (d.type === 'function_declarator') { fn = d; pointer = false; }
+    else if (d.type === 'pointer_declarator') pointer = true;
+  }
+  return null;
+}
+
 /** The name node of a definition node, or null when the node is not a function definition. */
 function nameOf(node: SyntaxNode): SyntaxNode | null {
   if (node.type === 'variable_declarator' || node.type === 'pair') {
@@ -23,14 +43,17 @@ function nameOf(node: SyntaxNode): SyntaxNode | null {
     if (!value || !FUNCTION_VALUES.has(value.type)) return null;
     return node.childForFieldName(node.type === 'pair' ? 'key' : 'name');
   }
-  return node.childForFieldName('name');
+  const named = node.childForFieldName('name');
+  if (named || node.type !== 'function_definition') return named;
+  return declaredFunction(node.childForFieldName('declarator'))?.name ?? null;
 }
 
 /**
  * The name identifiers a rename of `el` rewrites at its definition: the implementation's name (the first definition
  * inside the element's lines whose name is the last segment of `name`; decorators and comments above are not
  * definitions) PLUS the same-name overload signatures (`function_signature`, `method_signature`) before it in the
- * same parent (an exported function: the same parent of its `export` statement). Document order.
+ * same parent (an exported function: the same parent of its `export` statement), or the C prototypes of the same file.
+ * The implementation's name is last.
  */
 export function definitionNameNodes(tree: Tree, el: CodeElement, name: string): SyntaxNode[] {
   const last = name.split('.').pop() ?? name;
@@ -46,7 +69,7 @@ export function definitionNameNodes(tree: Tree, el: CodeElement, name: string): 
     if (n && n.text === last) { impl = c; nameNode = n; break; }
   }
   if (!impl || !nameNode) return [];
-  const found: SyntaxNode[] = [];
+  const found: SyntaxNode[] = prototypeNameNodes(tree, nameNode);
   // The statement that sits among the signatures: the `export` wrapper, or the declaration itself.
   const unit = impl.parent?.type === 'export_statement' ? impl.parent : impl;
   const parent = unit.parent;
@@ -60,6 +83,26 @@ export function definitionNameNodes(tree: Tree, el: CodeElement, name: string): 
     }
   }
   found.push(nameNode);
+  return found;
+}
+
+/**
+ * The names of the prototypes in `tree` of the function defined at `defName` (C keeps them apart from the definition):
+ * same name, and the same parameter count unless one side leaves it unspecified. Empty for a definition that is not
+ * named by a declarator (every other language).
+ */
+export function prototypeNameNodes(tree: Tree, defName: SyntaxNode): SyntaxNode[] {
+  let holder: SyntaxNode | null = defName.parent;
+  while (holder && holder.type !== 'function_definition' && /declarator$/.test(holder.type)) holder = holder.parent;
+  const def = holder?.type === 'function_definition' ? declaredFunction(holder.childForFieldName('declarator')) : null;
+  if (!def) return [];
+  const found: SyntaxNode[] = [];
+  for (const decl of tree.rootNode.descendantsOfType('declaration')) {
+    for (const d of decl.childrenForFieldName('declarator')) {
+      const f = declaredFunction(d);
+      if (f && f.name.text === def.name.text && (f.arity === null || def.arity === null || f.arity === def.arity)) found.push(f.name);
+    }
+  }
   return found;
 }
 

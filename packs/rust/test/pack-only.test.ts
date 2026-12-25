@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { writePackLock } from '../../../src/languages/packs/lock';
 import type { Container } from '../../../src/types';
+import { projectRepo } from '../../../test/helpers/tmp';
 
 // LP-8a (b1061): the Rust pack alone. Each test builds a fresh module registry (as one new process sees it) where the
 // built-in rust descriptor is NOT registered (C4MP_BUILTIN_LANGUAGES=typescript) and rust comes from the pack
@@ -98,7 +99,7 @@ describe('rust from the pack alone', () => {
   });
 
   it('the project config and lock name the pack: prepareProjectLanguages loads `rust` from the lock (path entry)', async () => {
-    fs.mkdirSync(path.join(tmp, '.c4mp'));
+    projectRepo(tmp);
     fs.writeFileSync(path.join(tmp, '.c4mp', 'config.json'), JSON.stringify({ languages: ['typescript', 'rust'] }));
     writePackLock(path.join(tmp, '.c4mp', 'languages.lock.json'), {
       lockVersion: 1,
@@ -116,7 +117,7 @@ describe('rust from the pack alone', () => {
   });
 
   it('a lock that pins other grammar bytes refuses the pack before its code runs', async () => {
-    fs.mkdirSync(path.join(tmp, '.c4mp'));
+    projectRepo(tmp);
     fs.writeFileSync(path.join(tmp, '.c4mp', 'config.json'), JSON.stringify({ languages: ['typescript', 'rust'] }));
     writePackLock(path.join(tmp, '.c4mp', 'languages.lock.json'), {
       lockVersion: 1,

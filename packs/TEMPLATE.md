@@ -234,6 +234,8 @@ The loader needed no change: it refuses a pack that declares an id only while th
   Set packed and unpacked bounds from `npm pack --json` of your pack plus about 10 %.
 - **`descendantsOfType` of a call type is the only thing the calls collector walks**: a language whose arguments are not nodes (Rust macro
   token trees) needs `CallRules.accept` to keep only the real calls among the nodes of a `calls` type.
+- **A "#" in the checkout path** (`/Users/x/#Work/repo`): `npm pack <folder>` reads text after "#" as a URL fragment and fails with ENOENT.
+  `pack.test.ts` packs through `npmPackJson` (`test/helpers/npmPack.ts`), which runs npm in a temp copy; do not call `npm pack` on the pack folder yourself.
 - **Sandbox**: BSD `sed -i` needs `sed -i ''`; `npm pack` writes to `~/.npm` logs (allowed) and the destination you give it. The Bash tool may
   refuse a command line that contains `rm -rf`; use a new output folder per run in scratch instead. `/usr/bin/time -l` is refused too (sysctl):
   read `process.resourceUsage().maxRSS` in a small wrapper that requires `dist/bin/cli.js`.
@@ -305,3 +307,10 @@ The loader needed no change: it refuses a pack that declares an id only while th
   proof is a pair of `snapshot` runs (built-in vs `C4MP_BUILTIN_LANGUAGES=typescript --lang path:packs/cpp`, separate `C4MP_CACHE_DIR`s): fmt and
   nlohmann/json differ only in `createdAt`. (5) A `directory` in compile_commands.json that is relative resolved against the process cwd (built-in and
   pack alike); since b1192 it resolves against the folder of compile_commands.json, and the `ccdb` fixture has relative ones.
+- **C (b1366) additions.** (1) C and C++ share `src/cfamily/` (include rule, include resolver, `blankMatches`, `firstBranchOnly`,
+  `dropDeadBranches`, `C_LIBRARY`). Packs cannot import each other, so the folder is copied byte for byte into both packs, and
+  `test/cfamily-copies.test.ts` fails when the copies differ: edit both. (2) Two languages may list one extension: the optional descriptor
+  field `yieldExtensions` (a subset of `extensions`) makes a language read that extension only when no other selected language lists it
+  (C yields `.h` to C++). `handlerFor` is the one rule for scan, rename, edit and tests. (3) `resolverFacts` data is handed only to the resolver of
+  the language that made it; tag the facts with `lang` anyway, and let the resolver parse a file that has none of its facts. (4) A test input
+  that the golden picker must skip (a mixed C and C++ folder) lives outside `test/fixtures/`, for example `test/inputs/`.

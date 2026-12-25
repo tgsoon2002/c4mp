@@ -70,7 +70,7 @@ describe('scanWireRefs', () => {
   const dir = path.join(privatePlanDir() ?? '', 'io');
   // distinct refs (a ref on two elements counts once); elements = every data-c4 occurrence outside comments
   const expected: Array<[string, number, number]> = [
-    ['c4mp.c4mp.map_page', 45, 46],
+    ['c4mp.c4mp.map_page', 46, 47],
     ['c4mp.c4mp.io_view', 5, 5],
     ['c4mp.c4mp.own_window', 5, 5],
   ];

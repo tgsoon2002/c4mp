@@ -1,6 +1,6 @@
 {
   "name": "@c4mp/lang-cpp",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "C++ language pack for c4mp: outline, #include imports, resolver and gtest test cases",
   "license": "Apache-2.0",
   "main": "dist/index.js",

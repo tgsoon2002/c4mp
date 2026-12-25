@@ -84,6 +84,18 @@ export function readLayoutFile(file: string): LayoutFile {
 }
 
 /**
+ * b837: the fqn of the plan system our system is, by the same mapping as the view model's planSystemTitle (mapNodeToElement: the system id, or
+ * the id of the element's title); null when none maps (none, or ambiguous). Every other plan system is outside at C1
+ * (isOutsideElement); with null no plan system is outside (the map as before b837).
+ */
+export function ownPlanSystem(plan: Plan, systemId: string): string | null {
+  const m = mapNodeToElement(plan, systemId, 'system');
+  if ('element' in m) return m.element.id;
+  if (plan.elements.filter((e) => e.kind === 'system').length > 1) log('view-model', 'own plan system unknown: no other system is drawn', { id: systemId, reason: m.reason });
+  return null;
+}
+
+/**
  * Map a viewer node id to one plan element, or a reason it cannot be mapped.
  * `kind` (the node's kind, optional) keeps a container whose scan id equals the system fqn from
  * mapping to the system: an exact id match must have that kind, and the container / system

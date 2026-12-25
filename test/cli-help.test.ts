@@ -1,7 +1,9 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { runCli } from './helpers/runCli';
 import { activeRegistry } from '../src/languages/registry';
+import { MOST_USED } from '../src/cliHelp';
 
 const LANGUAGES = activeRegistry();
 
@@ -29,7 +31,7 @@ function walk(cmd, prefix) {
   for (const c of cmd.commands) if (!c._hidden) walk(c, (prefix ? prefix + ' ' : '') + c.name());
 }
 for (const c of program.commands) if (!c._hidden) walk(c, c.name());
-process.stdout.write('@@JSON@@' + JSON.stringify(out));
+process.stdout.write('@@JSON@@' + JSON.stringify(out) + '@@TOP@@' + JSON.stringify(program.commands.filter((c) => !c._hidden).map((c) => c.name())));
 `;
 
 interface Collected {
@@ -64,9 +66,16 @@ const WITH_EXAMPLES = [
   'languages check',
 ];
 
+/** The command names in a MOST_USED `cmd`: `board show <id> / board set <id>` is `board show` and `board set`. */
+function namesFromMostUsed(cmd: string): string[] {
+  return cmd.split(' / ').map((part) => part.split(/ (?=[<-])/)[0]);
+}
+
 describe('c4mp --help is the documentation', () => {
   let top: string;
   let all: Collected[];
+  let topLevel: string[];
+  const guide = fs.readFileSync(path.join(PROJECT, 'guide', 'ai.md'), 'utf8');
 
   beforeAll(() => {
     const topRun = runCli(['--help']);
@@ -75,7 +84,10 @@ describe('c4mp --help is the documentation', () => {
 
     const run = spawnSync(process.execPath, ['-e', COLLECT_SCRIPT], { cwd: PROJECT, encoding: 'utf8' });
     expect(run.status).toBe(0);
-    all = JSON.parse(run.stdout.split('@@JSON@@')[1]);
+    const after = run.stdout.split('@@JSON@@')[1];
+    const [jsonPart, topPart] = after.split('@@TOP@@');
+    all = JSON.parse(jsonPart);
+    topLevel = JSON.parse(topPart);
   }, 200000);
 
   it('top-level help has the description, quick start, glossary, config and exit codes', () => {
@@ -146,4 +158,50 @@ describe('c4mp --help is the documentation', () => {
     expect(lang.description).toContain("'path:<folder>'");
     expect(lang.description).toContain('replaces the built-in copy');
   });
+
+  it('top-level help starts with Most used (b1303)', () => {
+    expect(top).toMatch(/^\s*Most used:/);
+    const long = formatMostUsedHelpLines(top).filter((l) => l.length > 80);
+    expect(long).toEqual([]);
+  });
+
+  it('piped help arrives whole, every time (b1303)', () => {
+    for (let i = 0; i < 5; i++) expect(runCli(['--help']).stdout).toBe(top);
+    expect(top.trimEnd().endsWith('Run c4mp <command> --help for details and examples.')).toBe(true);
+  }, 60000);
+
+  it('every MOST_USED command exists in the program (b1303)', () => {
+    const names = new Set(all.map((c) => c.name));
+    for (const c of topLevel) names.add(c);
+    for (const { cmd } of MOST_USED) {
+      for (const name of namesFromMostUsed(cmd)) {
+        expect({ cmd, name, known: names.has(name) }).toEqual({ cmd, name, known: true });
+      }
+    }
+  });
+
+  it("the guide's first section holds every MOST_USED row (b1303)", () => {
+    const first = guide.split(/^## /m)[1] ?? '';
+    expect(first.startsWith('Most used commands')).toBe(true);
+    for (const { cmd, what } of MOST_USED) {
+      expect(first).toContain(cmd);
+      expect(first).toContain(what);
+    }
+  });
+
+  it('every top-level command that help shows is named as c4mp <name> in guide/ai.md (b1303)', () => {
+    const missing = topLevel.filter((name) => !guide.includes(`c4mp ${name}`));
+    expect(missing).toEqual([]);
+  });
 });
+
+function formatMostUsedHelpLines(help: string): string[] {
+  const start = help.search(/Most used:/);
+  const block = help.slice(start).split('\n');
+  const lines: string[] = [];
+  for (const line of block) {
+    lines.push(line);
+    if (line.startsWith('Not sure?')) break;
+  }
+  return lines;
+}

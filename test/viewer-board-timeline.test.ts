@@ -125,9 +125,10 @@ describe('P16-B26b timeline view', () => {
     labelOf('K1').click();
     expect(B.selectedId()).toBe('K1');
     expect(zoomed).toBe(0);
-    labelOf('K1').dispatch('dblclick');
+    labelOf('K1').click();   // double tap fix: the second click on the same item is the double click
     expect(zoomed).toBe(1);
-    barOf('K3').dispatch('dblclick');
+    barOf('K3').click();
+    barOf('K3').click();
     expect(B.selectedId()).toBe('K3');
     expect(zoomed).toBe(2);
     byClass(host(), 'unsched')[0].click();

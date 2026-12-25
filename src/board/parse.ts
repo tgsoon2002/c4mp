@@ -1,4 +1,4 @@
-import type { Board, BoardDoc, BoardFile, BoardGroup, BoardItem, ParseIssue } from '../types';
+import type { Board, BoardDoc, BoardFile, BoardGroup, BoardItem, DuplicateItemId, ParseIssue } from '../types';
 import { isBoardDate } from './dates';
 import { log } from '../log';
 import { isObj } from '../util/obj';
@@ -24,8 +24,9 @@ type Obj = Record<string, unknown>;
  * belong to checkBoard. Never throws; bad pieces are dropped with an issue, so a caller that must not lose
  * data (the writer) refuses to write while any issue exists.
  */
-export function parseBoard(text: string): { data: BoardFile | null; issues: ParseIssue[]; notes: ParseIssue[] } {
+export function parseBoard(text: string): { data: BoardFile | null; issues: ParseIssue[]; notes: ParseIssue[]; duplicates: DuplicateItemId[] } {
   const issues: ParseIssue[] = [];
+  const duplicates: DuplicateItemId[] = [];   // b1321: item ids used twice (also issues; kept apart so check can name both items)
   const notes: ParseIssue[] = [];   // tolerated: unknown item keys. Kept in data (item.extra) and re-written; shown as warnings, never block a write.
   const issue = ((where: string, message: string): void => {
     issues.push({ file: '', line: 0, message: where ? `${where}: ${message}` : message });
@@ -39,41 +40,41 @@ export function parseBoard(text: string): { data: BoardFile | null; issues: Pars
     raw = JSON.parse(text);
   } catch (err) {
     issue('', `board file is not valid JSON (${(err as Error).message})`);
-    return { data: null, issues, notes };
+    return { data: null, issues, notes, duplicates: [] };
   }
   if (!isObj(raw)) {
     issue('', 'board file must be a JSON object {"schemaVersion": 1, "boards": [...]}');
-    return { data: null, issues, notes };
+    return { data: null, issues, notes, duplicates: [] };
   }
   if (raw.schemaVersion !== 1) {
     issue('schemaVersion', `must be 1 (found ${JSON.stringify(raw.schemaVersion)})`);
-    return { data: null, issues, notes };
+    return { data: null, issues, notes, duplicates: [] };
   }
   if (!Array.isArray(raw.boards)) {
     issue('boards', 'must be an array');
-    return { data: null, issues, notes };
+    return { data: null, issues, notes, duplicates: [] };
   }
   for (const k of Object.keys(raw)) if (!FILE_KEYS.includes(k)) issue('', `unknown key '${k}'`);
 
   const boards: Board[] = [];
   const boardIds = new Set<string>();
-  const itemIds = new Set<string>();   // unique across the WHOLE file
+  const itemIds = new Map<string, { board: string; title: string }>();   // unique across the WHOLE file
 
   raw.boards.forEach((rb, bi) => {
     const bw = `boards[${bi}]`;
     if (!isObj(rb)) return issue(bw, 'must be an object');
-    const board = parseBoardEntry(rb, bw, bi, boardIds, itemIds, issue);
+    const board = parseBoardEntry(rb, bw, bi, boardIds, itemIds, duplicates, issue);
     if (board) boards.push(board);
   });
 
   log('board', 'parseBoard', { boards: boards.length, issues: issues.length });
-  return { data: { schemaVersion: 1, boards }, issues, notes };
+  return { data: { schemaVersion: 1, boards }, issues, notes, duplicates };
 }
 
 type IssueFn = ((where: string, message: string) => void) & { note: (where: string, message: string) => void };
 
 function parseBoardEntry(
-  rb: Obj, bw: string, _bi: number, boardIds: Set<string>, itemIds: Set<string>, issue: IssueFn,
+  rb: Obj, bw: string, _bi: number, boardIds: Set<string>, itemIds: Map<string, { board: string; title: string }>, duplicates: DuplicateItemId[], issue: IssueFn,
 ): Board | null {
   for (const k of Object.keys(rb)) if (!BOARD_KEYS.includes(k)) issue(bw, `unknown key '${k}'`);
 
@@ -106,7 +107,7 @@ function parseBoardEntry(
   if (rb.items !== undefined && !Array.isArray(rb.items)) issue(bw, `'items' must be an array`);
   else if (Array.isArray(rb.items)) {
     rb.items.forEach((ri, ii) => {
-      const item = parseItem(ri, `${bw}.items[${ii}]`, itemIds, issue);
+      const item = parseItem(ri, `${bw}.items[${ii}]`, id, itemIds, duplicates, issue);
       if (item) board.items.push(item);
     });
   }
@@ -130,7 +131,9 @@ function parseGroup(rg: unknown, gw: string, groupIds: Set<string>, issue: Issue
   return g;
 }
 
-function parseItem(ri: unknown, iw: string, itemIds: Set<string>, issue: IssueFn): BoardItem | null {
+function parseItem(
+  ri: unknown, iw: string, boardId: string, itemIds: Map<string, { board: string; title: string }>, duplicates: DuplicateItemId[], issue: IssueFn,
+): BoardItem | null {
   if (!isObj(ri)) { issue(iw, 'item skipped: must be an object'); return null; }
   const extra: Record<string, unknown> = {};   // unknown keys survive a rewrite so a newer file does not lose data in an older tool
   for (const k of Object.keys(ri)) {
@@ -143,8 +146,14 @@ function parseItem(ri: unknown, iw: string, itemIds: Set<string>, issue: IssueFn
   if (!BOARD_ID_RE.test(id)) { issue(iw, `item skipped: 'id' must match ${BOARD_ID_RE} (found ${JSON.stringify(ri.id)})`); return null; }
   const title = typeof ri.title === 'string' ? ri.title.trim() : '';
   if (!title) { issue(iw, `item '${id}' skipped: 'title' must be a non-empty string`); return null; }
-  if (itemIds.has(id)) { issue(iw, `item skipped: id '${id}' is already used by an earlier item (ids are unique across the file)`); return null; }
-  itemIds.add(id);
+  const kept = itemIds.get(id);
+  if (kept) {
+    const message = `item skipped: id '${id}' is already used by an earlier item (ids are unique across the file)`;
+    issue(iw, message);
+    duplicates.push({ id, keptBoard: kept.board, keptTitle: kept.title, skippedBoard: boardId, skippedTitle: title, issue: `${iw}: ${message}` });
+    return null;
+  }
+  itemIds.set(id, { board: boardId, title });
 
   // kind and status are kept as written (checkBoard judges them); a missing value becomes '' so checkBoard reports it.
   const text = (key: string): string => {

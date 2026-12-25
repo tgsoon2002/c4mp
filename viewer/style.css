@@ -647,7 +647,7 @@ input {
 }
 
 #board-drawer {
-  height: var(--board-h, 46%);
+  height: var(--board-h, 46%);   /* the drag on the top edge sets --board-h; the lite page: 56% (the .c4mp-lite block at the end) */
   min-height: 120px;
   max-height: 78%;
   display: flex;
@@ -1339,3 +1339,112 @@ input {
 .pn-search-more { padding: 8px 12px; }
 .bd-search-result .bd-kind { display: inline-block; }
 .bd-search-label { padding: 6px 12px 2px; text-transform: uppercase; }
+
+/* #sheet-close: the phone's close button for the tree (lite page only, shown by the phone block below). */
+#sheet-close { display: none; }
+
+/* b1315 (K 2026-12-18), b1319: a phone (about 390 px wide, touch, no hover) on the LITE page only (html.c4mp-lite, set by
+   WebLite/src/boot.ts); the serve and view pages are as they were at any width.
+   The top bar wraps; the left tree is a full-width sheet over the map (#sheet-close shuts it; index.html keeps its state in memory
+   on a phone); the board drawer is board-drawer.css; tap targets are 40px. */
+@media (max-width: 700px) {
+  .c4mp-lite #header { height: auto; min-height: 44px; padding: 6px 10px; flex-wrap: wrap; gap: 6px 8px; }
+  .c4mp-lite #title { flex: 1 1 40px; min-width: 0; }
+  .c4mp-lite #bar-chips { display: none; }   /* the counts are in the settings panel (About this map) */
+  .c4mp-lite #board-chips { margin-left: 0; flex: 0 1 72px; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .c4mp-lite #board-chips[hidden] { display: none; }
+  .c4mp-lite #view-switch, .c4mp-lite #view-switch ~ #search-box { margin-left: 0; }
+  .c4mp-lite #view-switch { order: 3; flex: 0 0 auto; display: flex; }
+  .c4mp-lite #view-switch button { min-height: 40px; min-width: 52px; }
+  .c4mp-lite #search-box { order: 5; flex: 1 1 72px; min-width: 0; margin-left: 0; }
+  .c4mp-lite #search-box #search { min-height: 40px; font-size: 16px; }   /* 16px: a phone browser does not zoom in on the box */
+  .c4mp-lite #search-pop { left: 8px; right: 8px; max-height: 60vh; overflow-y: auto; }
+  .c4mp-lite #header button { min-height: 40px; }
+  .c4mp-lite #btn-gear { width: 40px; height: 40px; order: 4; }
+  .c4mp-lite #btn-tree { order: 4; }
+  .c4mp-lite #root { height: 100dvh; }
+  .c4mp-lite #main { position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .c4mp-lite #main.right-collapsed { grid-template-rows: minmax(0, 1fr); }
+  .c4mp-lite #center { grid-column: 1; grid-row: 1; }
+  .c4mp-lite #left { position: absolute; inset: 0; z-index: 30; width: auto; grid-column: auto; grid-row: auto; border: 0; padding-top: 52px; box-sizing: border-box; font-size: 14px; }
+  .c4mp-lite #sheet-close { position: absolute; top: 6px; right: 8px; z-index: 31; min-width: 44px; min-height: 40px; font-size: 22px; line-height: 1; }
+  .c4mp-lite #main:not(.left-collapsed) #sheet-close { display: block; }
+  .c4mp-lite #btn-top { display: none; }   /* the top bar is the way to the views and the search: it stays */
+  .c4mp-lite #hud-tl { top: 8px; left: 8px; max-width: calc(100% - 16px); }
+  .c4mp-lite #hud-level { font-size: 11px; padding: 2px 8px; }
+  .c4mp-lite #hud-tr { top: 8px; left: 8px; right: 8px; max-width: none; padding-top: 28px; }
+  .c4mp-lite #hud-tr button { min-height: 40px; min-width: 40px; }
+  .c4mp-lite #hud-bl, .c4mp-lite #made-with { display: none; }   /* the hint is for a mouse; the credit link is in the repo */
+  .c4mp-lite #legend > summary { min-height: 40px; display: flex; align-items: center; }
+  .c4mp-lite #settings-pop { right: 4px; width: calc(100vw - 8px); max-height: 70vh; overflow-y: auto; box-sizing: border-box; }
+}
+
+/* b1319 (K 2026-12-18): the lite page only (html.c4mp-lite, set by WebLite/src/boot.ts), all sizes. No edge buttons: the tree opens
+   from the Tree button in the top bar, the right panel from a double tap (the preview sheet), the board from its strip. */
+.c4mp-lite #toggle-left,
+.c4mp-lite #toggle-right,
+.c4mp-lite #btn-board {
+  display: none;
+}
+.c4mp-lite #settings-pop { max-height: 80vh; overflow-y: auto; box-sizing: border-box; z-index: 60; }
+.c4mp-lite #board-drawer-body { touch-action: manipulation; }   /* a double tap on a card is not a zoom */
+
+/* b1319: the right panel is the preview sheet: a bottom sheet of --sheet-h (1/3 of the screen; index.html drags it up to full height).
+   #main.right-collapsed hides it (style.css above, higher weight), so it is shut until a double tap. */
+.c4mp-lite #panel-col {
+  position: fixed;
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: var(--sheet-h, 33vh);
+  z-index: 40;
+  padding: 0 14px 14px;
+  gap: 0;
+  box-sizing: border-box;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
+  box-shadow: var(--shadow-pop);
+}
+.c4mp-lite #grip-right { display: none; }
+.c4mp-lite #sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -14px 6px;
+  padding: 0 10px 0 14px;
+  background: var(--panel);
+  touch-action: none;
+}
+.c4mp-lite #sheet-grip {
+  position: relative;
+  flex: 1;
+  height: 34px;
+  cursor: ns-resize;
+}
+.c4mp-lite #sheet-grip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  width: 44px;
+  height: 4px;
+  margin-left: -22px;
+  border-radius: 2px;
+  background: var(--muted);
+  opacity: 0.6;
+}
+.c4mp-lite #sheet-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.c4mp-lite #sheet-head button { padding: 3px 10px; font: inherit; font-size: 12px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; min-height: 30px; }
+.c4mp-lite #sheet-head button[hidden] { display: none; }
+.c4mp-lite #sheet-head #sheet-x { font-size: 18px; line-height: 1; min-width: 36px; }
+.c4mp-lite #main.left-collapsed #sheet-close { display: none; }   /* the phone's close button is for the tree only */
+@media (max-width: 700px) {
+  .c4mp-lite #sheet-head button { min-height: 40px; min-width: 40px; }
+}

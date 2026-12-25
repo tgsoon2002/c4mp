@@ -4,7 +4,11 @@
   const data = window.C4PM_DATA;
   if (!data || !data.root) return;   // no data: C4PM_STATE stays undefined (map.js shows the "No data" message)
 
-  const map = { cam: null, cw: 0, ch: 0, canvas: null, ctx: null, alpha: {}, raf: 0, anim: 0, pulse: 0, ro: null, selectedId: null, listeners: [],
+  const map = { cam: null, cw: 0, ch: 0, canvas: null, ctx: null, alpha: {}, raf: 0, anim: 0, pulse: 0, ro: null,
+    // b1248 (D6): draw only when needed. pulseUntil: the time (ms) the map counts as active until (wake); pulsed: the last frame drew a
+    // pulsing glow; still: this frame draws the glow at its mid value (no input for a while); stale: a draw was asked while the tab
+    // was hidden; draws: real frames drawn (tests read it); pulseT: the one clock of this frame (ring and arrows breathe together).
+    pulseUntil: 0, pulsed: false, still: false, stale: false, draws: 0, pulseT: 0, selectedId: null, listeners: [],
     // The flag below is true while any node's displayed openness is still easing toward its target;
     // draw() resets it each frame and keeps requesting frames while it is set.
     autoLevel: true, lockDepth: -1, animating: false,

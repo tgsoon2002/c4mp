@@ -42,7 +42,7 @@
   function numPill(ctx, x, cy, text, bg, fg, align) {
     const T = RD().theme;
     ctx.font = '700 11.5px ' + T.MONO;
-    const w = Math.max(20, ctx.measureText(text).width + 12), h = 20, x0 = align === 'center' ? x - w / 2 : x;
+    const w = Math.max(20, RD().text.measureWidth(ctx, text) + 12), h = 20, x0 = align === 'center' ? x - w / 2 : x;
     ctx.fillStyle = bg;
     RD().text.rr(x0, cy - h / 2, w, h, h / 2);
     ctx.fill();
@@ -60,7 +60,7 @@
   function drawSimArch(map, C, now) {
     const L = map.sim, ctx = map.ctx, E = RD().edges, T = RD().theme;
     const scr = CAM().scr, offScreen = CAM().offScreen;
-    const glow = 8 + 6 * CAM().pulse(now), hasCur = L.cur !== null && L.cur !== undefined;
+    const glow = () => 8 + 6 * CAM().pulse(now), hasCur = L.cur !== null && L.cur !== undefined;   // b1248: read only where a glow is drawn
     const groups = new Map();
     (L.calls || []).forEach(c => {
       const P = E.rep(c.from), Q = E.rep(c.to);
@@ -88,7 +88,7 @@
       ctx.strokeStyle = ctx.fillStyle = col;
       ctx.lineWidth = g.cur ? 4 : 2.6;
       ctx.shadowColor = g.cur ? col : 'transparent';
-      ctx.shadowBlur = g.cur ? glow : 0;
+      ctx.shadowBlur = g.cur ? glow() : 0;
       if (g.unverified) ctx.setLineDash([9, 6]);
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
@@ -124,7 +124,7 @@
       ctx.strokeStyle = T.BGLOW;
       ctx.lineWidth = x.cur ? 4 : 2.5;
       ctx.shadowColor = x.cur ? T.BGLOW : 'transparent';
-      ctx.shadowBlur = x.cur ? glow : 0;
+      ctx.shadowBlur = x.cur ? glow() : 0;
       RD().beans.shapePath(n, R, 5, Math.min(16, R.h / 2));   // C1 C1 (b833): around a person's head and body; a box keeps its rounded ring
       ctx.stroke();
       ctx.shadowBlur = 0;
@@ -141,7 +141,7 @@
     const L = map.sim, IOV = window.C4PM_IOVIEW;
     if (!IOV || !L.list || !L.list.length) return;
     const ctx = map.ctx, cam = map.cam, T = RD().theme, rr = RD().text.rr, offScreen = CAM().offScreen;
-    const glow = 8 + 6 * CAM().pulse(now), hasCur = L.cur !== null && L.cur !== undefined;
+    const glow = () => 8 + 6 * CAM().pulse(now), hasCur = L.cur !== null && L.cur !== undefined;   // b1248: read only where a glow is drawn
     const tgt = new Map();   // io node id -> its step target (entryId and kind, resolved on the server)
     SIM.steps(L.id).forEach(st => st.targets.forEach(t => { if (t.view === 'io' && t.nodeId && !tgt.has(t.nodeId)) tgt.set(t.nodeId, t); }));
     const home = id => (tgt.has(id) && tgt.get(id).entryId) || id;   // the entry (screen, command, route, tool) that holds it
@@ -161,7 +161,7 @@
       ctx.strokeStyle = ctx.fillStyle = C.flow;
       ctx.lineWidth = b.cur ? 4 : 2.6;
       ctx.shadowColor = b.cur ? C.flow : 'transparent';
-      ctx.shadowBlur = b.cur ? glow : 0;
+      ctx.shadowBlur = b.cur ? glow() : 0;
       ctx.beginPath();
       ctx.moveTo(p0.x, p0.y);
       ctx.bezierCurveTo(p0.x, top, p3.x, top, p3.x, p3.y - 6);
@@ -177,7 +177,7 @@
         const m = { x: (p0.x + p3.x) / 2, y: 0.25 * p0.y + 0.75 * top };
         const t = 'via ' + (a.n + 1) + (b.n - 1 > a.n + 1 ? '–' + (b.n - 1) : '') + ' (other views)';
         ctx.font = '600 11px ' + T.SANS;
-        const w = ctx.measureText(t).width + 14;
+        const w = RD().text.measureWidth(ctx, t) + 14;
         ctx.fillStyle = C.panel;
         rr(m.x - w / 2, m.y - 10, w, 20, 10);
         ctx.fill();
@@ -200,7 +200,7 @@
       ctx.strokeStyle = T.BGLOW;
       ctx.lineWidth = st.cur ? 4 : 2.5;
       ctx.shadowColor = st.cur ? T.BGLOW : 'transparent';
-      ctx.shadowBlur = st.cur ? glow : 0;
+      ctx.shadowBlur = st.cur ? glow() : 0;
       rr(Q.x - pad, Q.y - pad, Q.w + 2 * pad, Q.h + 2 * pad, 6 + pad);
       ctx.stroke();
       ctx.shadowBlur = 0;

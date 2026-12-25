@@ -85,21 +85,24 @@ function guarded(body: () => void): void {
   try {
     body();
   } catch (err) {
-    fail(errorText(err));
+    // b1114: a failed file write (an Error with an fs `code`: writeError keeps it) gets the `invalid` code like every other writer.
+    const fsCode = err instanceof Error && typeof (err as NodeJS.ErrnoException).code === 'string';
+    fail(fsCode ? `invalid: ${errorText(err)}` : errorText(err));
   }
 }
 
 /**
  * Print what would change, and write only with --yes (Board editing: the guarded writer). b1166: with --commit the
  * written board file is then git-committed alone (boardCommit.ts); a failed commit keeps the write and sets exit 1.
+ * b1114: with --yes the file is written FIRST, so a failed write prints only its error, not the change preview before it.
  */
 function commit(change: BoardChange, opts: Opts, command: string, subject: string, minted?: unknown[]): void {
+  if (opts.yes === true) applyBoardChange(change);
   for (const l of change.lines) console.log(l);
   if (opts.yes !== true) {
     console.log('dry run: nothing written. Add --yes to apply.');
     return;
   }
-  applyBoardChange(change);
   console.log(change.done);
   if (!commitAsked(opts)) return;
   const c = commitBoardFile(change.write.path, change.write.changed, commitMessage(opts, command, subject, minted));

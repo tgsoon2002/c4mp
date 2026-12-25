@@ -114,13 +114,14 @@ errors are `error: <code>: <message>` on stderr (at most 10 reason lines in text
 | `board move <id> --board B` | write; ids stay; a top-level item takes everything nested under it; a nested item moves alone and each nest link that would cross boards becomes a dependency (the parent waits for the child) |
 | `board create <board> [--name TEXT]` (alias `board init`) | write; a new EMPTY board with the default groups, named TEXT or its id; refused for an id that exists (archived too: unarchive it); in a repo with no `.c4mp/` yet `--yes` makes the folder too (start a board here in one step) and prints the next commands |
 | `board rename <board> [TEXT] [--id NEW] [--name TEXT]` | write; `board rename <board> "New name"` changes only the display name (id and items stay); `--id` changes the id, item ids stay |
+| `board renumber <id> [NEW-ID] [--board B]` | write; changes an item id (NEW-ID left out = the next free `b<n>`); its children (`parent`) and dependents (`dependsOn`, any board) follow, `updated` is set on each; mentions of the old id in titles, descriptions and outcomes are listed, not rewritten. After a merge that left two items with one id, `--board B` picks the copy to change (default: the later one) and repairs the file |
 | `board archive <board>` / `board unarchive <board>` | write; only the board's `archived` flag changes (items stay); already in that state = nothing to change |
 | `board delete <board>` | write; an EMPTY board only (archived or not); refused while it holds items, which are listed |
 | `board group add <name>` / `remove <name>` / `order "A,B,C"` | write |
 | `board docs rename <old> <new>` | write; every item's docs entry with path `<old>` becomes `<new>`; a folder renames every path under it (path-segment aware: `docs/a` never touches `docs/ab.md`); all boards, archived too; each item listed `old -> new`; a note when `<new>` is not on disk yet (not a refusal: rename the file before or after) |
 | `board apply <file\|-> [--yes] [--json]` (alias `board batch`) | write many changes at once: one ops file (below), one dry run of the whole batch, ONE write, all or nothing |
 | `board quick-add <file\|-> [--board B] [--kind K] [--yes] [--json] [--commit [MESSAGE]]` | write many new items from plain lines (`title \| owner \| priority \| depends`, below): no JSON; written by the `board apply` engine (one dry run, ONE write, all or nothing, a re-run adds nothing) |
-| `board <write command> ... --yes --commit [MESSAGE]` | after the write, `git commit` ONLY the board file (every write command above: add, set, link, unlink, remove, move, create, rename, archive, unarchive, delete, group, docs rename, apply, quick-add). Other changes in the work tree, staged or not, stay uncommitted; git hooks run; never pushes. The message is MESSAGE, else made from the command, what it named and the new ids (`c4mp board set b3`, `c4mp board add "Fix header" (new b12)`). Refused without `--yes`. The write always stays: no git, not a work tree or a refused commit (a hook too) is a `warning:` on stderr and exit 1; nothing to commit is a note, exit 0; `--json` adds a `commit` object. Give MESSAGE right after `--commit` or put `--commit` last, so it does not take a positional argument |
+| `board <write command> ... --yes --commit [MESSAGE]` | after the write, `git commit` ONLY the board file (every write command above: add, set, link, unlink, remove, move, create, rename, renumber, archive, unarchive, delete, group, docs rename, apply, quick-add). Other changes in the work tree, staged or not, stay uncommitted; git hooks run; never pushes. The message is MESSAGE, else made from the command, what it named and the new ids (`c4mp board set b3`, `c4mp board add "Fix header" (new b12)`). Refused without `--yes`. The write always stays: no git, not a work tree or a refused commit (a hook too) is a `warning:` on stderr and exit 1; nothing to commit is a note, exit 0; `--json` adds a `commit` object. Give MESSAGE right after `--commit` or put `--commit` last, so it does not take a positional argument |
 | `plan tree <c1\|c2\|c3> <target> --boards` | read: the plan tree plus the b-items that link to shown elements |
 
 ### The bulk file
@@ -246,6 +247,16 @@ The result is checked with the same rules as `c4mp check` (`board-*` findings). 
 refused: a `dependsOn` or nesting cycle, an unknown parent or dependency, a group the board does not have, reversed
 dates, a bad kind or status. Warnings the file already had never block an edit. A file that does not parse is never
 edited (the message says what to fix by hand).
+
+### After a merge: two items with one id
+
+Two branches that each add an item pick the same next number. Git merges the file clean when they used different boards, and
+the second item is then ignored by every reader. `c4mp check` reports it as a critical `board-duplicate-id` finding naming
+both items and the fix. Repair it with `c4mp board renumber <id> --board <board> --repo . --yes` (the board whose copy gets a
+new id; without `--board` the later copy changes). This is the one case where a file with a problem is edited: only when the
+repeated id is the ONLY problem. References held by items of the other board are listed as ambiguous and left as they are.
+Mentions of the old id in text are listed, never changed. Two branches that add to the SAME board get a git conflict instead:
+keep both items in the file, then run the same command.
 
 ## Real run
 

@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { writePackLock } from '../../../src/languages/packs/lock';
 import type { Container } from '../../../src/types';
+import { projectRepo } from '../../../test/helpers/tmp';
 
 // LP-8c (b1063): the PHP pack alone. Each test builds a fresh module registry (as one new process sees it) where the
 // built-in php descriptor is NOT registered (C4MP_BUILTIN_LANGUAGES=typescript) and php comes from the pack
@@ -98,7 +99,7 @@ describe('php from the pack alone', () => {
   });
 
   it('the project config and lock name the pack: prepareProjectLanguages loads `php` from the lock (path entry)', async () => {
-    fs.mkdirSync(path.join(tmp, '.c4mp'));
+    projectRepo(tmp);
     fs.writeFileSync(path.join(tmp, '.c4mp', 'config.json'), JSON.stringify({ languages: ['typescript', 'php'] }));
     writePackLock(path.join(tmp, '.c4mp', 'languages.lock.json'), {
       lockVersion: 1,
@@ -116,7 +117,7 @@ describe('php from the pack alone', () => {
   });
 
   it('a lock that pins other grammar bytes refuses the pack before its code runs', async () => {
-    fs.mkdirSync(path.join(tmp, '.c4mp'));
+    projectRepo(tmp);
     fs.writeFileSync(path.join(tmp, '.c4mp', 'config.json'), JSON.stringify({ languages: ['typescript', 'php'] }));
     writePackLock(path.join(tmp, '.c4mp', 'languages.lock.json'), {
       lockVersion: 1,

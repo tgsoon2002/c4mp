@@ -1,5 +1,7 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { dataDirVerdict, userDirCandidates, type DataDirIo } from './util/projectSignature';
 import { toId } from './names';
 import { log } from './log';
 import { CMD_NAME, DATA_DIR, ENV_PREFIX, LEGACY_DATA_DIR, LEGACY_ENV_PREFIX } from './constants';
@@ -43,10 +45,27 @@ export function findAnchor(target: string): string {
 }
 
 /** The folder findAnchor returns, or null when none: a plain walk with no logging, for callers that run before debug output is routed. */
-export function nearestAnchor(start: string): string | null {
+export function nearestAnchor(start: string, home: string = os.homedir(), env: Record<string, string | undefined> = process.env): string | null {
+  const io: DataDirIo = {
+    exists: (p) => fs.existsSync(p),
+    isDir: (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(),
+    listDirs: (p) => fs.readdirSync(p, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name),
+  };
+  const userDirs = userDirCandidates(env, home);
   let dir = path.resolve(start);
   for (;;) {
-    if ([DATA_DIR, LEGACY_DATA_DIR, '.git'].some((marker) => fs.existsSync(path.join(dir, marker)))) return dir;
+    // b1351: a data folder counts only when it is a project's, not the user settings folder or a stray one; the walk goes on upward.
+    const dataMarker = [DATA_DIR, LEGACY_DATA_DIR].some((marker) => {
+      const p = path.join(dir, marker);
+      if (!fs.existsSync(p)) return false;
+      const verdict = dataDirVerdict(p, io, userDirs);
+      // b1351: a stray folder is skipped with one note; the user folder and user files stay silent.
+      if (!verdict.ok && verdict.reason === 'stray') {
+        noteOnce(`stray:${p}`, `note: skipped ${p}: looks like a leftover (config only, no project inside, not a git repo); run ${CMD_NAME} init there to make it a project`);
+      }
+      return verdict.ok;
+    });
+    if (dataMarker || fs.existsSync(path.join(dir, '.git'))) return dir;
     const parent = path.dirname(dir);
     if (parent === dir) return null;
     dir = parent;

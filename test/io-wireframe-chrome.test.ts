@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 import { wireframeRules } from '../src/c4/wireframeHtml';
-import { chromeInstalled, runChrome } from './helpers/chrome';
+import { chromeInstalled, runChromeDom } from './helpers/chrome';
 
 // W4 (b300): viewer/ioWireframe.js in real headless Chrome (the vm harness has no layout engine; its half is viewer-io-wireframe.test.ts).
 // The rule table is W1's wireframeRules() (the one the build injects); the Map page + site.css are copied under fixtures/io-wireframe
@@ -33,7 +33,7 @@ o.res = window.C4PM_IO_WIREFRAME.measureAll(D.items, D.rules);
 ${tail}
 var pre = document.createElement('pre'); pre.id = '__m'; pre.textContent = encodeURIComponent(JSON.stringify(o)); document.body.appendChild(pre);
 </script></body></html>`);
-    const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=5000', '--window-size=1400,900', pathToFileURL(file).href]);
+    const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=5000', '--window-size=1400,900', pathToFileURL(file).href]);
     const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
     if (!m) throw new Error('measurement element not found in dumped DOM');
     const o = JSON.parse(decodeURIComponent(m[1]));
@@ -57,7 +57,7 @@ describe('ioWireframe in Chrome', () => {
     for (const [fqn, key] of [['map1280', '1280x800'], ['map1440', '1440x900']]) {
       const r = res[fqn];
       expect({ fqn, ok: r.ok, reason: r.reason }).toEqual({ fqn, ok: true, reason: undefined });
-      expect(r.boxes!.length).toBe(46);
+      expect(r.boxes!.length).toBe(47);
       expect(r.boxes!.map(b => b.ref)).toEqual(golden[key].map(b => b.ref));
       r.boxes!.forEach((b, i) => {
         const g = golden[key][i];

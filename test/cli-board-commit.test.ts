@@ -178,7 +178,7 @@ describe('board write --commit', () => {
     registerBoardCommands(program);
     const board = program.commands.find((c) => c.name() === 'board')!;
     const sub = (name: string) => board.commands.find((c) => c.name() === name)!;
-    const writes = ['add', 'set', 'link', 'unlink', 'remove', 'move', 'create', 'rename', 'archive', 'unarchive', 'delete', 'apply', 'quick-add'].map(sub);
+    const writes = ['add', 'set', 'link', 'unlink', 'remove', 'move', 'create', 'rename', 'renumber', 'archive', 'unarchive', 'delete', 'apply', 'quick-add'].map(sub);
     writes.push(sub('docs').commands.find((c) => c.name() === 'rename')!);
     for (const g of ['add', 'remove', 'order']) writes.push(sub('group').commands.find((c) => c.name() === g)!);
     for (const c of writes) expect(c.helpInformation()).toContain('--commit [message]');

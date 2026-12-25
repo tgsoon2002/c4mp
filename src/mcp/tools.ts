@@ -1,5 +1,5 @@
 /**
- * P15-T7a: the MCP tools backed by the query layer (find, show, outline, deps, calls, callers). One registry entry per tool.
+ * P15-T7a: the MCP tools backed by the query layer (find, show, outline, deps, calls, callers, refs). One registry entry per tool.
  * Result text = the same JSON the CLI prints with `--json` (formatJson of the same query function's result);
  * a QueryError becomes an isError result whose text is errorJson. Read-only (Decision 1), except T6b's two sim writes.
  * P15-T7d: `check` and `status` (the CLI commands' functions). SCAN-4 (b322): they take the snapshot from the context's
@@ -33,7 +33,8 @@ import { showTarget } from '../query/show';
 import { NO_PLAN_MESSAGE, planShowJson, showPlanElement } from '../query/planShow';
 import { searchContent } from '../query/search';
 import { depsOf } from '../query/deps';
-import { callersOf, callsOf } from '../query/calls';
+import { callsOf } from '../query/calls';
+import { callersAndUses, REF_KINDS, refsAnyOf, type RefSite } from '../query/refs';
 import { formatJson, errorJson } from '../query/format';
 import { checkView, runCheck } from '../query/check';
 import { runStatus } from '../query/status';
@@ -100,31 +101,49 @@ const QUERY_TOOLS: QueryTool[] = [
   {
     name: 'search',
     description:
-      'Search the text of the files (source, html, css, md, json, yaml, templates) for an error message or a UI label. ' +
+      'Search the text of the files (source, html, css, md, json, yaml, templates) for an error message or a UI label; ' +
+      'whole words (word) and patterns (regex) work. Extra texts in any are OR (literal only). ' +
       'Literal, case-insensitive by default. Each hit has file, line, text, enclosing function and owner. ' +
-      'Skips binary files, files over 1 MB and ignored folders; the result counts hits, files searched and files skipped.',
+      'Skips binary files, files over 1 MB and ignored folders; the result counts hits, files searched and files skipped. ' +
+      'count / files return {files:[{file,count}], total} over all hits (not cut by max).',
     inputSchema: {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Text to look for (a pattern when regex is true)' },
+        any: { type: 'array', items: { type: 'string' }, description: 'More literal texts; a line matches query or any of these (OR); not with regex' },
         regex: { type: 'boolean', default: false, description: 'Treat query as a regular expression (time budget 5 s; over it the call fails, simplify the pattern)' },
         case: { type: 'boolean', default: false, description: 'Case-sensitive' },
+        word: {
+          type: 'boolean',
+          default: false,
+          description:
+            'Whole-word match: edges must not be a letter, digit, _ or $ (or letters of other alphabets); when the text holds a -, - is a word character too, so ad-box does not match ad-box-large or my-ad-box; a leading or trailing - is not an edge to check, so ad- matches ad-top and not read-only; word still finds ad in ad-box. Not with regex',
+        },
         ext: { type: 'array', items: { type: 'string' }, description: 'Only these extensions, e.g. [".html", ".css"]' },
-        max: { type: 'integer', minimum: 1, maximum: 1000, default: 50, description: 'Most hits to return' },
-        context: { type: 'integer', minimum: 0, maximum: 10, default: 0, description: 'Lines around each hit' },
+        max: { type: 'integer', minimum: 1, maximum: 1000, default: 50, description: 'Most hits to return (count/files still count every hit)' },
+        context: { type: 'integer', minimum: 0, maximum: 10, default: 0, description: 'Lines around each hit (not with count or files)' },
+        count: { type: 'boolean', default: false, description: 'Matching lines per file, all of them, not cut by max; not with files or context' },
+        files: { type: 'boolean', default: false, description: 'File names (JSON still {files:[{file,count}], total}); not with count or context' },
       },
       required: ['query'],
     },
     run: (ctx, a, signal) => {
       // b737: a string `ext` was dropped (all extensions searched); refuse it, as any bad argument
       if (a.ext !== undefined && !Array.isArray(a.ext)) throw new QueryError('invalid', 'ext must be an array of extensions, e.g. [".ts"]');
+      if (a.any !== undefined && (!Array.isArray(a.any) || a.any.some((t) => typeof t !== 'string'))) {
+        throw new QueryError('invalid', 'any must be an array of strings');
+      }
       return searchContent(ctx, {
         query: stringArg(a, 'query'),
+        any: Array.isArray(a.any) ? a.any.map(String) : undefined,
         regex: a.regex === true,
         caseSensitive: a.case === true,
+        word: a.word === true,
         ext: Array.isArray(a.ext) ? a.ext.map(String) : undefined,
         max: numberArg(a, 'max'),
         context: numberArg(a, 'context'),
+        count: a.count === true,
+        files: a.files === true,
         signal,
       });
     },
@@ -217,16 +236,42 @@ const QUERY_TOOLS: QueryTool[] = [
     name: 'callers',
     description:
       'List the functions that call a function or method: {target, callers: [{name, file, line, column, resolved, sites}], ' +
-      'unresolved}. One entry per caller: line and column are its first call site of the function (1-based; column in ' +
+      'unresolved, otherUses}. One entry per caller: line and column are its first call site of the function (1-based; column in ' +
       'UTF-16 units, at the called name), sites every call site of that caller. ' +
       '<module> is the caller of calls outside any named function. unresolved counts untraced calls of the same name ' +
-      'elsewhere (possible callers).',
+      'elsewhere (possible callers). otherUses counts the places that use it without a call (passed as a value or ' +
+      'exported): refs lists them.',
     inputSchema: {
       type: 'object',
       properties: { function: { type: 'string', description: 'path#name, or a function / Class.method name found in one file' } },
       required: ['function'],
     },
-    run: (ctx, a) => callersOf(ctx, stringArg(a, 'function')),
+    run: (ctx, a) => callersAndUses(ctx, stringArg(a, 'function')),
+  },
+  {
+    name: 'refs',
+    description:
+      'List every place a function, method, top-level value, class or type is defined, imported, called, used or exported, ' +
+      'also through re-exports: {target, files, total, refs: [{file, line, column, kind, caller}], unproven}. ' +
+      'kind is definition, import, call, use, type or export (type and export: values, classes and types, which have ' +
+      'target.kinds and work in TypeScript/JavaScript and Python). unproven is the same name, not traced; not in total. ' +
+      'Use refs before renaming; edit rename to rename. ' +
+      'A CSS class (.ad-box), id (#main) or data- attribute ([data-ad-id]) lists its places in css/scss/less, html and ' +
+      'templates, JSX and JS strings (classList, querySelector, dataset ...): kind definition = a css selector, use = the ' +
+      'rest; each site has via (how it was read); target has type and no kinds; names built from parts are unproven. ' +
+      'The CLI renames them: c4mp edit rename .ad-box ad-card (proven places only).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        function: {
+          type: 'string',
+          description: 'path#name, or the name of a function, Class.method, value, class or type found in one file; or .class, #id, [data-name]',
+        },
+        kind: { type: 'string', enum: [...REF_KINDS], description: 'Only this kind' },
+      },
+      required: ['function'],
+    },
+    run: (ctx, a) => refsAnyOf(ctx, stringArg(a, 'function'), { kind: a.kind as RefSite['kind'] | undefined }),
   },
 ];
 

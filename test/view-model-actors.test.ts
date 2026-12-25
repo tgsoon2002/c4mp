@@ -429,6 +429,20 @@ describe('b837: another plan system is drawn beside ours at C1', () => {
     expect(m.relations!.map(r => `${r.from}>${r.to}`)).toContain('web>bank.ledger');
   });
 
+  // b1326: attachUids has the same guard as the titles (b921): a scanned container never takes the uid of a container another plan system holds
+  it.each(['folder', 'claim'])('%s mode: our scanned container with the local id of the other system\'s container takes no uid from it (b1326)', (mode) => {
+    const extra = mode === 'claim' ? [el('shop.api.handler', 'component', { parent: 'shop.api', links: link('on') })] : [];
+    const bank = [BANK[0], el('bank.ledger', 'container', { parent: 'bank', title: 'Ledger', metadata: { uid: 'u-bank-ledger' } })];
+    const snapshot = shopSnap({
+      containers: [container('api'), container('web'), container('ledger')],
+      ...(mode === 'claim' ? { components: [claimComp('shop.api.handler', 'api', 'on')] } : {}),
+    });
+    const m = buildViewModel(snapshot, 's', planOf([...ACTORS, ...bank, ...SHOP, ...extra]));
+    const [shop, other] = [m.root.children[1], m.root.children[2]];
+    expect(shop.children.find(n => n.id === 'ledger')?.uid).toBeUndefined();
+    expect(other.children[0].uid).toBe('u-bank-ledger');   // the plan-only node of the other system keeps its own uid
+  });
+
   it('an endpoint whose local id is `bank` does not resolve to the other system (exact id only, as an actor)', () => {
     const m = buildViewModel(shopSnap(), 's', planOf([...ACTORS, ...BANK, ...SHOP], [...RELATIONS, rel('buyer', 'shop.web.bank', 'x')]));
     expect(m.relations!.filter(r => r.from === 'buyer')).toEqual([]);

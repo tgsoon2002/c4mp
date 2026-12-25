@@ -13,6 +13,7 @@
 import * as path from 'path';
 import type { Command } from 'commander';
 import { addExamples, addRepo } from '../cliHelp';
+import { ISSUES_URL } from '../constants';
 import { cmdError, emitError, emitFailure } from './common';
 import {
   applyLanguageChange, checkLanguagePacks, formatSize, LanguagePackError, listLanguages, planAddLanguage, planRemoveLanguage, TRUST_NOTICE,
@@ -40,7 +41,7 @@ export function formatLanguageCheck(r: LanguageCheckResult): string[] {
       lines.push(`FAIL ${g.label}: ${g.error}`);
     }
   }
-  lines.push(failures === 0 && r.ok ? 'ALL PASS' : `${failures} language(s) FAILED. Open an issue with this output: https://github.com/tgsoon2002/c4mp/issues`);
+  lines.push(failures === 0 && r.ok ? 'ALL PASS' : `${failures} language(s) FAILED. Open an issue with this output: ${ISSUES_URL}`);
   return lines;
 }
 

@@ -38,3 +38,6 @@ c4mp_zip_name() { printf '%s_%s_%s.zip' "$C4MP_NAME" "$1" "$2"; }
 
 # c4mp_vsix_name <version>: the VS Code extension file name, e.g. c4mp-vscode-0.11.0.vsix.
 c4mp_vsix_name() { printf '%s-vscode-%s.vsix' "$C4MP_NAME" "$1"; }
+
+# c4mp_weblite_name <version>: the web page file name (WebLite/, one HTML file), e.g. c4mp-weblite-0.13.0.html.
+c4mp_weblite_name() { printf '%s-weblite-%s.html' "$C4MP_NAME" "$1"; }

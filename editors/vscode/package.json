@@ -3,8 +3,24 @@
   "displayName": "C4MP",
   "description": "C4MP plan, board and code map inside VS Code.",
   "publisher": "tgsoon2002",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "license": "Apache-2.0",
+  "homepage": "https://tgsoon2002.github.io/c4mp/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tgsoon2002/c4mp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tgsoon2002/c4mp/issues"
+  },
+  "keywords": [
+    "architecture",
+    "c4",
+    "c4 model",
+    "diagram",
+    "code map",
+    "ai agents"
+  ],
   "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.90.0"

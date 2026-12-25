@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { writePackLock } from '../src/languages/packs/lock';
 import { PROJECT_ROOT, runCli, SPAWN_TIMEOUT_MS } from './helpers/runCli';
+import { projectRepo } from './helpers/tmp';
 
 // b1094, b1093 (stress run 3/12/2026): what the CLI does with a language pack the repo's own config and lock name.
 // b1094: commands that never read code (board, sim, plan-text, stored snapshots) never load the pack's JavaScript.
@@ -37,7 +38,7 @@ function repro(grammar?: Buffer): { repo: string; marker: string } {
     manifest.grammars[0].sha256 = require('crypto').createHash('sha256').update(grammar).digest('hex');
     fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2));
   }
-  fs.mkdirSync(path.join(repo, '.c4mp'));
+  projectRepo(repo);
   fs.writeFileSync(path.join(repo, '.c4mp', 'config.json'), JSON.stringify({ languages: ['typescript', 'toy'] }));
   writePackLock(path.join(repo, '.c4mp', 'languages.lock.json'), {
     lockVersion: 1,

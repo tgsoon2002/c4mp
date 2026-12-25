@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
+import { npmPackJson } from '../../../test/helpers/npmPack';
 import { createPackHost, PACK_API_VERSION, validatePackManifest, type LanguagePack } from '../../../src/languages/packApi';
 import { loadPackFromDir } from '../../../src/languages/packs/loader';
 import { cppHandler } from '../../../src/languages/cpp';
@@ -21,7 +22,13 @@ const builder = require('../../../scripts/build-pack.js') as { buildPack(dir: st
 // npm pack --json at 0.1.2: packed 303646 bytes, unpacked 3522118 (the 3.47 MB wasm is 3470627 of them); bounds about 10 % above.
 const TARBALL_PACKED = 335 * 1024;
 const TARBALL_UNPACKED = 3800 * 1024;
-const DIST = ['calls.js', 'imports.js', 'index.js', 'kit.js', 'macros.js', 'outline.js', 'resolve.js', 'symbols.js'];
+const DIST = ['calls.js', 'cfamily/clib.js', 'cfamily/includeRule.js', 'cfamily/includes.js', 'cfamily/kit.js', 'cfamily/preproc.js', 'imports.js', 'index.js', 'kit.js', 'macros.js', 'outline.js', 'resolve.js', 'symbols.js'];
+/** Every file under `<pack>/<dir>`, as `/` paths relative to it, sorted (the pack's src/ and dist/ have the cfamily/ subfolder). */
+const filesUnder = (dir: string): string[] => {
+  const walk = (d: string): string[] => fs.readdirSync(path.join(PACK, dir, d), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? walk(`${d}${e.name}/`) : [`${d}${e.name}`]));
+  return walk('').sort();
+};
 
 let tmp: string;
 beforeEach(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-cppkg-'))); });
@@ -66,12 +73,12 @@ describe('manifest and contract', () => {
   });
 
   it('the source is the contract: nothing but `import type` of c4mp, and no import of the core outside kit.ts', () => {
-    for (const f of fs.readdirSync(path.join(PACK, 'src'))) {
+    for (const f of filesUnder('src')) {
       const text = read('src', f);
       const imports = [...text.matchAll(/^(?:import|export)\s[^;]*?from\s+'([^']+)'/gms)];
       for (const m of imports) {
         const line = m[0];
-        if (m[1].startsWith('../')) expect({ f, line: line.slice(0, 30) }).toEqual({ f: 'kit.ts', line: expect.stringMatching(/^export type/) });
+        if (m[1].startsWith('../')) expect({ f, line: line.slice(0, 30) }).toEqual({ f: expect.stringMatching(/^(?:cfamily\/)?kit\.ts$/), line: expect.stringMatching(/^export type/) });
         else if (!m[1].startsWith('./')) expect({ f, spec: m[1] }).toEqual({ f, spec: expect.stringMatching(/^(?:fs|path)$/) });
       }
       expect(text).not.toMatch(/\brequire\(/);
@@ -81,7 +88,7 @@ describe('manifest and contract', () => {
 
 describe('the built entry (dist)', () => {
   it('requires only its own files and the node built-ins `fs` and `path`', () => {
-    const files = fs.readdirSync(path.join(PACK, 'dist')).filter((f) => f.endsWith('.js'));
+    const files = filesUnder('dist').filter((f) => f.endsWith('.js'));
     expect(files.sort()).toEqual(DIST);
     const required = new Set<string>();
     for (const f of files) for (const m of read('dist', f).matchAll(/\brequire\((["'])([^"']+)\1\)/g)) required.add(m[2]);
@@ -91,14 +98,14 @@ describe('the built entry (dist)', () => {
   it('loads through the loader: the descriptor carries the pack name and version', () => {
     const res = loadPackFromDir(PACK, [{ entry: `path:${PACK}` }], null);
     if ('problems' in res) throw new Error(res.problems.join('\n'));
-    expect(res.pack).toMatchObject({ name: '@c4mp/lang-cpp', version: '0.1.4', languages: ['cpp'], source: 'path' });
-    expect(res.descriptors.map((d) => [d.id, d.pack])).toEqual([['cpp', '@c4mp/lang-cpp@0.1.4']]);
+    expect(res.pack).toMatchObject({ name: '@c4mp/lang-cpp', version: '0.1.5', languages: ['cpp'], source: 'path' });
+    expect(res.descriptors.map((d) => [d.id, d.pack])).toEqual([['cpp', '@c4mp/lang-cpp@0.1.5']]);
   });
 });
 
 describe('trees', () => {
   it('the only parse is the resolver\'s own (b594: the files of a translation unit), through the language\'s parse, freed through host.releaseTree', () => {
-    const src = fs.readdirSync(path.join(PACK, 'src')).map((f) => read('src', f)).join('\n');
+    const src = filesUnder('src').map((f) => read('src', f)).join('\n');
     expect(src.replace(/JSON\.parse\(|reader\.parse\(/g, '')).not.toMatch(/\.parse\(|new Parser|\.delete\(\)|parseWithGrammar/);   // JSON.parse reads compile_commands.json
     expect(src.match(/reader\.parse\(/g)).toHaveLength(1);
     expect(src.match(/reader\.release\(/g)).toHaveLength(1);
@@ -145,7 +152,7 @@ describe('the build script', () => {
   it('builds the same files again, byte for byte', () => {
     const a = copy();
     const r = builder.buildPack(a);
-    expect(r).toMatchObject({ name: '@c4mp/lang-cpp', version: '0.1.4' });
+    expect(r).toMatchObject({ name: '@c4mp/lang-cpp', version: '0.1.5' });
     for (const f of r.files) expect(fs.readFileSync(path.join(a, 'dist', f), 'utf8')).toBe(read('dist', f));
     expect(builder.allPacks()).toContain(PACK);
   });
@@ -164,14 +171,13 @@ describe('the build script', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(dir2, 'package.json'), 'utf8'));
     pkg.version = '9.9.9';
     fs.writeFileSync(path.join(dir2, 'package.json'), JSON.stringify(pkg));
-    expect(() => builder.buildPack(dir2)).toThrow('package.json (@c4mp/lang-cpp 9.9.9) and c4mp-pack.json (@c4mp/lang-cpp 0.1.4) must agree');
+    expect(() => builder.buildPack(dir2)).toThrow('package.json (@c4mp/lang-cpp 9.9.9) and c4mp-pack.json (@c4mp/lang-cpp 0.1.5) must agree');
   });
 });
 
 describe('npm pack', () => {
   it('the tarball holds the files the loader needs and nothing else; unpacked it loads', () => {
-    const out = execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', tmp], { cwd: PACK, encoding: 'utf8' });
-    const [info] = JSON.parse(out) as { filename: string; size: number; unpackedSize: number; files: { path: string }[] }[];
+    const info = npmPackJson(PACK, tmp);
     expect(info.files.map((f) => f.path).sort()).toEqual([
       'LICENSE', 'README.md', 'c4mp-pack.json', ...DIST.map((f) => `dist/${f}`),
       'grammars/LICENSE.tree-sitter-cpp', 'grammars/SOURCE.txt', 'grammars/cpp.wasm', 'package.json',

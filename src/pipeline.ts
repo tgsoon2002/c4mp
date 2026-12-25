@@ -34,8 +34,10 @@ import {
   C4pmConfig,
   Plan,
   FileCalls,
+  ImportName,
   PackageScope,
   ResolveResult,
+  SubmoduleLinker,
 } from './types';
 
 export interface SnapshotOptions {
@@ -142,7 +144,8 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
   const outlines: FileOutline[] = [];
   const rawImportsByFile: Map<string, RawImportRecord[]> = new Map();
   const callsByFile: Map<string, FileCalls> = new Map();
-  const factsByFile = new Map<string, unknown>();   // b1207: resolverFacts of the files whose calls are collected
+  const importNamesByFile = new Map<string, ImportName[]>();   // b1306
+  const factsByFile = new Map<string, unknown>();  // b1207: resolverFacts of the files whose calls are collected
   const scopeByFile: Record<string, PackageScope> = {};   // b1130
   let totalElements = 0;
   let parseErrors = 0;
@@ -190,6 +193,7 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
     }
     if (parsed.outline.tooDeep) warnings.push(tooDeepWarning(file, parsed.outline.tooDeep));
     rawImportsByFile.set(file, parsed.rawImports ?? []);
+    if (parsed.importNames) importNamesByFile.set(file, parsed.importNames);
     if (wantCalls && parsed.calls) callsByFile.set(file, parsed.calls);
     if (wantCalls && parsed.resolverFacts !== undefined) factsByFile.set(file, parsed.resolverFacts);   // b1207
     if (opts.collectCalls && parsed.scope) scopeByFile[file] = parsed.scope;
@@ -213,10 +217,24 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
   // Create resolvers for each handler
   const resolversByHandler: Map<string, (fromFile: string, spec: string) => ResolveResult> = new Map();
   const handlerFiles = sourceFiles.filter((f) => handlerFor(f, handlers));
+  // b1306: `from pkg import mod` (Python): the imported name may be a file of its own
+  const linkers = new Map<string, SubmoduleLinker>();
+  const outlineByFile = new Map(outlines.map((o) => [o.file, o]));
+  const topNamesByFile = new Map<string, Set<string>>();
+  const topNames = (file: string): Set<string> => {
+    let names = topNamesByFile.get(file);
+    const o = outlineByFile.get(file);
+    if (!names) topNamesByFile.set(file, names = new Set([...(o?.elements ?? []), ...(o?.values ?? [])].map((e) => e.name)));
+    return names;
+  };
   for (const handler of handlers) {
     // b1207: the resolver reads what the scan's parse kept for it (resolverFacts) instead of parsing those files again
-    const resolver = handler.createResolver(repoRoot, handlerFiles, (f) => factsByFile.get(f));
+    // Only the facts this handler's own language made: another language's facts of a shared file are not its facts.
+    const resolver = handler.createResolver(repoRoot, handlerFiles, (f) => (handlerFor(f, handlers) === handler ? factsByFile.get(f) : undefined));
     resolversByHandler.set(handler.id, resolver);
+    if (handler.submodules) linkers.set(handler.id, handler.submodules.linker({
+      resolve: resolver, names: (f) => importNamesByFile.get(f) ?? [], declares: (f, name) => topNames(f).has(name),
+    }));
   }
 
   for (const file of sourceFiles) {
@@ -234,14 +252,13 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
       continue;
     }
 
+    const linker = linkers.get(handler.id);
     for (const raw of rawImports) {
       // `reason` (unresolved only) is for the resolver's debug log and reason counts; it is not stored.
       // A spec with several targets (C# `using N`) is stored as one record and one edge per target.
-      for (const resolved of storedResults(resolver(file, raw.spec))) {
-        const record: ImportRecord = {
-          ...raw,
-          ...resolved,
-        };
+      const records: ImportRecord[] = linker?.records(file, raw) ?? storedResults(resolver(file, raw.spec)).map((r) => ({ ...raw, ...r }));
+      for (const record of records) {
+        const resolved: ResolveResult = record;
         imports.push(record);
 
         // Track internal edges (from file to target)
@@ -265,6 +282,7 @@ export function scanCore(repoRoot: string, config: C4pmConfig, opts: ScanCoreOpt
     // P8: each imported name gets the verdict of the import resolver for its specifier (no second resolver).
     const fileCalls = callsByFile.get(file);
     if (fileCalls) {
+      linker?.link(fileCalls);
       for (const b of fileCalls.bindings) {
         let rec: { status: string; target?: string } | undefined = imports.find((i) => i.spec === b.spec);
         let viaResolver: string[] = [];   // b593: every file the resolver gave a spec that is no import of the file (C# `type T`)

@@ -81,7 +81,7 @@ function makeDc(s = 1) {
     glow: { out: 'out', in: 'in', hi: 'hi', arrow: 8 },
     rr: (x: number, y: number, w: number, h: number) => { last = { x, y, w, h }; },
     toPx: (r: any) => ({ x: r.x * s, y: r.y * s, w: r.w * s, h: r.h * s }),
-    offScreen: () => false, word: (k: string) => k, tag: (k: string) => k, fit: (q: string) => String(q),
+    offScreen: () => false, word: (k: string) => k, tag: (k: string) => k, fit: (q: string) => String(q), measure: (q: string) => String(q).length * 6,
     rows: () => undefined, kindOf: () => null, statusOf: () => null, dash: () => [],
     entryBegin: () => undefined, entryEnd: () => undefined, hits: [] as Array<{ id: string; R: any }>, labels: [], label: (o: { text: string }) => { labels.push(o.text); },
   };

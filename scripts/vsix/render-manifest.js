@@ -8,9 +8,11 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const vals = {
   NAME: pkg.name, VERSION: pkg.version, PUBLISHER: pkg.publisher, DISPLAYNAME: pkg.displayName || pkg.name,
   DESCRIPTION: pkg.description || '', CATEGORIES: (pkg.categories || []).join(','), ENGINE: (pkg.engines || {}).vscode || '',
-  ICON: pkg.icon,
+  ICON: pkg.icon, TAGS: (pkg.keywords || []).join(','),
+  REPOSITORY: (pkg.repository || {}).url, BUGS: (pkg.bugs || {}).url, HOMEPAGE: pkg.homepage,
 };
 if (!pkg.icon) { console.error('package.json has no "icon" (the Extensions list and Marketplace image)'); process.exit(1); }
+for (const k of ['REPOSITORY', 'BUGS', 'HOMEPAGE']) if (!vals[k]) { console.error(`package.json has no ${k.toLowerCase()} address (the links on the Marketplace page)`); process.exit(1); }
 let out = fs.readFileSync(tpl, 'utf8');
 for (const k of Object.keys(vals)) out = out.split('@@' + k + '@@').join(esc(vals[k]));
 if (/@@[A-Z]+@@/.test(out)) { console.error('unfilled placeholder in manifest'); process.exit(1); }

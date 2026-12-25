@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
+import { npmPackJson } from '../../../test/helpers/npmPack';
 import { createPackHost, PACK_API_VERSION, satisfiesRange, validatePackManifest, type LanguagePack } from '../../../src/languages/packApi';
 import { loadPackFromDir } from '../../../src/languages/packs/loader';
 import { PRODUCT_VERSION } from '../../../src/constants';
@@ -130,8 +131,7 @@ describe('the build script', () => {
 
 describe('npm pack', () => {
   it('the tarball holds the files the loader needs and nothing else (no fixtures, tests or scripts); unpacked it loads', () => {
-    const out = execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', tmp], { cwd: PACK, encoding: 'utf8' });
-    const [info] = JSON.parse(out) as { filename: string; size: number; unpackedSize: number; files: { path: string }[] }[];
+    const info = npmPackJson(PACK, tmp);
     expect(info.files.map((f) => f.path).sort()).toEqual([
       'LICENSE', 'README.md', 'c4mp-pack.json', 'dist/calls.js', 'dist/imports.js', 'dist/index.js', 'dist/kit.js', 'dist/model.js', 'dist/outline.js',
       'dist/parse.js', 'dist/resolve.js', 'dist/stubs.js', 'dist/tests.js', 'grammars/LICENSE.tree-sitter-ruby', 'grammars/SOURCE.txt', 'grammars/ruby.wasm', 'package.json',

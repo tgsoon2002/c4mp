@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
-import { CHROME, runChrome } from './helpers/chrome';
+import { CHROME, runChromeDom } from './helpers/chrome';
 
 // P13-T1: the Phase 5-12 viewer tests use a fake DOM and cannot see layout, so the right panel
 // stayed `display:none` for seven phases unnoticed. This test renders a real page and measures it
@@ -70,7 +70,7 @@ function measure(opts: { size?: string; script?: string; profile?: string } = {}
   const file = path.join(tmp, 'page.html');
   const script = opts.script ?? MEASURE;
   fs.writeFileSync(file, html.replace('</body>', `<script>${script}</script></body>`));
-  const dom = runChrome([
+  const dom = runChromeDom([
     '--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000',
     `--window-size=${opts.size ?? '1400,900'}`,
     ...(opts.profile ? [`--user-data-dir=${opts.profile}`] : []),
@@ -191,7 +191,7 @@ describe('P13-T1 viewer layout', () => {
     // the throwing getter must be installed before the inline script runs: inject at the top of <body>
     const file = path.join(tmp, 'page-blocked.html');
     fs.writeFileSync(file, html.replace('<body>', `<body><script>${blocked}</script>`).replace('</body>', `<script>setTimeout(function(){document.getElementById('toggle-left').click();},100);${MEASURE2}</script></body>`));
-    const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}`]);
+    const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}`]);
     const m = JSON.parse(dom.match(/<pre id="__m">(.*?)<\/pre>/s)![1].replace(/&quot;/g, '"'));
     expect(m.leftDisplay).toBe('none');
     expect(m.panelColDisplay).not.toBe('none');

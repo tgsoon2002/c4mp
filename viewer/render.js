@@ -42,6 +42,7 @@
       method: { GET: v('--method-get'), POST: v('--method-post'), PUT: v('--method-put'), PATCH: v('--method-put'), DELETE: v('--method-delete') },
       c3ink: v('--c3-ink'),
       ink: v('--ink'), muted: v('--muted'), line: v('--line'), panel: v('--panel'), panel2: v('--panel2'),
+      mapBg: v('--map-bg'),   // b1332: the lite page's art lets the map through (a see-through --panel2); '' elsewhere
       accent: v('--accent'), bp: v('--bp'), bpline: v('--bpline'), edge: v('--edge'),
       drift_added: v('--drift-added'), drift_grew: v('--drift-grew'), drift_shrank: v('--drift-shrank'),
       drift_changed: v('--drift-changed'), drift_renamed: v('--drift-renamed'),
@@ -181,7 +182,7 @@
     const ps = list || tagsFor(n);
     if (!ps.length) return null;
     ctx.font = `500 ${size}px ${SANS}`;
-    const ws = ps.map(p => ctx.measureText(p.t).width + size * 1.3);
+    const ws = ps.map(p => measureWidth(ctx, p.t) + size * 1.3);
     const gap = size * 0.4, h = size * 1.65;
     const tot = ws.reduce((a, b) => a + b, 0) + gap * (ps.length - 1);
     let x = align === 'center' ? ax - tot / 2 : ax - tot;
@@ -226,7 +227,7 @@
   // The rect one line of text covers: drawn with the current ctx.font and textBaseline 'middle' at height cy, anchored
   // at ax by `align` ('center' or 'left'), at most maxW wide (fillText's maxWidth), one line of `size` px.
   function textRect(ctx, text, ax, cy, size, align, maxW) {
-    const w = Math.min(ctx.measureText(text).width, maxW == null ? Infinity : maxW);
+    const w = Math.min(measureWidth(ctx, text), maxW == null ? Infinity : maxW);
     return { x: align === 'center' ? ax - w / 2 : ax, y: cy - size * 0.6, w, h: size * 1.2 };
   }
 
@@ -264,7 +265,7 @@
     if (detail) {
       ctx.globalAlpha = alpha * 0.8;
       ctx.font = `400 ${fs * 0.72}px ${SANS}`;
-      const shown = fitDetail(s => ctx.measureText(s).width, detail, mw);   // b909: the links that fit + 'N more', never squeezed
+      const shown = fitDetail(s => measureWidth(ctx, s), detail, mw);   // b909: the links that fit + 'N more', never squeezed
       if (shown) {
         ctx.fillText(shown, cx, cy - fs * 0.15);
         covered.push(textRect(ctx, shown, cx, cy - fs * 0.15, fs * 0.72, 'center'));
@@ -394,7 +395,7 @@
     if (showsOpenIcon(n, R)) drawOpenIcon(ctx, R, map.hoverId === n.id);
     if (hs) {
       // Glowing ring: solid when the c-item itself is lit, dashed when it only contains a lit one. It follows the drawn shape.
-      const glow = 6 + 6 * window.C4PM_CAM.pulse(Date.now());   // b893: steady under reduced motion
+      const glow = 6 + 6 * window.C4PM_CAM.pulse(map.pulseT);   // b893: steady under reduced motion; b1248: the frame's one clock (ring and arrows in phase)
       ctx.globalAlpha = a;
       ctx.strokeStyle = BGLOW;
       ctx.shadowColor = BGLOW;
@@ -520,7 +521,7 @@
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const tw = ctx.measureText(text).width;
+    const tw = measureWidth(ctx, text);
     const bw = tw + 14, bh = 18;
     const bx = rect.x, by = Math.max(0, rect.y - bh - 7);
     ctx.fillStyle = C.here;
@@ -644,7 +645,7 @@
     if (st().overlays.board && n.boardCount > 0) labels.push([`700 10px ${SANS}`, String(n.boardCount)]);
     if (st().overlays.tests && n.tests && n.tests.count > 0) labels.push([`700 10px ${SANS}`, String(n.tests.count)]);
     const was = ctx.font;
-    const total = labels.reduce((sum, [font, label]) => { ctx.font = font; return sum + Math.max(16, ctx.measureText(label).width + 8) + 3; }, 0);
+    const total = labels.reduce((sum, [font, label]) => { ctx.font = font; return sum + Math.max(16, measureWidth(ctx, label) + 8) + 3; }, 0);
     ctx.font = was;
     return total + (total ? 3 : 0);
   }
@@ -670,7 +671,7 @@
     ctx.textBaseline = 'middle';
     // one pill ending at `right`, drawn unless it covers text; the next pill goes left of its place either way
     const pill = (label, fill, ink, line) => {
-      const pw = Math.max(16, ctx.measureText(label).width + 8), ph = 16;
+      const pw = Math.max(16, measureWidth(ctx, label) + 8), ph = 16;
       const box = { x: right - pw, y: y + 3, w: pw, h: ph };
       right = box.x - 3;
       if ((text || []).some(t => overlaps(box, t))) return;
@@ -721,8 +722,8 @@
       ctx.font = `500 ${hs * 0.7}px ${SANS}`;
       ctx.fillStyle = C.muted;
       // b912: the detail is fitted (b909) to the room left of the count pills, so the pills ("used by N", chips) are never covered by it
-      const room = x + w - pad - sx - countPillsWidth(n) - ctx.measureText(lead).width;
-      const sub = lead + (n.detail ? fitDetail(s => ctx.measureText(s).width, n.detail, room) : '');
+      const room = x + w - pad - sx - countPillsWidth(n) - measureWidth(ctx, lead);
+      const sub = lead + (n.detail ? fitDetail(s => measureWidth(ctx, s), n.detail, room) : '');
       if (sub) {
         ctx.fillText(sub, sx, cy);
         covered.push(textRect(ctx, sub, sx, cy, hs * 0.7, 'left'));
@@ -874,7 +875,7 @@
         ctx.fillStyle = col;
         const label = stubLabel(l);
         ctx.fillText(label, R.x + pad, cy);
-        const nw = ctx.measureText(label).width;
+        const nw = measureWidth(ctx, label);
         const k = window.C4PM_EDIT.subregionMembers(n, l.id).length;
         const word = window.C4PM_MODE && window.C4PM_MODE.region(l.kind);
         const sub = (word ? word + '  ·  ' : '') + k + ' ' + (k === 1 ? 'component' : 'components') + (l.detail ? '  ·  ' + l.detail : '');
@@ -1022,22 +1023,64 @@
     return room;
   }
   // `text` cut with an ellipsis to measure <= maxW; '' when even a short cut does not fit (the label is then left out).
+  // b1246 (D4): cached by ctx.font + text. The first cut of a (font, text) costs the same measureText calls as the plain search;
+  // asked again with another maxW, the search also stores the exact interval [width(r), width(next longer cut)) in which r stays
+  // the answer (one extra measureText), so later maxW values inside it cost none. Same result as the plain search, max error 0.
   function fitText(ctx, text, maxW) {
     if (maxW < LABEL_MIN_W) return '';
-    if (ctx.measureText(text).width <= maxW) return text;
-    let lo = 0, hi = text.length;
+    const rec = textEntry(ctx, text);
+    if (rec.w === undefined) rec.w = ctx.measureText(text).width;
+    const w = rec.w;
+    if (w <= maxW) return text;
+    for (const c of rec.cuts) if (maxW >= c.lo && maxW < c.hi) return c.r;
+    for (const s of rec.same) if (s.m === maxW) return s.r;
+    let lo = 0, hi = text.length, wlo = LABEL_MIN_W;   // wlo: width of the cut found (LABEL_MIN_W for '': nothing narrower is asked)
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (ctx.measureText(text.slice(0, mid) + '…').width <= maxW) lo = mid; else hi = mid - 1;
+      const mw = ctx.measureText(text.slice(0, mid) + '…').width;
+      if (mw <= maxW) { lo = mid; wlo = mw; } else hi = mid - 1;
     }
-    return lo > 0 ? text.slice(0, lo) + '…' : '';
+    const r = lo > 0 ? text.slice(0, lo) + '…' : '';
+    if (rec.asked) {   // second ask of this (font, text): worth the one extra measure that makes the cut a range
+      const top = lo < text.length ? Math.min(w, ctx.measureText(text.slice(0, lo + 1) + '…').width) : w;
+      if (top > wlo) { rec.cuts.push({ lo: wlo, hi: top, r }); if (rec.cuts.length > TEXT_CUTS_MAX) rec.cuts.shift(); }
+    }
+    rec.asked = true;
+    rec.same.push({ m: maxW, r }); if (rec.same.length > TEXT_CUTS_MAX) rec.same.shift();
+    return r;
+  }
+
+  // b1246 (D4): text width cache. Level 1 = ctx.font as the browser reads it back (normalised, so equal fonts share a key), level 2 =
+  // text. measureText ignores the canvas transform, so no dpr in the key. At TEXT_CACHE_MAX records the whole cache is cleared
+  // (cheaper than an LRU touch on every hit; one re-warm frame).
+  const TEXT_CACHE_MAX = 4000, TEXT_CUTS_MAX = 6;
+  const textCache = new Map();
+  let textCount = 0;
+  function resetTextCache() { textCache.clear(); textCount = 0; }
+  function textEntry(ctx, text) {
+    const font = ctx.font;
+    let byText = textCache.get(font);
+    if (!byText) { byText = new Map(); textCache.set(font, byText); }
+    let rec = byText.get(text);
+    if (!rec) {
+      if (textCount >= TEXT_CACHE_MAX) { resetTextCache(); byText = new Map(); textCache.set(font, byText); }
+      rec = { w: undefined, asked: false, same: [], cuts: [] };
+      byText.set(text, rec); textCount++;
+    }
+    return rec;
+  }
+  // The width of text in the current ctx.font: the value ctx.measureText(text).width gives, measured once per (font, text).
+  function measureWidth(ctx, text) {
+    const rec = textEntry(ctx, text);
+    if (rec.w === undefined) rec.w = ctx.measureText(text).width;
+    return rec.w;
   }
 
   // C1 D1 (b835): the text of a labelled arrow: the first label plus " +N" for the N other labels merged into it (K's Q1). The first
   // label is cut (fitText) so the whole text fits maxW; '' when even that does not fit. The hover title lists them all.
   function labelText(ctx, labels, maxW) {
     const more = labels.length > 1 ? ' +' + (labels.length - 1) : '';
-    const first = fitText(ctx, labels[0], maxW - (more ? ctx.measureText(more).width : 0));
+    const first = fitText(ctx, labels[0], maxW - (more ? measureWidth(ctx, more) : 0));
     return first ? first + more : '';
   }
 
@@ -1121,7 +1164,7 @@
   function drawEdges(now) {
     const { map } = st();
     const ctx = map.ctx;
-    const glow = 7 + 6 * window.C4PM_CAM.pulse(now);   // b893: steady under reduced motion
+    const glow = () => 7 + 6 * window.C4PM_CAM.pulse(now);   // b893: steady under reduced motion; b1248: read only where an arrow glows
     const list = visibleEdges();
     map.edgeLabels = [];   // cut labels of this frame, for the hover title
     queued = { labels: [], counts: [] };   // C1 D2 (b836): this frame's labels for drawLabels
@@ -1155,7 +1198,7 @@
       ctx.strokeStyle = ctx.fillStyle = hl || found || C.edge;  // C.edge: >=3:1 against --bp in both themes
       ctx.lineWidth = file ? (hl ? 2.2 : 1.4) : hl ? 2.6 : 2;
       ctx.shadowColor = hl || 'transparent';
-      ctx.shadowBlur = hl ? glow : 0;
+      ctx.shadowBlur = hl ? glow() : 0;
       if (file) ctx.setLineDash([3, 3]);
       else if (!hl) ctx.setLineDash([6, 4]);
       ctx.beginPath();
@@ -1203,7 +1246,7 @@
   // One edge label box centred at (mx, my): the panel fill, a 1 px outline (the arrow's glow colour when lit), the text in the ink
   // colour. The caller sets ctx.font. Returns the box rect (screen px).
   function drawLabelBox(ctx, label, mx, my, hl) {
-    const lw = ctx.measureText(label).width + 12;
+    const lw = measureWidth(ctx, label) + 12;
     const box = { x: mx - lw / 2, y: my - LABEL_H / 2, w: lw, h: LABEL_H };
     ctx.globalAlpha = 1;
     ctx.fillStyle = C.panel;
@@ -1233,7 +1276,7 @@
     queued.labels.forEach(({ labels, p1, p2, hl, curve }) => {
       const label = labelText(ctx, labels, LABEL_MAX_W - 12);
       if (!label) return;
-      const lw = ctx.measureText(label).width + 12, hh = LABEL_H / 2;
+      const lw = measureWidth(ctx, label) + 12, hh = LABEL_H / 2;
       // p42 L5a (b1237): along a curved arrow (edgeArc) the spots are on the curve, its middle first
       const at = t => curve ? bezierAt(curve, t) : { x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t };
       const hit = (b, q) => q.x - lw / 2 < b.x + b.w && q.x + lw / 2 > b.x && q.y - hh < b.y + b.h && q.y + hh > b.y;
@@ -1250,7 +1293,7 @@
 
   window.C4PM_RENDER = {
     theme: { C: () => C, readColors, getNodeColor, regionColor, SANS, MONO, GLOW_OUT, GLOW_IN, BGLOW, BGLOW_INK, ARROW, STATUS },
-    text: { rr, isSplitFile, tagsFor, drawTags, drawBubbleText, stubLabel, fitDetail },
+    text: { rr, isSplitFile, tagsFor, drawTags, drawBubbleText, stubLabel, fitDetail, measureWidth, resetTextCache },
     beans: { drawBubble, drawOverlays, drawCountPills, hiState, drawPerson, drawExternal, shapePath, isFoundation, foundationHue, foundationOf, drawFoundationBox, drawOpenIcon, openIconHit },
     regions: { stepNode, drawRegion, drawHeader, drawFrames, drawHandles },
     edges: { rep, isAnc, within, inHi, foundationActive, visibleEdges, drawEdges, drawLabels, drawLabelBox, gapRoom, fitText, labelText, segHitsRect, bezierAt, arcOver, ownSystemOf, edgeArc },

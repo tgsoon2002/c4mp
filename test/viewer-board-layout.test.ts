@@ -5,7 +5,7 @@ import { buildView } from '../src/page/html';
 import { boardFileFor } from '../src/board/load';
 import { tryResolveProject } from '../src/outputs';
 import { initProject } from '../src/init';
-import { CHROME, runChrome } from './helpers/chrome';
+import { CHROME, runChromeDom } from './helpers/chrome';
 
 // P16-B21b: real-Chrome layout checks for the Phase 16 page frame (skeleton from viewer-layout.test.ts).
 // Skipped when headless Chrome is not installed. Later tasks (B19, B20, B28a, B35) append cases here.
@@ -45,7 +45,7 @@ setTimeout(function(){
 function measure(size: string, before = ''): Record<string, any> {
   const file = path.join(tmp, 'page.html');
   fs.writeFileSync(file, html.replace('</body>', `<script>${measureScript(before)}</script></body>`));
-  const dom = runChrome([
+  const dom = runChromeDom([
     '--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000',
     `--window-size=${size}`,
     `--user-data-dir=${path.join(tmp, 'profile-' + Math.random().toString(36).slice(2))}`,
@@ -77,7 +77,7 @@ setTimeout(function(){
 function measureBar(size: string, before = ''): Record<string, any> {
   const file = path.join(tmp, 'bar.html');
   fs.writeFileSync(file, html.replace('</body>', `<script>${barScript(before)}</script></body>`));
-  const dom = runChrome([
+  const dom = runChromeDom([
     '--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000',
     `--window-size=${size}`,
     `--user-data-dir=${path.join(tmp, 'profile-' + Math.random().toString(36).slice(2))}`,
@@ -152,7 +152,7 @@ setTimeout(function(){
 },600)})();`;
   const file = path.join(tmp, 'drawer.html');
   fs.writeFileSync(file, html.replace('</body>', `<script>${script}</script></body>`));
-  const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', `--window-size=${size}`,
+  const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', `--window-size=${size}`,
     `--user-data-dir=${path.join(tmp, 'profile-' + Math.random().toString(36).slice(2))}`, `file://${file}`]);
   const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
   if (!m) throw new Error('measurement element not found in dumped DOM');
@@ -228,7 +228,7 @@ describe('P16-B21 Board button', () => {
   chromeIt('real Chrome: a page without a board shows no Board button', () => {
     const file = path.join(tmp, 'btn.html');
     fs.writeFileSync(file, html.replace('</body>', `<script>setTimeout(function(){var b=document.getElementById('btn-board');var p=document.createElement('pre');p.id='__m';p.textContent=JSON.stringify({display:getComputedStyle(b).display,w:b.getBoundingClientRect().width});document.body.appendChild(p);},300)</script></body>`));
-    const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900',
+    const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900',
       `--user-data-dir=${path.join(tmp, 'profile-btn')}`, `file://${file}`]);
     const r = JSON.parse(dom.match(/<pre id="__m">(.*?)<\/pre>/s)![1].replace(/&quot;/g, '"'));
     expect(r.display).toBe('none');
@@ -372,7 +372,7 @@ setTimeout(function(){
 },800)})();`;
     const file = path.join(tmp, 'tl-long.html');
     fs.writeFileSync(file, page.replace('</body>', `<script>${script}</script></body>`));
-    const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900',
+    const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900',
       `--user-data-dir=${path.join(tmp, 'profile-' + Math.random().toString(36).slice(2))}`, `file://${file}`]);
     const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
     if (!m) throw new Error('measurement element not found in dumped DOM');

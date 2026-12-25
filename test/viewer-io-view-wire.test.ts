@@ -134,3 +134,22 @@ describe('ioView with a measurer that answers fixed boxes', () => {
     expect(hits[0].entryId).toBe('w.home');
   });
 });
+
+// b1294: the frame header need is measured as drawn (a wider fallback font on Linux), the per-character estimate is only a floor
+describe('b1294: an IO frame grows to the measured width of its title', () => {
+  const MEASURE = 'R.text.measureWidth(headCtx, text) || 0';
+  const frameW = (patch: string | null) => {
+    const m = loadSample();
+    m.nav = nav(false);
+    m.navView = buildNavView(m.nav);
+    let html = renderViewHtml(m);
+    if (patch) { expect(html.split(MEASURE)).toHaveLength(2); html = html.replace(MEASURE, () => patch); }
+    const h = loadViewer(html, { extraIds: SETTINGS_IDS, hash: '#io' });
+    return h.w.C4PM_IOVIEW.rect('w').w as number;
+  };
+  it('a font 4x wider than the estimate widens the frame, a narrower one leaves the layout as it was', () => {
+    const base = frameW(null);
+    expect(frameW('(' + MEASURE + ') * 0.1')).toBe(base);              // measured below the estimate: no change (macOS keeps its layout)
+    expect(frameW('(' + MEASURE + ') * 20')).toBeGreaterThan(base);     // measured far above: the frame grows so the title is not cut
+  });
+});

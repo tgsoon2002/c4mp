@@ -4,6 +4,7 @@ import { extractPythonOutline } from './outline';
 import { extractPythonImports } from './imports';
 import { createPythonResolver } from './resolve';
 import { extractPythonCalls } from './calls';
+import { createPythonSubmodules, pythonImportNames } from './submodules';
 
 export const pythonHandler = defineLanguage({
   id: 'python',
@@ -36,6 +37,7 @@ export const pythonHandler = defineLanguage({
   outlineTypes: false,
   imports: extractPythonImports,
   resolver: createPythonResolver,
+  submodules: { names: pythonImportNames, linker: createPythonSubmodules },
   calls: extractPythonCalls,
 });
 

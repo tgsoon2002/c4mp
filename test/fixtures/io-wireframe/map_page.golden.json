@@ -118,13 +118,22 @@
    "order": 12
   },
   {
+   "ref": "set_report",
+   "x": 885,
+   "y": 422.5,
+   "w": 374,
+   "h": 48,
+   "hidden": true,
+   "order": 13
+  },
+  {
    "ref": "left_panel",
    "x": 0,
    "y": 44,
    "w": 270,
    "h": 756,
    "hidden": false,
-   "order": 13
+   "order": 14
   },
   {
    "ref": "tab_arch",
@@ -133,7 +142,7 @@
    "w": 135,
    "h": 38,
    "hidden": false,
-   "order": 14
+   "order": 15
   },
   {
    "ref": "tab_files",
@@ -142,7 +151,7 @@
    "w": 135,
    "h": 38,
    "hidden": false,
-   "order": 15
+   "order": 16
   },
   {
    "ref": "grip_left",
@@ -151,7 +160,7 @@
    "w": 6,
    "h": 756,
    "hidden": false,
-   "order": 16
+   "order": 17
   },
   {
    "ref": "map",
@@ -160,7 +169,7 @@
    "w": 590,
    "h": 408.25,
    "hidden": false,
-   "order": 17
+   "order": 18
   },
   {
    "ref": "hud",
@@ -169,7 +178,7 @@
    "w": 104,
    "h": 25,
    "hidden": false,
-   "order": 18
+   "order": 19
   },
   {
    "ref": "hud",
@@ -178,7 +187,7 @@
    "w": 268,
    "h": 70,
    "hidden": false,
-   "order": 19
+   "order": 20
   },
   {
    "ref": "camera",
@@ -187,7 +196,7 @@
    "w": 370,
    "h": 66,
    "hidden": false,
-   "order": 20
+   "order": 21
   },
   {
    "ref": "up",
@@ -196,7 +205,7 @@
    "w": 52,
    "h": 30,
    "hidden": false,
-   "order": 21
+   "order": 22
   },
   {
    "ref": "fit",
@@ -205,7 +214,7 @@
    "w": 36,
    "h": 30,
    "hidden": false,
-   "order": 22
+   "order": 23
   },
   {
    "ref": "auto",
@@ -214,7 +223,7 @@
    "w": 80,
    "h": 30,
    "hidden": false,
-   "order": 23
+   "order": 24
   },
   {
    "ref": "edit",
@@ -223,7 +232,7 @@
    "w": 84,
    "h": 30,
    "hidden": false,
-   "order": 24
+   "order": 25
   },
   {
    "ref": "zoom_in",
@@ -232,7 +241,7 @@
    "w": 30,
    "h": 30,
    "hidden": false,
-   "order": 25
+   "order": 26
   },
   {
    "ref": "zoom_out",
@@ -241,7 +250,7 @@
    "w": 30,
    "h": 30,
    "hidden": false,
-   "order": 26
+   "order": 27
   },
   {
    "ref": "reset",
@@ -250,7 +259,7 @@
    "w": 92,
    "h": 30,
    "hidden": true,
-   "order": 27
+   "order": 28
   },
   {
    "ref": "undo",
@@ -259,7 +268,7 @@
    "w": 50,
    "h": 30,
    "hidden": true,
-   "order": 28
+   "order": 29
   },
   {
    "ref": "redo",
@@ -268,7 +277,7 @@
    "w": 50,
    "h": 30,
    "hidden": true,
-   "order": 29
+   "order": 30
   },
   {
    "ref": "export",
@@ -277,7 +286,7 @@
    "w": 100,
    "h": 30,
    "hidden": true,
-   "order": 30
+   "order": 31
   },
   {
    "ref": "legend",
@@ -286,7 +295,7 @@
    "w": 160,
    "h": 96,
    "hidden": false,
-   "order": 31
+   "order": 32
   },
   {
    "ref": "top_toggle",
@@ -295,7 +304,7 @@
    "w": 48,
    "h": 16,
    "hidden": false,
-   "order": 32
+   "order": 33
   },
   {
    "ref": "toggle_left",
@@ -304,7 +313,7 @@
    "w": 16,
    "h": 48,
    "hidden": false,
-   "order": 33
+   "order": 34
   },
   {
    "ref": "toggle_right",
@@ -313,7 +322,7 @@
    "w": 16,
    "h": 48,
    "hidden": false,
-   "order": 34
+   "order": 35
   },
   {
    "ref": "board_btn",
@@ -322,7 +331,7 @@
    "w": 48,
    "h": 16,
    "hidden": false,
-   "order": 35
+   "order": 36
   },
   {
    "ref": "board_drawer",
@@ -331,7 +340,7 @@
    "w": 590,
    "h": 347.75,
    "hidden": true,
-   "order": 36
+   "order": 37
   },
   {
    "ref": "board_select",
@@ -340,7 +349,7 @@
    "w": 275,
    "h": 26,
    "hidden": true,
-   "order": 37
+   "order": 38
   },
   {
    "ref": "tab_timeline",
@@ -349,7 +358,7 @@
    "w": 66,
    "h": 30,
    "hidden": true,
-   "order": 38
+   "order": 39
   },
   {
    "ref": "tab_kanban",
@@ -358,7 +367,7 @@
    "w": 62,
    "h": 30,
    "hidden": true,
-   "order": 39
+   "order": 40
   },
   {
    "ref": "tab_list",
@@ -367,7 +376,7 @@
    "w": 40,
    "h": 30,
    "hidden": true,
-   "order": 40
+   "order": 41
   },
   {
    "ref": "tab_dashboard",
@@ -376,7 +385,7 @@
    "w": 82,
    "h": 30,
    "hidden": true,
-   "order": 41
+   "order": 42
   },
   {
    "ref": "board_min",
@@ -385,7 +394,7 @@
    "w": 28,
    "h": 28,
    "hidden": true,
-   "order": 42
+   "order": 43
   },
   {
    "ref": "board_close",
@@ -394,7 +403,7 @@
    "w": 28,
    "h": 28,
    "hidden": true,
-   "order": 43
+   "order": 44
   },
   {
    "ref": "right_panel",
@@ -403,7 +412,7 @@
    "w": 420,
    "h": 756,
    "hidden": false,
-   "order": 44
+   "order": 45
   },
   {
    "ref": "grip_right",
@@ -412,7 +421,7 @@
    "w": 6,
    "h": 756,
    "hidden": false,
-   "order": 45
+   "order": 46
   }
  ],
  "1440x900": [
@@ -534,13 +543,22 @@
    "order": 12
   },
   {
+   "ref": "set_report",
+   "x": 1045,
+   "y": 422.5,
+   "w": 374,
+   "h": 48,
+   "hidden": true,
+   "order": 13
+  },
+  {
    "ref": "left_panel",
    "x": 0,
    "y": 44,
    "w": 270,
    "h": 856,
    "hidden": false,
-   "order": 13
+   "order": 14
   },
   {
    "ref": "tab_arch",
@@ -549,7 +567,7 @@
    "w": 135,
    "h": 38,
    "hidden": false,
-   "order": 14
+   "order": 15
   },
   {
    "ref": "tab_files",
@@ -558,7 +576,7 @@
    "w": 135,
    "h": 38,
    "hidden": false,
-   "order": 15
+   "order": 16
   },
   {
    "ref": "grip_left",
@@ -567,7 +585,7 @@
    "w": 6,
    "h": 856,
    "hidden": false,
-   "order": 16
+   "order": 17
   },
   {
    "ref": "map",
@@ -576,7 +594,7 @@
    "w": 750,
    "h": 462.25,
    "hidden": false,
-   "order": 17
+   "order": 18
   },
   {
    "ref": "hud",
@@ -585,7 +603,7 @@
    "w": 104,
    "h": 25,
    "hidden": false,
-   "order": 18
+   "order": 19
   },
   {
    "ref": "hud",
@@ -594,7 +612,7 @@
    "w": 268,
    "h": 70,
    "hidden": false,
-   "order": 19
+   "order": 20
   },
   {
    "ref": "camera",
@@ -603,7 +621,7 @@
    "w": 370,
    "h": 66,
    "hidden": false,
-   "order": 20
+   "order": 21
   },
   {
    "ref": "up",
@@ -612,7 +630,7 @@
    "w": 52,
    "h": 30,
    "hidden": false,
-   "order": 21
+   "order": 22
   },
   {
    "ref": "fit",
@@ -621,7 +639,7 @@
    "w": 36,
    "h": 30,
    "hidden": false,
-   "order": 22
+   "order": 23
   },
   {
    "ref": "auto",
@@ -630,7 +648,7 @@
    "w": 80,
    "h": 30,
    "hidden": false,
-   "order": 23
+   "order": 24
   },
   {
    "ref": "edit",
@@ -639,7 +657,7 @@
    "w": 84,
    "h": 30,
    "hidden": false,
-   "order": 24
+   "order": 25
   },
   {
    "ref": "zoom_in",
@@ -648,7 +666,7 @@
    "w": 30,
    "h": 30,
    "hidden": false,
-   "order": 25
+   "order": 26
   },
   {
    "ref": "zoom_out",
@@ -657,7 +675,7 @@
    "w": 30,
    "h": 30,
    "hidden": false,
-   "order": 26
+   "order": 27
   },
   {
    "ref": "reset",
@@ -666,7 +684,7 @@
    "w": 92,
    "h": 30,
    "hidden": true,
-   "order": 27
+   "order": 28
   },
   {
    "ref": "undo",
@@ -675,7 +693,7 @@
    "w": 50,
    "h": 30,
    "hidden": true,
-   "order": 28
+   "order": 29
   },
   {
    "ref": "redo",
@@ -684,7 +702,7 @@
    "w": 50,
    "h": 30,
    "hidden": true,
-   "order": 29
+   "order": 30
   },
   {
    "ref": "export",
@@ -693,7 +711,7 @@
    "w": 100,
    "h": 30,
    "hidden": true,
-   "order": 30
+   "order": 31
   },
   {
    "ref": "legend",
@@ -702,7 +720,7 @@
    "w": 160,
    "h": 96,
    "hidden": false,
-   "order": 31
+   "order": 32
   },
   {
    "ref": "top_toggle",
@@ -711,7 +729,7 @@
    "w": 48,
    "h": 16,
    "hidden": false,
-   "order": 32
+   "order": 33
   },
   {
    "ref": "toggle_left",
@@ -720,7 +738,7 @@
    "w": 16,
    "h": 48,
    "hidden": false,
-   "order": 33
+   "order": 34
   },
   {
    "ref": "toggle_right",
@@ -729,7 +747,7 @@
    "w": 16,
    "h": 48,
    "hidden": false,
-   "order": 34
+   "order": 35
   },
   {
    "ref": "board_btn",
@@ -738,7 +756,7 @@
    "w": 48,
    "h": 16,
    "hidden": false,
-   "order": 35
+   "order": 36
   },
   {
    "ref": "board_drawer",
@@ -747,7 +765,7 @@
    "w": 750,
    "h": 393.75,
    "hidden": true,
-   "order": 36
+   "order": 37
   },
   {
    "ref": "board_select",
@@ -756,7 +774,7 @@
    "w": 275,
    "h": 26,
    "hidden": true,
-   "order": 37
+   "order": 38
   },
   {
    "ref": "tab_timeline",
@@ -765,7 +783,7 @@
    "w": 66,
    "h": 30,
    "hidden": true,
-   "order": 38
+   "order": 39
   },
   {
    "ref": "tab_kanban",
@@ -774,7 +792,7 @@
    "w": 62,
    "h": 30,
    "hidden": true,
-   "order": 39
+   "order": 40
   },
   {
    "ref": "tab_list",
@@ -783,7 +801,7 @@
    "w": 40,
    "h": 30,
    "hidden": true,
-   "order": 40
+   "order": 41
   },
   {
    "ref": "tab_dashboard",
@@ -792,7 +810,7 @@
    "w": 82,
    "h": 30,
    "hidden": true,
-   "order": 41
+   "order": 42
   },
   {
    "ref": "board_min",
@@ -801,7 +819,7 @@
    "w": 28,
    "h": 28,
    "hidden": true,
-   "order": 42
+   "order": 43
   },
   {
    "ref": "board_close",
@@ -810,7 +828,7 @@
    "w": 28,
    "h": 28,
    "hidden": true,
-   "order": 43
+   "order": 44
   },
   {
    "ref": "right_panel",
@@ -819,7 +837,7 @@
    "w": 420,
    "h": 856,
    "hidden": false,
-   "order": 44
+   "order": 45
   },
   {
    "ref": "grip_right",
@@ -828,7 +846,7 @@
    "w": 6,
    "h": 856,
    "hidden": false,
-   "order": 45
+   "order": 46
   }
  ]
 }

@@ -254,6 +254,18 @@ describe('config', () => {
       expect(() => loadConfig(tempDir)).toThrow(/C4PM_VIEW_ON_COMMIT/);
     });
 
+    it.each(['VIEW_ON_COMMIT', 'LAYERS_SKIP'])('b1109: bad C4MP_%s names C4MP_, bad C4PM_%s names C4PM_', (n) => {
+      try {
+        process.env['C4MP_' + n] = 'maybe';
+        expect(() => loadConfig(tempDir)).toThrow(new RegExp(`env: C4MP_${n} must`));
+        delete process.env['C4MP_' + n];
+        process.env['C4PM_' + n] = 'maybe';
+        expect(() => loadConfig(tempDir)).toThrow(new RegExp(`env: C4PM_${n} must`));
+      } finally {
+        delete process.env['C4MP_' + n];
+      }
+    });
+
     it('non-boolean viewOnCommit in file throws naming the file', () => {
       writeNew({ viewOnCommit: 'yes' });
       expect(() => loadConfig(tempDir, undefined, { configPath: newPath() })).toThrow(
@@ -387,6 +399,24 @@ describe('config', () => {
       useInput('﻿' + JSON.stringify({ ignore: ['web'] }, null, 2));
       expect(fs.readFileSync(path.join(tempDir, CONFIG_FILE))[0]).toBe(0xef);
       expect(loadConfig(tempDir).ignore).toEqual(['web']);
+    });
+
+    it.each([
+      ['array', '[1, 2]', /c4mprc\.json: the config must be a JSON object, found an array/],
+      ['string', '"hello"', /c4mprc\.json: the config must be a JSON object, found string "hello"/],
+      ['null', 'null', /c4mprc\.json: the config must be a JSON object, found null/],
+      ['number', '5', /c4mprc\.json: the config must be a JSON object, found number 5/],
+    ])('b1108: a top-level %s is refused naming the file', (_name, text, message) => {
+      useInput(text);
+      expect(() => loadConfig(tempDir)).toThrow(message);
+      fs.writeFileSync(path.join(tempDir, CONFIG_FILE), '{}');
+      expect(() => loadConfig(tempDir)).not.toThrow();
+    });
+
+    it('b1108: a config path that is a folder is refused naming the path, without raw errno text', () => {
+      fs.mkdirSync(path.join(tempDir, CONFIG_FILE));
+      expect(() => loadConfig(tempDir)).toThrow(/c4mprc\.json is a folder, not a config file/);
+      expect(() => loadConfig(tempDir)).not.toThrow(/EISDIR/);
     });
 
     it('b744: an empty language list is refused like an unknown language', () => {

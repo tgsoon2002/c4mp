@@ -47,7 +47,8 @@
     "src/storage": "L2",
     "src/structure": "L1",
     "src/util": "L0",
-    "src/view": "L2"
+    "src/view": "L2",
+    "src/webNames": "L1"
   },
   "files": {
     "src/assets.ts": "L0",
@@ -74,6 +75,7 @@
     "src/hookRun.ts": "L4",
     "src/hooks.ts": "L4",
     "src/selfInstall.ts": "L4",
+    "src/selfUpdate.ts": "L4",
     "src/cliHelp.ts": "L4",
     "src/index.ts": "L4",
     "src/queryCli.ts": "L4",

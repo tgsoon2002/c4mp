@@ -12,6 +12,17 @@ import { TOOL_VERSION } from '../constants';
 import { runInstall, runUninstall } from '../selfInstall';
 import type { InstallEnv, InstallOptions } from '../selfInstall';
 
+/** b1320: ask one yes/no question on the terminal (shared by install and update). */
+export function askYesNo(question: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(question, answer => {
+      rl.close();
+      resolve(/^y(es)?$/i.test(answer.trim()));
+    });
+  });
+}
+
 function realEnv(): InstallEnv {
   return {
     platform: process.platform,
@@ -22,14 +33,7 @@ function realEnv(): InstallEnv {
     env: process.env,
     isTTY: Boolean(process.stdin.isTTY),
     version: TOOL_VERSION.split('@')[1],
-    ask: question =>
-      new Promise(resolve => {
-        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-        rl.question(question, answer => {
-          rl.close();
-          resolve(/^y(es)?$/i.test(answer.trim()));
-        });
-      }),
+    ask: askYesNo,
     prompt: question =>
       new Promise(resolve => {
         const rl = readline.createInterface({ input: process.stdin, output: process.stdout });

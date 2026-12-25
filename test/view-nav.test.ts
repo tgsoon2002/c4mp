@@ -178,7 +178,8 @@ describe('navColumns', () => {
     const nav = buildNav(parsePlan(planDir, listC4Files(planDir)))!;
     const cols: string[][] = [];
     nav.groups.flatMap(g => g.entries).filter(e => e.kind === 'screen').forEach(e => { (cols[e.column!] = cols[e.column!] || []).push(e.fqn); });
-    expect(cols).toEqual([['c4mp.c4mp.map_page'], ['c4mp.c4mp.io_view', 'c4mp.c4mp.own_window']]);
+    // the lite web page (c4mp_web) is a second system in the plan: lite_form opens lite_map, so it adds a screen to each column
+    expect(cols).toEqual([['c4mp.c4mp.map_page', 'c4mp_web.web.lite_form'], ['c4mp.c4mp.io_view', 'c4mp.c4mp.own_window', 'c4mp_web.web.lite_map']]);
   });
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "@c4mp/lang-cpp",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "apiVersion": 1,
   "engines": {
     "c4mp": ">=0.11.0"

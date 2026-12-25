@@ -124,7 +124,7 @@
           const first = title.split(' ')[0];
           if (first.toUpperCase() === m.toUpperCase()) title = title.slice(first.length).replace(/^\s+/, '');
           ctx.font = `700 ${fs * 0.78}px ${dc.font}`;
-          const pw = ctx.measureText(m).width + 10 * cam.s * KB * 0.6 + 6, ph = fs * 1.15;
+          const pw = dc.measure(m) + 10 * cam.s * KB * 0.6 + 6, ph = fs * 1.15;
           ctx.fillStyle = mc || C.screen; dc.rr(x, cy - ph / 2, pw, ph, ph / 3); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(m, x + pw / 2, cy + 0.5);
           x += pw + 5 * cam.s * KB * 0.6 + 3; ctx.textAlign = 'left'; ctx.font = `700 ${fs}px ${dc.font}`;

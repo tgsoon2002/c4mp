@@ -84,8 +84,22 @@ describe('b893: prefers-reduced-motion: the camera jumps, a region opens at once
     const r = dive(false);
     expect(r.afterCall).toEqual(r.before);
     expect(r.w.C4PM_CAM.reduceMotion()).toBe(false);
+    r.map.still = false;   // b1248: an idle map (still) returns the mid value
     const p = [0, 300, 1234].map(t => r.w.C4PM_CAM.pulse(t));
     expect(new Set(p).size).toBe(3);
     p.forEach(v => { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1); });
+  });
+
+  it('b1248: an idle (still) map returns the mid value 0.5 and marks a glow drawn; reduced motion stays 1 and marks none', () => {
+    const r = dive(false);
+    r.map.still = true;
+    r.map.pulsed = false;
+    expect([0, 300, 1234].map(t => r.w.C4PM_CAM.pulse(t))).toEqual([0.5, 0.5, 0.5]);
+    expect(r.map.pulsed).toBe(true);
+    const rm = dive(true);
+    rm.map.still = true;
+    rm.map.pulsed = false;
+    expect(rm.w.C4PM_CAM.pulse(300)).toBe(1);
+    expect(rm.map.pulsed).toBe(false);
   });
 });

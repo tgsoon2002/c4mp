@@ -64,6 +64,16 @@ describe('parseBoard: structure issues (item or board dropped, rest kept)', () =
     expect(r.data!.boards[1].items.map(i => i.id)).toEqual(['b2']);
     expect(r.issues).toHaveLength(1);
     expect(r.issues[0].message).toMatch(/^boards\[1\]\.items\[0\]:.*unique across the file/);
+    expect(r.duplicates).toEqual([
+      { id: 'b1', keptBoard: 'a', keptTitle: 'T b1', skippedBoard: 'c', skippedTitle: 'T b1', issue: r.issues[0].message },
+    ]);
+  });
+
+  it('an item id repeated in the same board: one duplicate entry; a clean file has none', () => {
+    const r = parseBoard(file([board('a', [item('b1'), item('b1', { title: 'Second' })])]));
+    expect(r.duplicates).toMatchObject([{ id: 'b1', keptBoard: 'a', skippedBoard: 'a', skippedTitle: 'Second' }]);
+    expect(parseBoard(file([board('a', [item('b1')])])).duplicates).toEqual([]);
+    expect(parseBoard('{ nope').duplicates).toEqual([]);
   });
 
   it.each([

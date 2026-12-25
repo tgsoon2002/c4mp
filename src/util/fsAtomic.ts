@@ -13,7 +13,7 @@ import { isAlive } from './fileLock';
  * (`cannot write <file>: permission denied`) and left unchanged, as the plan write gate does; before, the rename
  * replaced it silently.
  */
-export function writeAtomic(file: string, text: string, opts: { mode?: number } = {}): void {
+export function writeAtomic(file: string, text: string | Uint8Array, opts: { mode?: number } = {}): void {
   let target = file;
   let mode: number | undefined;
   try {

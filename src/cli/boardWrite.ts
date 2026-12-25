@@ -1,6 +1,6 @@
 /**
- * P18-PB4: `c4mp board remove|move|create|rename|archive|unarchive|delete|group add|group remove|group order` (create b220, rename b687; archive,
- * unarchive, delete b443). Every write goes through Board editing
+ * P18-PB4: `c4mp board remove|move|create|rename|renumber|archive|unarchive|delete|group add|group remove|group order` (create b220, rename b687; archive,
+ * unarchive, delete b443; renumber b1321). Every write goes through Board editing
  * (src/services/boardEdit.ts, b473) and its guarded board writer (write.ts: dry run unless --yes, refuses when the file changed since it was read, atomic, the whole
  * file re-parsed after the write and rolled back on error, only `.c4mp/.../board.json`) and through the pure
  * operations of ops.ts (which refuse a result that adds a `board-*` warning). `runBoardWrite` (on runGuardedWrite, common.ts) is shared with the
@@ -12,7 +12,7 @@ import { addExamples, addRepo } from '../cliHelp';
 import { emitFailure, runGuardedWrite } from './common';
 import { COMMIT_FLAGS, COMMIT_TEXT } from './boardCommit';
 import type { Opts } from './common';
-import { addBoardGroup, archiveRepoBoard, createRepoBoard, deleteRepoBoard, moveBoardItem, orderBoardGroups, removeBoardGroup, removeBoardItem, renameRepoBoard, renameRepoDocs } from '../services/boardEdit';
+import { addBoardGroup, archiveRepoBoard, createRepoBoard, deleteRepoBoard, moveBoardItem, orderBoardGroups, removeBoardGroup, removeBoardItem, renameRepoBoard, renameRepoDocs, renumberRepoItem } from '../services/boardEdit';
 import type { BoardOpOutcome } from '../services/boardEdit';
 
 // The failure printer lives in common.ts (T5a); old imports from here keep working.
@@ -92,6 +92,16 @@ export function registerBoardWrite(board: Command): void {
       setExit(runBoardWrite(opts, 'board rename', (repo, yes) => renameRepoBoard(repo, boardId, { id: typeof opts.id === 'string' ? opts.id : undefined, name }, yes), boardId));
     });
   addExamples(renameCmd, ['c4mp board rename polishing "Polishing" --repo .', 'c4mp board rename sprint-s12 --id sprint-s13 --repo . --yes']);
+
+  const renumberCmd = addRepo(board.command('renumber <id> [new-id]'))   // b1321
+    .description('Give an item a new id (the next free one when new-id is left out); its children (parent) and dependents (dependsOn) follow. Mentions of the old id in titles, descriptions and outcomes are listed, not changed. After a merge left two items with one id (check: board-duplicate-id), --board names the board whose copy changes. Sets updated. Prints the change (dry run) and writes only with --yes')
+    .option('--board <id>', 'only for a board.json that uses the id twice: the board whose copy gets the new id (default: the later copy)')
+    .option(yesOpt, yesText)
+    .option('--json', jsonText)
+    .option(COMMIT_FLAGS, COMMIT_TEXT)
+    .action((id: string, newId: string | undefined, opts: Opts) =>
+      setExit(runBoardWrite(opts, 'board renumber', (repo, yes) => renumberRepoItem(repo, id, newId, { board: boardOpt(opts) }, yes), `${id}${newId ? ' ' + newId : ''}`)));
+  addExamples(renumberCmd, ['c4mp board renumber b1316 --repo .', 'c4mp board renumber b1316 b1330 --repo . --yes']);
 
   for (const archived of [true, false]) {   // b443
     const name = archived ? 'archive' : 'unarchive';

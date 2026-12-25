@@ -132,7 +132,7 @@ describe('b407: board writes run no git', () => {
     expect(fs.readFileSync(callLog, 'utf8')).toBe('');
     expect(readJson(file).boards[0].items[0].links).toEqual([UID_API]);
     // control: the fake git is the one the CLI would run (a command that needs git info logs calls)
-    runCli(['history', 'src/architecture.c4', '--repo', repo], { env, timeout: SPAWN_TIMEOUT_MS });
+    runCli(['history', '--repo', repo], { env, timeout: SPAWN_TIMEOUT_MS });
     expect(fs.readFileSync(callLog, 'utf8')).not.toBe('');
   }, SPAWN_TIMEOUT_MS * 3);
 });

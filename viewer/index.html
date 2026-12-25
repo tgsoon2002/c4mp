@@ -79,6 +79,7 @@ Esc: clear the selection</div>
       <div id="panel-col">
         <div id="panel"></div>
       </div>
+      <button id="sheet-close" type="button" aria-label="Close the panel" title="Close the panel">&times;</button>   <!-- b1315: a phone only (style.css): shuts the open side sheet; hidden otherwise -->
     </div>
   </div>
 
@@ -105,21 +106,120 @@ Esc: clear the selection</div>
       btn.innerHTML = (side === 'left') === collapsed ? '&#8250;' : '&#8249;';
     }
     var KEYS = { left: 'c4mp.leftCollapsed', right: 'c4mp.rightCollapsed' };
-    // Cmd/Ctrl+click on a c-item or b-item opens the right panel through this (window.C4PM_SIDE.reveal(event)).
+    // b1315: a phone (the 700px of style.css): the panels are sheets over the map, shut at the start, one open at a time, and
+    // their state is not kept (a sheet left open would cover the map on the next visit; it would also hide it on a desktop window).
+    // b1319: the lite page (window.C4MP_LITE, set by WebLite/src/boot.ts before the viewer starts; the serve and view pages never set it).
+    // Only the lite page has the phone sheets of b1315; the serve and view pages keep the side panels as before.
+    // On the lite page the right panel is a preview sheet at the bottom on every width: shut at the start, never kept, opened by a double tap.
+    var lite = window.C4MP_LITE === true;
+    function phone() { return lite && !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
+    function sheetSide(side) { return phone() || (lite && side === 'right'); }
+    function setSide(side, collapsed) {
+      apply(side, collapsed);
+      if (phone()) { if (!collapsed) apply(side === 'left' ? 'right' : 'left', true); } else if (!sheetSide(side)) write(KEYS[side], collapsed);
+    }
+    // Cmd/Ctrl+click on a c-item or b-item opens the right panel through this (window.C4PM_SIDE.reveal(event)); a tap does it on a phone.
+    // Lite: a click only selects (reveal does nothing); a double click or tap calls preview(), which opens the sheet.
     window.C4PM_SIDE = {
-      show: function (side) { apply(side, false); write(KEYS[side], false); },
-      reveal: function (ev) { if (ev && (ev.metaKey || ev.ctrlKey)) this.show('right'); }
+      show: function (side) { setSide(side, false); },
+      reveal: function (ev) { if (!lite && ev && (ev.metaKey || ev.ctrlKey || phone())) this.show('right'); },
+      preview: function () { if (lite && window.C4PM_SHEET) window.C4PM_SHEET.open(); }
     };
     ['left', 'right'].forEach(function (side) {
       var key = KEYS[side];
-      apply(side, read(key));
+      apply(side, sheetSide(side) ? true : read(key));
       var btn = document.getElementById('toggle-' + side);
       if (btn) btn.addEventListener('click', function () {
-        var on = !main.classList.contains(side + '-collapsed');
-        apply(side, on);
-        write(key, on);
+        setSide(side, !main.classList.contains(side + '-collapsed'));
       });
     });
+    var shut = document.getElementById('sheet-close');
+    if (shut) shut.addEventListener('click', function () { apply('left', true); apply('right', true); });
+    // b1319 (lite only): the preview sheet = #panel-col as a bottom sheet. A double tap on a c-item or a b-item opens it at 1/3 of
+    // the screen; its top strip is dragged up for the full height, down to close (a tap on the strip toggles 1/3 and full); Esc closes it.
+    // "Zoom in" (children only) opens the selected box on the map. The sheet shows what the right panel shows: panel.js fills #panel.
+    function buildSheet() {
+      if (window.C4PM_SHEET) return;
+      var col = document.getElementById('panel-col');
+      if (!col) return;
+      var head = document.createElement('div');
+      head.id = 'sheet-head';
+      var grip = document.createElement('div');
+      grip.id = 'sheet-grip';
+      grip.setAttribute('role', 'separator');
+      grip.setAttribute('aria-orientation', 'horizontal');
+      grip.setAttribute('aria-label', 'Preview: drag up for the full view, down to close');
+      grip.setAttribute('tabindex', '0');
+      var zoom = document.createElement('button');
+      zoom.id = 'sheet-zoom'; zoom.type = 'button'; zoom.textContent = 'Zoom in'; zoom.hidden = true;
+      zoom.title = 'Open this box on the map';
+      var x = document.createElement('button');
+      x.id = 'sheet-x'; x.type = 'button'; x.textContent = '×';
+      x.setAttribute('aria-label', 'Close the preview'); x.title = 'Close the preview';
+      head.appendChild(grip); head.appendChild(zoom); head.appendChild(x);
+      col.insertBefore(head, col.firstChild);
+      function isOpen() { return !main.classList.contains('right-collapsed'); }
+      function vh() { return window.innerHeight || document.documentElement.clientHeight || 700; }
+      function fullH() { var h = document.getElementById('header'); return vh() - (h && h.offsetHeight ? h.offsetHeight : 48) - 4; }
+      function setH(px) { col.style.setProperty('--sheet-h', Math.round(Math.max(96, Math.min(fullH(), px))) + 'px'); }
+      function close() { apply('right', true); }
+      function selectedBox() {
+        var B = window.C4PM_BOARD, M = window.C4PM_MAP;
+        if (!M || (B && B.selectedId && B.selectedId())) return null;
+        var id = M.selectedId && M.selectedId(), n = id && M.nodeById ? M.nodeById(id) : null;
+        return n && n.children && n.children.length ? n : null;
+      }
+      function sync() { zoom.hidden = !selectedBox(); }
+      var hooked = false;
+      function open() {
+        if (!isOpen()) { setH(vh() / 3); setSide('right', false); }
+        if (!hooked && window.C4PM_MAP && window.C4PM_MAP.onSelect) { hooked = true; window.C4PM_MAP.onSelect(sync); }
+        sync();
+      }
+      zoom.addEventListener('click', function () {
+        var n = selectedBox();
+        if (n && window.C4PM_MAP.flyTo) window.C4PM_MAP.flyTo(n.id);
+        close();
+      });
+      x.addEventListener('click', close);
+      document.addEventListener('keydown', function (e) { if (e && e.key === 'Escape' && isOpen()) close(); });
+      var y0 = null, h0 = 0, moved = 0;
+      function toggleFull() { setH(col.getBoundingClientRect().height > vh() / 3 + 20 ? vh() / 3 : fullH()); }
+      head.addEventListener('pointerdown', function (e) {
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+        y0 = e.clientY; h0 = col.getBoundingClientRect().height; moved = 0;
+        try { head.setPointerCapture(e.pointerId); } catch (err) {}
+        if (e.preventDefault) e.preventDefault();
+      });
+      head.addEventListener('pointermove', function (e) {
+        if (y0 === null) return;
+        moved = Math.max(moved, Math.abs(y0 - e.clientY));
+        if (moved >= 6) setH(h0 + (y0 - e.clientY));
+      });
+      function end(e) {
+        if (y0 === null) return;
+        y0 = null;
+        if (moved < 6) { toggleFull(); return; }
+        var h = col.getBoundingClientRect().height;
+        if (h < vh() * 0.2) close(); else if (h > vh() * 0.62) setH(fullH()); else setH(vh() / 3);
+      }
+      head.addEventListener('pointerup', end);
+      head.addEventListener('pointercancel', function () { y0 = null; });
+      grip.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { if (e.preventDefault) e.preventDefault(); toggleFull(); }
+      });
+      window.C4PM_SHEET = { open: open, close: close, isOpen: isOpen };
+    }
+    if (lite) buildSheet();
+    // The web page's own script comes AFTER this block in the same page, so it cannot set window.C4MP_LITE in time: it calls this first
+    // (WebLite/src/boot.ts startPage): the sheet is built, the right panel is shut, and on a phone the tree too.
+    window.C4PM_SIDE.enterLite = function () {
+      lite = true;
+      window.C4MP_LITE = true;
+      apply('right', true);
+      if (phone()) apply('left', true);
+      buildSheet();
+    };
     // b269: drag a grip to resize a side panel. Width lives in --left-w / --right-w on #root (CSS default when unset),
     // is clamped, and is stored in c4mp.leftWidth / c4mp.rightWidth. Double-click a grip = back to the default.
     var root = document.getElementById('root');

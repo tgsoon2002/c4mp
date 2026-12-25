@@ -3,7 +3,7 @@ import * as path from 'path';
 import type { BoardFile, Plan, PlanFinding, ProjectPaths } from '../types';
 import { compareFindings } from '../c4/check';
 import { loadBoard } from './load';
-import { checkBoard, BOARD_FILE_ID } from './check';
+import { checkBoard, duplicateIdFindings, BOARD_FILE_ID } from './check';
 
 /**
  * The ONE entry point that loads and checks the board. Only `collectFindings` (src/check/collect.ts) calls it, so
@@ -19,12 +19,15 @@ export function boardForView(
   today: string,
 ): { data: BoardFile | null; findings: PlanFinding[] } {
   const loaded = loadBoard(project);
-  const findings: PlanFinding[] = [...loaded.issues, ...loaded.notes].map((i) => ({
+  // b1321: a duplicate item id is one critical finding naming both items, so its generic parse issue is dropped.
+  const dupIssues = new Set(loaded.duplicates.map((d) => d.issue));
+  const findings: PlanFinding[] = [...loaded.issues.filter((i) => !dupIssues.has(i.message)), ...loaded.notes].map((i) => ({
     severity: 'warning' as const,
     rule: 'board-parse',
     id: BOARD_FILE_ID,
     message: i.message,
   }));
+  findings.push(...duplicateIdFindings(loaded.duplicates));
   if (loaded.data) {
     // doc paths are repo-relative: relative to the folder that holds `.c4pm/` (the anchor, normally the git root),
     // which is NOT the scanned folder when a sub-folder such as `Project/` is scanned. A path found under either is

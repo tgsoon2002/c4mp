@@ -46,6 +46,7 @@ export interface FakeEl {
   height: number;
   appendChild(c: FakeEl): FakeEl;
   removeChild(c: FakeEl): void;
+  insertBefore(c: FakeEl, ref: FakeEl | null): FakeEl;
   setAttribute(k: string, v: string): void;
   getAttribute(k: string): string | undefined;
   removeAttribute(k: string): void;
@@ -97,7 +98,7 @@ export function fakeStyle(): Record<string, string> {
   return st;
 }
 
-export function makeElement(tag: string, fillTextLog: string[], strokeLog?: string[], pathLog?: PathCall[], opLog?: OpCall[]): FakeEl {
+export function makeElement(tag: string, fillTextLog: string[], strokeLog?: string[], pathLog?: PathCall[], opLog?: OpCall[], measureCount?: { n: number }): FakeEl {
   const listeners: Record<string, Array<(e: unknown) => void>> = {};
   const el: FakeEl = {
     tagName: tag.toUpperCase(),
@@ -135,6 +136,12 @@ export function makeElement(tag: string, fillTextLog: string[], strokeLog?: stri
     height: 800,
     appendChild(c: FakeEl) { el.children.push(c); c.parentNode = el; return c; },
     removeChild(c: FakeEl) { el.children = el.children.filter(x => x !== c); },
+    insertBefore(c: FakeEl, ref: FakeEl | null) {
+      const at = ref === null ? -1 : el.children.indexOf(ref);
+      if (at < 0) el.children.push(c); else el.children.splice(at, 0, c);
+      c.parentNode = el;
+      return c;
+    },
     setAttribute(k: string, v: string) { el.attrs[k] = v; if (k === 'id') el.id = v; },
     getAttribute(k: string) { return el.attrs[k]; },
     removeAttribute(k: string) { delete el.attrs[k]; },
@@ -157,7 +164,7 @@ export function makeElement(tag: string, fillTextLog: string[], strokeLog?: stri
       const state: Record<string, unknown> = {};
       return new Proxy(state, {
         get(target, prop: string) {
-          if (prop === 'measureText') return (s: string) => ({ width: String(s).length * 6 });
+          if (prop === 'measureText') return (s: string) => { if (measureCount) measureCount.n++; return { width: String(s).length * 6 }; };
           // a test may set its own ctx.fillText (C1 D2: to see where each text goes); else the text is logged
           if (prop === 'fillText') return typeof target.fillText === 'function' ? target.fillText : (s: string) => { fillTextLog.push(String(s)); };
           if (pathLog && (prop === 'moveTo' || prop === 'lineTo')) return (x: number, y: number) => { pathLog.push({ op: prop, x, y }); };
@@ -216,6 +223,10 @@ export interface HarnessResult {
   pathLog: PathCall[];
   opLog: OpCall[];
   frames: FrameQueue;
+  /** b1246 (D4): how many ctx.measureText calls the `#map` canvas got so far (`n`). */
+  measureCount: { n: number };
+  /** b1246 (D4): call every `document.fonts` listener of `type` (the page adds 'loadingdone'). */
+  fireFontsEvent(type: string): void;
   resizeObservers: Array<{ target?: unknown; cb: (entries: Array<{ target: unknown }>) => void }>;
   panel: FakeEl;
   search: FakeEl;
@@ -246,9 +257,11 @@ export function runViewerScripts(html: string, opts: HarnessOpts = {}): HarnessR
   const pathLog: PathCall[] = [];
   const opLog: OpCall[] = [];
   const frames = makeFrameQueue();
+  const measureCount = { n: 0 };
+  const fontListeners: Record<string, Array<(e: unknown) => void>> = {};
   const elementsById: Record<string, FakeEl> = {};
   for (const id of [...KNOWN_IDS, ...(opts.extraIds ?? [])]) {
-    const el = makeElement(id === 'map' ? 'canvas' : 'div', fillTextLog, id === 'map' ? strokeLog : undefined, id === 'map' ? pathLog : undefined, id === 'map' ? opLog : undefined);
+    const el = makeElement(id === 'map' ? 'canvas' : 'div', fillTextLog, id === 'map' ? strokeLog : undefined, id === 'map' ? pathLog : undefined, id === 'map' ? opLog : undefined, id === 'map' ? measureCount : undefined);
     el.id = id;
     elementsById[id] = el;
   }
@@ -283,6 +296,7 @@ export function runViewerScripts(html: string, opts: HarnessOpts = {}): HarnessR
     documentElement: makeElement('html', fillTextLog),
     body: makeElement('body', fillTextLog),
     readyState: opts.readyState ?? 'complete',
+    fonts: { addEventListener: (type: string, fn: (e: unknown) => void) => { (fontListeners[type] ??= []).push(fn); } },
   };
 
   // Every ResizeObserver map.js creates, so a test can fire its callback again after a size change.
@@ -351,6 +365,8 @@ export function runViewerScripts(html: string, opts: HarnessOpts = {}): HarnessR
     pathLog,
     opLog,
     frames,
+    measureCount,
+    fireFontsEvent: (type: string) => (fontListeners[type] ?? []).forEach(fn => fn({ type })),
     resizeObservers,
     panel: elementsById['panel'],
     search: elementsById['search'],

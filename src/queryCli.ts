@@ -24,11 +24,12 @@ import type { OutlineWith } from './query/outlineLinks';
 import { showTarget } from './query/show';
 import { searchContent } from './query/search';
 import { depsOf } from './query/deps';
-import { callersOf, callsOf } from './query/calls';
+import { callsOf } from './query/calls';
+import { callersAndUses, REF_KINDS, refsAnyOf, type RefSite } from './query/refs';
 import { planPath } from './query/planPath';
 import { shortestPath } from './query/shortestPath';
 import { registerPlanCommand } from './cli/planGroup';
-import { formatFind, formatOutline, formatShow, formatDeps, formatCalls, formatCallers, formatSearch, formatError, formatJson, formatPlanPath, formatShortestPath } from './query/format';
+import { formatFind, formatOutline, formatShow, formatDeps, formatCalls, formatCallers, formatRefs, formatSearch, formatError, formatJson, formatPlanPath, formatShortestPath } from './query/format';
 import { errorText } from './util/text';
 import { resetLogCache } from './log';
 
@@ -117,7 +118,7 @@ function withCommon(cmd: Command): Command {
  */
 function registerMcpCommand(program: Command, deps: QueryCliDeps): void {
   const mcpCmd = addScanOptions(addRepo(program.command('mcp')), ['lang', 'ignore', 'tests']).description(
-    'Serve the code-query tools (find, show, outline, deps, calls, callers, ...) to an AI client over MCP (stdio). ' +
+    'Serve the code-query tools (find, show, outline, deps, calls, callers, refs, ...) to an AI client over MCP (stdio). ' +
       'Read-only except sim_apply and sim_remove, which write only .c4mp/projects/<id>/sim/ and only with yes true. ' +
       'Reads JSON-RPC lines on stdin, answers on stdout, logs on stderr; ' +
       'stops when stdin closes. Start it from the client config, not by hand',
@@ -197,32 +198,43 @@ export function registerQueryCommands(program: Command, deps: QueryCliDeps): voi
 
   const searchCmd = withCommon(
     program
-      .command('search <text>')
+      .command('search <text> [more...]')
       .description(
-        'Search the text of the files (source, html, css, md, json, yaml, templates ...) for an error message or a UI label. ' +
+        'Search the text of the files (source, html, css, md, json, yaml, templates ...) for an error message or a UI label; ' +
+          'whole words (--word) and patterns (--regex) work. Extra texts after the first are OR (literal only). ' +
           'Literal and case-insensitive by default; each hit shows file, line, the line, the enclosing function and the owner. ' +
           'Skips binary files, files over 1 MB and ignored folders. Read-only: writes nothing. A text starting with - needs -- before it',
       ),
   )
     .option('--regex', 'treat the text as a regular expression (time budget 5 s, C4MP_REGEX_BUDGET_MS; over it the search fails)')
     .option('--case', 'case-sensitive')
+    .option(
+      '--word',
+      'whole-word match: edges must not be a letter, digit, _ or $ (or letters of other alphabets); when the text holds a -, - is a word character too, so ad-box does not match ad-box-large or my-ad-box; a leading or trailing - is not an edge to check, so ad- matches ad-top and not read-only; --word ad still finds ad in ad-box. Cannot be used with --regex',
+    )
     .option('--ext <list>', 'only these extensions, comma separated (e.g. .html,.css)')
-    .option('--max <n>', 'most hits to return (1-1000, default 50)')
-    .option('--context <n>', 'lines around each hit (0-10, default 0)')
-    .action((text: string, opts: Opts) =>
+    .option('--max <n>', 'most hits to return (1-1000, default 50; --count/--files still count every hit)')
+    .option('--context <n>', 'lines around each hit (0-10, default 0; not with --count or --files)')
+    .option('--count', 'one line per file with its number of matching lines, then the total (all of them, not cut by --max; not with --files or --context)')
+    .option('--files', 'file names only (JSON still {files:[{file,count}], total}; not with --count or --context)')
+    .action((text: string, more: string[], opts: Opts) =>
       runBaseQuery(
         opts,
         deps,
         (base) =>
           searchContent(base, {
             query: text,
+            any: more.length > 0 ? more : undefined,
             regex: opts.regex === true,
             caseSensitive: opts.case === true,
+            word: opts.word === true,
             ext: typeof opts.ext === 'string' ? opts.ext.split(',') : undefined,
             max: numberOpt(opts.max),
             context: numberOpt(opts.context),
+            count: opts.count === true,
+            files: opts.files === true,
           }),
-        formatSearch,
+        (r) => ('results' in r ? formatSearch(r) : formatSearch(r, opts.files === true)),
       ),
     );
 
@@ -302,9 +314,29 @@ export function registerQueryCommands(program: Command, deps: QueryCliDeps): voi
         'List the functions that call a function or method. Function is path#name, or a name found in one file. ' +
           'Traced calls only; "unresolved" counts untraced calls of the same name elsewhere (possible callers). ' +
           'Each caller once, at file:line:column of its first call site, "(also line:column, ...)" for its other sites. ' +
-          'Calls outside any named function belong to <module>. Read-only: writes nothing',
+          'Calls outside any named function belong to <module>. "also used without a call" counts the places that pass ' +
+          'the function as a value or export it; refs lists them. Read-only: writes nothing',
       ),
-  ).action((fn: string, opts: Opts) => runQuery(opts, deps, (ctx) => callersOf(ctx, fn), formatCallers));
+  ).action((fn: string, opts: Opts) => runQuery(opts, deps, (ctx) => callersAndUses(ctx, fn), formatCallers));
+
+  const refsCmd = withCommon(
+    program
+      .command('refs <name>')
+      .description(
+        'List every place a function, method, top-level value, class or type is defined, imported, called, used or ' +
+          'exported, also through re-exports. Name is path#name, or a name found in one file. Proven sites only in ' +
+          'the totals; "same name, not proven" lists untraced uses of the same name. Values, classes and types: ' +
+          'TypeScript/JavaScript and Python. Use refs before renaming; edit rename to rename. ' +
+          'A CSS class (.ad-box), id ("#main", quoted: a shell drops #...) or data- attribute ("[data-ad-id]") lists ' +
+          'its places in css/scss/less, html and templates, JSX and JS strings (classList, querySelector, dataset ...), ' +
+          'without a code scan; definition = a css selector; names built from parts are not proven. ' +
+          'Read-only: writes nothing',
+      ),
+  )
+    .option('--kind <kind>', `only this kind: ${REF_KINDS.join(', ')}`)
+    .action((name: string, opts: Opts) =>
+      runBaseQuery(opts, deps, (base) => refsAnyOf(base, name, { kind: opts.kind as RefSite['kind'] | undefined }), formatRefs),
+    );
 
   registerMcpCommand(program, deps);
   registerPlanPathCommand(program, deps);
@@ -319,6 +351,8 @@ export function registerQueryCommands(program: Command, deps: QueryCliDeps): voi
   addExamples(searchCmd, [
     'c4mp search "Payment declined" --repo .     find an error message or label',
     'c4mp search "decl.*ed" --repo . --regex --ext .html,.ts',
+    'c4mp search ad-box --repo . --word           CSS-like names: not ad-box-large',
+    'c4mp search foo bar --repo . --count         several texts (OR), counts over all hits',
     'c4mp search Payment --repo . --case --context 2 --max 10',
     'c4mp search Payment --repo . --json',
   ]);
@@ -341,6 +375,14 @@ export function registerQueryCommands(program: Command, deps: QueryCliDeps): voi
   addExamples(callersCmd, [
     'c4mp callers src/orders.ts#createOrder --repo .',
     'c4mp callers createOrder --repo . --json',
+  ]);
+  addExamples(refsCmd, [
+    'c4mp refs src/orders.ts#createOrder --repo .',
+    'c4mp refs OrderStatus --repo . --kind type  a type or class: only its type positions',
+    'c4mp refs createOrder --repo . --json',
+    'c4mp refs .ad-box --repo .                 a CSS class',
+    'c4mp refs "#main" --repo .                 an id (quotes: a shell drops #...)',
+    'c4mp refs "[data-ad-id]" --repo .          a data- attribute, also dataset.adId',
   ]);
   addExamples(depsCmd, [
     'c4mp deps Api --repo .                      container: roll-up of its components',

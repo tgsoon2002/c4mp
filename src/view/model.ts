@@ -24,7 +24,7 @@ import { forEachNode, nodesBelow, subregionMembers } from './tree';
 import { buildNav } from './navModel';
 import { CONTEXT_ROOT_ID, localId, SYSTEM_ID_QUALIFIER, toId } from '../names';
 import { extractClaims, resolveOwnership, isClaimModePlan, claimMatches, SPECIFICITY } from '../c4/ownership';
-import { mapNodeToElement } from '../c4/applyLayout';
+import { mapNodeToElement, ownPlanSystem } from '../c4/applyLayout';
 import { UID_KEY } from '../util/uid';
 import { FOUNDATION_ROLE } from '../constants';
 import { actorHolding, containerFqnOf, containerLinkMatches, isOutsideElement, matchPlanComponents, ScannedContainerIndex, scannedContainerFor } from '../plan/standIn';
@@ -97,16 +97,21 @@ function attachSavedLayouts(root: ViewNode, plan: Plan, only?: (kind: ViewKind) 
  * gives its uid, so a link to that plan component resolves to the box that is drawn (P16-B17b).
  * b1194: folder mode passes `byLink` (containerLinkMatches): a scanned container gets the uid of the plan container linking its folder.
  */
-function attachUids(root: ViewNode, plan: Plan, standIns: Map<string, PlanElement> = new Map(), byLink?: ReadonlyMap<string, string>): void {
+function attachUids(root: ViewNode, plan: Plan, standIns: Map<string, PlanElement> = new Map(), byLink?: ReadonlyMap<string, string>, ownSystem: string | null = null): void {
   forEachNode(root, (n) => {
     if (isArchBox(n.kind) || isMapActor(n.kind)) {
       const m = mapNodeToElement(plan, planLookupId(n), n.kind, byLink);
-      const el = 'element' in m ? m.element : n.kind === 'component' ? standIns.get(n.id) : undefined;
+      // b1326: a scanned node never takes the uid of a container another plan system holds (actorHolding, the b921 rule);
+      // the node that is that container (same id: plan-only node, or its claim-mode node) keeps it.
+      const foreign = 'element' in m && n.id !== m.element.id && actorHolding(plan, m.element.id, ownSystem) !== null;
+      const el = foreign ? undefined : 'element' in m ? m.element : n.kind === 'component' ? standIns.get(n.id) : undefined;
       if (el) {
         const v = el.metadata?.[UID_KEY];
         if (typeof v === 'string' && v !== '') n.uid = v;
       } else if ('reason' in m) {
         log('view-model', 'uid skipped', { id: n.id, reason: m.reason });
+      } else if (foreign) {
+        log('view-model', 'uid skipped', { id: n.id, reason: 'held by another plan system' });
       }
     }
   });
@@ -156,8 +161,11 @@ function attachPlanBlocks(root: ViewNode, plan: Plan, planTexts: Map<string, str
  * B14, folder mode: a scanned component that stands for a plan component (attachPlanOnlyNodes) takes the plan's
  * title as `name`, its status/owner/sprint/priority/tags as `meta`, and its fqn as `planId`, so the plan's
  * words reach the map and a plan id finds the node. Runs after attachOrigins; `origin` stays 'scanned'.
+ * b921: a scanned container that stands for a plan container (same node -> element mapping as attachUids: exact id,
+ * localId, generated id, folder link `byLink`) takes the plan's title as `name` too, so a hand-written plan's 'API' is
+ * not drawn as the folder name 'Api'. Only the name: the container keeps its id and meta.
  */
-function attachStandInPlan(root: ViewNode, standIns: Map<string, PlanElement>): void {
+function attachStandInPlan(root: ViewNode, standIns: Map<string, PlanElement>, plan?: Plan, byLink?: ReadonlyMap<string, string>, ownSystem: string | null = null): void {
   forEachNode(root, (n) => {
     const el = n.kind === 'component' ? standIns.get(n.id) : undefined;
     if (el) {
@@ -166,6 +174,13 @@ function attachStandInPlan(root: ViewNode, standIns: Map<string, PlanElement>): 
       const meta = pickMeta(el.metadata);
       if (meta) n.meta = meta;
       log('view-model', 'stand-in plan data', { id: n.id, planId: el.id, meta });
+    } else if (plan && n.kind === 'container') {
+      const m = mapNodeToElement(plan, planLookupId(n), 'container', byLink);
+      // b837: a container held by another plan system (actorHolding, the one rule) is not ours: no title from it
+      if ('element' in m && m.element.title && actorHolding(plan, m.element.id, ownSystem) === null) {
+        n.name = m.element.title;
+        log('view-model', 'stand-in container title', { id: n.id, planId: m.element.id, title: m.element.title });
+      }
     }
   });
 }
@@ -716,18 +731,6 @@ function planSystemTitle(plan: Plan, systemId: string): string | null {
 }
 
 /**
- * b837: the fqn of the plan system our system is, by the same mapping as planSystemTitle (mapNodeToElement: the system id, or
- * the id of the element's title); null when none maps (none, or ambiguous). Every other plan system is outside at C1
- * (isOutsideElement); with null no plan system is outside (the map as before b837).
- */
-function ownPlanSystem(plan: Plan, systemId: string): string | null {
-  const m = mapNodeToElement(plan, systemId, 'system');
-  if ('element' in m) return m.element.id;
-  if (plan.elements.filter((e) => e.kind === 'system').length > 1) log('view-model', 'own plan system unknown: no other system is drawn', { id: systemId, reason: m.reason });
-  return null;
-}
-
-/**
  * Phase 26 (T26-10): with `tests`, the page shows the tests of each c-item (needs a snapshot built with calls of the test files).
  * W6 (b302): `wireframes` = the loaded wireframe files by screen fqn, passed to buildNav (the caller loads them).
  */
@@ -957,8 +960,8 @@ export function buildViewModel(
   else if (plan) attachSavedLayouts(rootNode, plan, (k) => k === 'subregion'); // SR2 (b457, Q6): folder mode, a subregion's saved frame
   if (claimMode && plan && planTexts) attachPlanBlocks(rootNode, plan, planTexts); // P13-T2b
   attachOrigins(rootNode, snapshot, claimMode && plan ? plan : null); // P14-T4a
-  if (plan) attachUids(rootNode, plan, standIns, byLink); // P14-T8 (any plan, not only claim mode); P16-B17b stand-ins; b1194 folder links
-  if (standIns) attachStandInPlan(rootNode, standIns); // B14: folder mode, the plan's title/status/id on the scanned node
+  if (plan) attachUids(rootNode, plan, standIns, byLink, ownSystem); // b1326 own-system guard; P14-T8 (any plan, not only claim mode); P16-B17b stand-ins; b1194 folder links
+  if (standIns) attachStandInPlan(rootNode, standIns, plan, byLink, ownSystem); // b921: container titles too // B14: folder mode, the plan's title/status/id on the scanned node
   if (plan) attachFoundation(rootNode, plan, model.edges, standIns); // b908
   if (opts.tests) {
     // Phase 26 (T26-10): the snapshot must carry the calls of the role-test files (runSnapshot collectCalls 'tests').

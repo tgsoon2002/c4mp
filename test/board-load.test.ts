@@ -28,13 +28,13 @@ describe('boardFileFor', () => {
 
 describe('loadBoard', () => {
   it('no project: all null', () => {
-    expect(loadBoard(null)).toEqual({ data: null, issues: [], notes: [], path: null });
+    expect(loadBoard(null)).toEqual({ data: null, issues: [], notes: [], duplicates: [], path: null });
   });
 
   it('project but no board file: all null and nothing is created', () => {
     const { repo, project } = projectRepo();
     const before = listing(repo);
-    expect(loadBoard(project)).toEqual({ data: null, issues: [], notes: [], path: null });
+    expect(loadBoard(project)).toEqual({ data: null, issues: [], notes: [], duplicates: [], path: null });
     expect(listing(repo)).toEqual(before);
   });
 

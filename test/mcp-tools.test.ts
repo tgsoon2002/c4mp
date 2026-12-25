@@ -32,13 +32,15 @@ function cliJson(args: string[], repo: string): string {
 }
 
 describe('tool registry', () => {
-  it('lists find, search, show, plan_show, outline, deps, calls, callers, view_path, check, status, plan_suggest_links, sim_list, sim_show, sim_apply, sim_remove with the required properties', () => {
+  it('lists find, search, show, plan_show, outline, deps, calls, callers, refs, view_path, check, status, plan_suggest_links, sim_list, sim_show, sim_apply, sim_remove with the required properties', () => {
     const tools = buildTools(fixture('sample'), {});
     expect(tools.map((t) => t.name)).toEqual([
-      'find', 'search', 'show', 'plan_show', 'outline', 'deps', 'calls', 'callers', 'view_path', 'check', 'status', 'plan_suggest_links',
+      'find', 'search', 'show', 'plan_show', 'outline', 'deps', 'calls', 'callers', 'refs', 'view_path', 'check', 'status', 'plan_suggest_links',
       'sim_list', 'sim_show', 'sim_apply', 'sim_remove',
     ]);
     const schema = (n: string): any => tools.find((t) => t.name === n)!.inputSchema;
+    expect(schema('refs').required).toEqual(['function']);
+    expect(schema('refs').properties.kind.enum).toEqual(['definition', 'import', 'call', 'use', 'type', 'export']);
     expect(schema('find').required).toEqual(['query']);
     expect(Object.keys(schema('find').properties)).toEqual(['query', 'kind', 'limit']);
     expect(schema('find').properties.kind.enum).toEqual(['function', 'class', 'method', 'type', 'test', 'value', 'file', 'record']);

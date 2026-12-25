@@ -12,6 +12,7 @@ const TOPICS: Record<string, string> = {
   c4: 'The .c4 plan format, claims, ownership, greenfield plans',
   ai: 'How an AI agent uses c4pm: commands, MCP tools, JSON shapes, rules',
   board: 'Boards: tasks, features, issues, bugs; the board commands and what makes a change refuse',
+  lite: 'C4MP Lite in the browser: what it reads, the GitHub token, the layout',
 };
 
 /**

@@ -10,7 +10,7 @@ import { boardDocProblem } from './docs';
 import { descriptionProblem, kindProblem, outcomeProblem, parseDocSpec, priorityProblem, sameDoc, sizeProblem, sprintProblem, statusProblem } from './fields';
 import { isValidTag } from '../tags';
 import { isBoardDate } from './dates';
-import { BOARD_ID_RE } from './parse';
+import { BOARD_ID_RE, parseBoard } from './parse';
 import { checkBoard, DEFAULT_GROUP_IDS } from './check';
 import { defaultGroups } from './view';
 import { timed } from '../log';
@@ -67,14 +67,18 @@ function gated(before: BoardFile, after: BoardFile, lines: string[], today: stri
 
 /** Item ids `b<n>` for `count` new items: n continues after the highest `b<number>` id in the WHOLE file (hand ids such as epic-1 are ignored). */
 export function mintItemIds(file: BoardFile, count: number): string[] {
-  let max = 0;
-  for (const board of file.boards) {
-    for (const item of board.items) {
-      const m = /^b(\d+)$/.exec(item.id);
-      if (m) max = Math.max(max, Number(m[1]));
-    }
-  }
+  const max = maxItemNumber(file.boards.flatMap((b) => b.items.map((i) => i.id)));
   return Array.from({ length: count }, (_, k) => `b${max + 1 + k}`);
+}
+
+/** b1321: the highest `b<number>` among `ids` (0 if none; hand ids such as epic-1 are ignored). Shared by mintItemIds and renumberDuplicateInRaw. */
+export function maxItemNumber(ids: Iterable<string>): number {
+  let max = 0;
+  for (const id of ids) {
+    const m = /^b(\d+)$/.exec(id);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max;
 }
 
 const LIST_CAP = 20;
@@ -310,6 +314,147 @@ export function renameBoard(file: BoardFile, boardId: string, to: { id?: string;
   if (lines.length === 0) return refuse(`board '${boardId}' already has that id and name, nothing changed`);
   lines.push(`  its ${board.items.length} item${board.items.length === 1 ? '' : 's'} keep their ids${board.archived ? ' (the board is archived)' : ''}`);
   return gated(file, next, lines, opts.today);
+}
+
+/**
+ * b1321: where `id` appears as a whole word in the free text of OTHER items (title, description, outcome). The word
+ * characters are `[A-Za-z0-9_-]`, so `b3` never matches `b30` or `sub-b3`. The item's own id is excluded. Pure; no regex built
+ * from the id (it is compared by walking the text), so a hand id with regex characters is safe.
+ */
+export function itemIdMentions(file: BoardFile, id: string): { itemId: string; field: string }[] {
+  const word = /[A-Za-z0-9_-]/;
+  const has = (text: string): boolean => {
+    for (let from = text.indexOf(id); from !== -1; from = text.indexOf(id, from + 1)) {
+      const before = from === 0 ? '' : text[from - 1];
+      const after = text[from + id.length] ?? '';
+      if (!(before && word.test(before)) && !(after && word.test(after))) return true;
+    }
+    return false;
+  };
+  const found: { itemId: string; field: string }[] = [];
+  if (id === '') return found;
+  for (const board of file.boards) {
+    for (const item of board.items) {
+      if (item.id === id) continue;
+      for (const field of ['title', 'description', 'outcome'] as const) {
+        const v = item[field];
+        if (typeof v === 'string' && has(v)) found.push({ itemId: item.id, field });
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * b1321: change the id of one item (`newId` omitted = the next free `b<number>` of the whole file) and every STRUCTURED
+ * reference to it: `parent` of its children (same board by construction) and `dependsOn` entries on any board (order kept).
+ * `updated` is set on the item and each changed item. Text mentions of the old id (title, description, outcome of other items)
+ * are only listed, never rewritten: after a clash a mention may mean either item. Refused: no such item, a new id that is
+ * not `b<...>` shaped or already an item, the same id. Result judged by `gated`.
+ */
+export function renumberItem(file: BoardFile, id: string, newId: string | undefined, opts: { today: string }): OpResult {
+  const next = clone(file);
+  const found = indexItems(next).get(id);
+  if (!found) return refuse(`no item '${id}'`);
+  const to = (newId ?? mintItemIds(next, 1)[0]).trim();
+  if (!BOARD_ID_RE.test(to)) return refuse(`'${to}' must match ${BOARD_ID_RE}`);
+  if (to === id) return refuse(`${id} and ${to} are the same id`);
+  if (indexItems(next).has(to)) return refuse(`'${to}' is already an item`);
+
+  found.item.id = to;
+  const lines = [`renumber ${id} -> ${to}  ${found.item.title}  (board '${found.board.id}')`];
+  const touched: BoardItem[] = [found.item];
+  for (const board of next.boards) {
+    for (const i of board.items) {
+      if (i === found.item) continue;
+      let changed = false;
+      if (i.parent === id) { i.parent = to; lines.push(`  ${i.id} parent: ${id} -> ${to}`); changed = true; }
+      if (i.dependsOn.includes(id)) { i.dependsOn = i.dependsOn.map((d) => (d === id ? to : d)); lines.push(`  ${i.id} dependsOn: ${id} -> ${to}`); changed = true; }
+      if (changed) touched.push(i);
+    }
+  }
+  const mentions = itemIdMentions(next, id);
+  for (const m of mentions.slice(0, LIST_CAP)) lines.push(`  ${m.itemId} ${m.field} mentions ${id}: not changed (check it by hand)`);
+  if (mentions.length > LIST_CAP) lines.push(`  ... and ${mentions.length - LIST_CAP} more mentions of ${id}`);
+  for (const t of touched) t.updated = opts.today;
+  lines.push(`  updated: ${opts.today} on ${touched.length} item${touched.length === 1 ? '' : 's'}`);
+  return gated(file, next, lines, opts.today);
+}
+
+/**
+ * b1321: repair the TEXT of a board.json that uses item id `id` twice (a clean git merge of two branches that each added an
+ * item to a different board). The strict parser has dropped the later copy before any op can see it, so this works on the raw
+ * JSON. Target = the LAST copy in `opts.board` (it must hold one), else the last copy of the file (the one readers ignore);
+ * never guessed otherwise. `newId` omitted = next free number over ALL raw ids. Rewritten: the target's `id`; in the target's board
+ * `parent` and `dependsOn` that name `id` (only when that board holds one copy: with two copies nothing is rewritten, a line says
+ * so). References from items of OTHER boards may mean either copy: listed as ambiguous, not changed. `updated` is set on the
+ * item and each changed item. Text mentions of `id` are listed. The result must parse with no issue (any other problem refuses).
+ */
+export function renumberDuplicateInRaw(
+  text: string, id: string, newId: string | undefined, opts: { today: string; board?: string },
+): { file: BoardFile; lines: string[] } | OpError {
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch (err) { return refuse(`board file is not valid JSON (${(err as Error).message})`); }
+  if (!isObj(raw) || !Array.isArray(raw.boards)) return refuse('board file must be a JSON object {"schemaVersion": 1, "boards": [...]}');
+
+  type RawItem = Record<string, unknown>;
+  const boards: { id: string; items: RawItem[] }[] = [];
+  const allIds = new Set<string>();
+  for (const b of raw.boards) {
+    const items = isObj(b) && Array.isArray(b.items) ? b.items.filter(isObj) as RawItem[] : [];
+    boards.push({ id: isObj(b) && typeof b.id === 'string' ? b.id.trim() : '', items });
+    for (const i of items) if (typeof i.id === 'string') allIds.add(i.id.trim());
+  }
+  const hit = (i: RawItem): boolean => typeof i.id === 'string' && i.id.trim() === id;
+  const copies: { bi: number; item: RawItem }[] = [];
+  boards.forEach((b, bi) => { for (const item of b.items) if (hit(item)) copies.push({ bi, item }); });
+  if (copies.length < 2) return refuse(`'${id}' is not used twice in this file; run it without --board`);
+
+  const pool = opts.board === undefined ? copies : copies.filter((c) => boards[c.bi].id === opts.board);
+  if (pool.length === 0) return refuse(`board '${opts.board}' has no item '${id}'`);
+  const target = pool[pool.length - 1];
+
+  const to = (newId ?? `b${maxItemNumber(allIds) + 1}`).trim();
+  if (!BOARD_ID_RE.test(to)) return refuse(`'${to}' must match ${BOARD_ID_RE}`);
+  if (to === id) return refuse(`${id} and ${to} are the same id`);
+  if (allIds.has(to)) return refuse(`'${to}' is already an item`);
+
+  const targetBoard = boards[target.bi];
+  const title = typeof target.item.title === 'string' ? target.item.title : '';
+  const lines = [`renumber ${id} -> ${to}  ${title}  (board '${targetBoard.id}')`];
+  target.item.id = to;
+  const touched: RawItem[] = [target.item];
+  const sameBoardCopies = copies.filter((c) => c.bi === target.bi).length;   // the renumbered copy counts here
+  if (sameBoardCopies > 1) {
+    lines.push(`  board '${targetBoard.id}' holds both copies of ${id}: no parent or dependsOn is rewritten (they may mean either copy; check them by hand)`);
+  }
+  boards.forEach((b, bi) => {
+    for (const i of b.items) {
+      if (i === target.item || typeof i.id !== 'string') continue;
+      const deps = Array.isArray(i.dependsOn) ? i.dependsOn : [];
+      const names = deps.includes(id);
+      if (bi !== target.bi) {
+        if (names) lines.push(`  ${i.id} (board '${b.id}') dependsOn ${id}: ambiguous after the clash, not changed`);
+        continue;
+      }
+      if (sameBoardCopies > 1) continue;
+      let changed = false;
+      if (i.parent === id) { i.parent = to; lines.push(`  ${i.id} parent: ${id} -> ${to}`); changed = true; }
+      if (names) { i.dependsOn = deps.map((d) => (d === id ? to : d)); lines.push(`  ${i.id} dependsOn: ${id} -> ${to}`); changed = true; }
+      if (changed) touched.push(i);
+    }
+  });
+  for (const t of touched) t.updated = opts.today;
+
+  const parsed = parseBoard(JSON.stringify(raw));
+  if (parsed.data === null || parsed.issues.length > 0) {
+    return refuse('the file has other problems besides the repeated id; fix them by hand first (nothing changed)', parsed.issues.map((i) => i.message));
+  }
+  const mentions = itemIdMentions(parsed.data, id);
+  for (const m of mentions.slice(0, LIST_CAP)) lines.push(`  ${m.itemId} ${m.field} mentions ${id}: not changed (check it by hand)`);
+  if (mentions.length > LIST_CAP) lines.push(`  ... and ${mentions.length - LIST_CAP} more mentions of ${id}`);
+  lines.push(`  updated: ${opts.today} on ${touched.length} item${touched.length === 1 ? '' : 's'}`);
+  return { file: parsed.data, lines };
 }
 
 /**

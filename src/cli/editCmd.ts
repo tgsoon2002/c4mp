@@ -5,12 +5,14 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Command } from 'commander';
-import { addExamples, addRepo, addScanOptions } from '../cliHelp';
+import { addExamples, addRepo, addScanOptions, collectValues } from '../cliHelp';
 import { cmdError, emitResult, failedReport, readStdinText, runAction, withQuietLogs } from './common';
 import type { Opts, PlanEditDeps, WriteReport } from './common';
 import { runCodeEdit } from '../services/codeEdit';
 import type { CodeEditOp, CodeEditRequest, CodeEditWhere } from '../services/codeEdit';
 import { runCodeRename } from '../services/codeRename';
+import { runTextReplace } from '../services/textReplace';
+import { isWebRenameTarget, runWebRename } from '../services/webRename';
 import { errorText } from '../util/text';
 
 const PLACEMENTS: CodeEditWhere[] = ['after', 'before', 'into'];
@@ -47,6 +49,10 @@ function runEdit(op: CodeEditOp, target: string, opts: Opts, deps: PlanEditDeps)
 
 /** edit rename: the code rename service (Phase 32, ED-4): proven sites always, unproven ones only with --all-matches. */
 function runEditRename(target: string, newName: string, opts: Opts, deps: PlanEditDeps): WriteReport {
+  // b1311: .class, #id and [data-name] go to the web names rename (proven places only, no code scan)
+  if (isWebRenameTarget(target)) {
+    return runWebRename(opts.repo as string, deps.buildCliConfig(opts), { target, newName }, { yes: opts.yes === true });
+  }
   return runCodeRename(
     opts.repo as string,
     deps.buildCliConfig(opts),
@@ -55,8 +61,26 @@ function runEditRename(target: string, newName: string, opts: Opts, deps: PlanEd
   );
 }
 
+/** edit replace-text: literal text in many files (CSS classes, prefixes, labels). */
+function runEditReplaceText(old: string, neu: string, opts: Opts, deps: PlanEditDeps): WriteReport {
+  const paths = Array.isArray(opts.path) ? (opts.path as string[]) : [];
+  return runTextReplace(
+    opts.repo as string,
+    deps.buildCliConfig(opts),
+    {
+      old,
+      new: neu,
+      word: opts.word === true,
+      ignoreCase: opts.ignoreCase === true,
+      ext: typeof opts.ext === 'string' ? opts.ext.split(',') : undefined,
+      path: paths.length > 0 ? paths : undefined,
+    },
+    { yes: opts.yes === true },
+  );
+}
+
 /** The options every edit subcommand shares, then its action. */
-function editSubcommand(cmd: Command, op: CodeEditOp | 'rename', deps: PlanEditDeps, examples: string[]): Command {
+function editSubcommand(cmd: Command, op: CodeEditOp | 'rename' | 'replace-text', deps: PlanEditDeps, examples: string[]): Command {
   const sub = addScanOptions(
     addRepo(cmd)
       .option('--yes', 'write the change; without it only the diff is printed')
@@ -64,11 +88,13 @@ function editSubcommand(cmd: Command, op: CodeEditOp | 'rename', deps: PlanEditD
     // No --ignore: an edit names its file, it is not limited to scanned files (ED-3).
     ['lang', 'tests'],
   ).action((...args: unknown[]) => {
-    // commander passes the positionals, then the options, then the command: <target> or <target> <newName>.
+    // commander passes the positionals, then the options, then the command: <target> or <target> <newName> or <old> <new>.
     const opts = args[args.length - 2] as Opts;
     const [target, newName] = args as string[];
     runAction(opts, `edit ${op}`, () => emitResult(opts, withQuietLogs(() => (
-      op === 'rename' ? runEditRename(target, newName, opts, deps) : runEdit(op, target, opts, deps)
+      op === 'replace-text' ? runEditReplaceText(target, newName, opts, deps)
+        : op === 'rename' ? runEditRename(target, newName, opts, deps)
+          : runEdit(op, target, opts, deps)
     ))));
   });
   return addExamples(sub, examples);
@@ -79,12 +105,13 @@ export function registerEditCommands(program: Command, deps: PlanEditDeps): void
   const edit = program
     .command('edit')
     .description(
-      'Edit code by name: replace, insert, remove or rename. ' +
+      'Edit code by name (replace, insert, remove, rename) or replace a literal text in many files (replace-text). ' +
         'A target is a function, class, method or test, as in c4mp show (path#name, path#Class.method, ' +
         'path#describe > it). ' +
         'A test target is its whole it(...) statement; removing one also removes the plan test block naming it. ' +
         'The new text comes from --from <file> or stdin. Refused when the edit adds parse errors. ' +
-        'Dry run unless --yes. Run c4mp edit <command> --help for details',
+        'Dry run unless --yes. A text that starts with - needs -- before it. ' +
+        'Run c4mp edit <command> --help for details',
     );
 
   editSubcommand(
@@ -124,12 +151,39 @@ export function registerEditCommands(program: Command, deps: PlanEditDeps): void
 
   editSubcommand(
     edit.command('rename <target> <newName>')
-      .description('Rename a function, method or test case (<newName> is the new last segment only): the definition and every call the call graph proves, plus plan links, test cases and the c-item naming it. Calls with the same name that are not proven are listed, not edited. Dry run unless --yes')
+      .description('Rename a function, method, test case, or a top-level value, class, interface, type or enum (those: TypeScript/JavaScript and Python). <newName> is the new last segment only. Changes the definition and every proven call, import, use and re-export, plus plan links, test cases and the c-item naming it. Same-name places that are not proven are listed, not edited; refused when the new name is taken or would mean something else, and when one file has a function and a type of that name. Not for class fields, enum members and local variables. A CSS class (.ad-box), id ("#main") or data- attribute ([data-ad-id]) is renamed in css, html, templates, JSX and JS strings at its proven places (classList, querySelector, dataset ...); <newName> may leave out the sign; refused when the new name is already used; places that are not proven are listed as check by hand. Dry run unless --yes')
       .option('--all-matches', 'also rename the unproven same-name calls (you take the risk)'),
     'rename', deps,
     [
       'c4mp edit rename src/a.ts#login signIn --repo .          dry run: the diff and the sites',
       "c4mp edit rename 'src/a.ts#Box.add' put --repo . --yes   code and plan",
+      'c4mp edit rename src/types.ts#Order Purchase --repo .    a type, in every file that uses it',
+      "c4mp edit rename .ad-box ad-card --repo .                a CSS class (an id: '#main' hero; a data- name: '[data-ad-id]' data-ad-key)",
+    ],
+  );
+
+  editSubcommand(
+    edit.command('replace-text <old> <new>')
+      .description(
+        'Replace a literal text in many files (CSS classes, prefixes, data- attributes, labels). ' +
+          'Case-sensitive by default. Dry run unless --yes. A text that starts with - needs -- before it, and the options before that --',
+      )
+      .option(
+        '--word',
+        'whole-word match, same rule as search --word (ad-box does not match ad-box-large or my-ad-box)',
+      )
+      .option('--ignore-case', 'match without regard to case (default: case-sensitive, because it writes)')
+      .option('--ext <list>', 'only these extensions, comma separated (e.g. .css,.html)')
+      .option(
+        '--path <folder-or-file>',
+        'only this file, or files under this folder (repeatable; path-segment aware: src/a does not take src/ab)',
+        collectValues,
+        [] as string[],
+      ),
+    'replace-text', deps,
+    [
+      'c4mp edit replace-text ad-box ad-card --repo . --ext .css,.html     dry run: the diff',
+      'c4mp edit replace-text --word --path src/ui --repo . --yes -- -foo -bar     a text with - first: the options go before --',
     ],
   );
 }

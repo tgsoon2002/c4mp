@@ -14,6 +14,7 @@ import { loadTreeSitter, releaseTree, wasmHeapBytes } from '../src/languages/tre
 // The same check over Project/src and real repos (flatbuffers, pydantic-core) is in
 // Document/Roadmap/Phase39/W1B_RUNTIME.md (old and new CLI side by side; native is no longer installed here).
 // After an intended reader change, the file is a plain golden: rewrite it with C4MP_WRITE_PARSE_GOLDEN=1.
+// TypeScript/JavaScript and Python FileCalls always carry nameRefs ([] = none); absent means the language does not record it.
 
 const FIXTURES = path.join(__dirname, 'fixtures');
 const GOLDEN = path.join(__dirname, 'golden', 'parse-native-0.21.json');

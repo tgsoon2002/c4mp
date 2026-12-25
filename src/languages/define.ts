@@ -51,6 +51,8 @@ export interface TestRunnerSpec {
 export interface LanguageSpec {
   id: string;
   extensions: string[];
+  /** Extensions this language reads only when no other selected language lists them (C: '.h' goes to C++ when both are on). Each must be in `extensions`. */
+  yieldExtensions?: string[];
   /**
    * The grammar, as a GrammarHandle (packApi.ts): returns the loaded web-tree-sitter Language, called on the first
    * parse. Built-in languages pass `builtinGrammar('<name>')` (webTreeSitter.ts: Project/grammars/<name>.wasm), a
@@ -107,6 +109,8 @@ export interface LanguageSpec {
   packageScope?: LanguageHandler['packageScope'];
   /** b1207: what the resolver reads about a file, from the scan's parse (kept in the parse cache); default none. */
   resolverFacts?: LanguageHandler['resolverFacts'];
+  /** b1306: an imported name can be a file (Python `from pkg import mod`); default none. */
+  submodules?: LanguageHandler['submodules'];
   /** Phase 26: how a test case looks (testCases.ts); the scan marks matches in role-test files as kind 'test'. */
   testCases?: TestCasePattern;
   /** Phase 26: test cases of a role-test file (default: none). */
@@ -173,10 +177,14 @@ export function defineLanguage(spec: LanguageSpec): LanguageDescriptor {
   const { id, grammar, blankMacros, retryMacros } = spec;
   if (!spec.parse && !grammar) throw new Error(`language ${id}: needs grammar or parse`);
   if (spec.parse && (blankMacros || retryMacros)) throw new Error(`language ${id}: blankMacros and retryMacros need the grammar parse`);
+  for (const ext of spec.yieldExtensions ?? []) {
+    if (!spec.extensions.includes(ext)) throw new Error(`language ${id}: yieldExtensions lists '${ext}', which is not in extensions`);
+  }
   const parse = spec.parse ?? ((code: string) => parseBlanked(id, grammar!, code, blankMacros, retryMacros));
   return {
     id,
     extensions: spec.extensions,
+    ...(spec.yieldExtensions && { yieldExtensions: spec.yieldExtensions }),
     parse,
     outline: spec.outline,
     outlineTypes: spec.outlineTypes,
@@ -184,6 +192,7 @@ export function defineLanguage(spec: LanguageSpec): LanguageDescriptor {
     ...(spec.calls && { calls: spec.calls }),
     ...(spec.packageScope && { packageScope: spec.packageScope }),
     ...(spec.resolverFacts && { resolverFacts: spec.resolverFacts }),
+    ...(spec.submodules && { submodules: spec.submodules }),
     ...(spec.tests && { tests: spec.tests }),
     createResolver: spec.resolver ?? noResolverFactory,
     ...(spec.manifests && { manifests: spec.manifests }),

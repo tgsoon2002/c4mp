@@ -49,13 +49,32 @@ export interface SearchResult {
   truncated: boolean;
 }
 
+/** `--count` / `--files` JSON: every matching file, over all hits (not cut by max). */
+export interface SearchFileCount {
+  file: string;
+  count: number;
+}
+
+export interface SearchCounts {
+  files: SearchFileCount[];
+  total: number;
+}
+
 export interface SearchOptions {
   query: string;
+  /** Extra literal texts; a line matches if it matches the query or any of these (OR). */
+  any?: string[];
   regex?: boolean;
   caseSensitive?: boolean;
+  /** Whole-word match (see wordMatcher). Refused with regex. */
+  word?: boolean;
   ext?: string[];
   max?: number;
   context?: number;
+  /** One count per file over all hits; exclusive with files and context. */
+  count?: boolean;
+  /** File names (JSON still has counts); exclusive with count and context. */
+  files?: boolean;
   /** b734: time budget of the regex worker per batch (default regexBudgetMs(): C4MP_REGEX_BUDGET_MS or 5000); tests set a small one. */
   regexBudgetMs?: number;
   /**
@@ -65,9 +84,78 @@ export interface SearchOptions {
   signal?: AbortSignal;
 }
 
+/** Letters of any alphabet, ASCII digits, `_`, `$`. `-` is not an ident char (only a word char when the needle holds `-`). */
+const IDENT_CHAR = /[\p{L}0-9_$]/u;
+
+function isIdentChar(ch: string): boolean {
+  return IDENT_CHAR.test(ch);
+}
+
+/**
+ * Edge test for a whole-word match of `needle` at `index` in `haystack` (b1301; b1302 reuses this).
+ * Word characters: letters of any alphabet, digits, `_`, `$`; `-` too when `needle` holds a `-`
+ * (so `ad-box` does not match `ad-box-large` or `my-ad-box`). An edge is checked only when that
+ * end of `needle` is a word character, with `-` not counted, so `ad-` matches `ad-top` and not
+ * `read-only`; `ad` still matches in `ad-box`.
+ */
+export function wordMatcher(needle: string): (haystack: string, index: number) => boolean {
+  const hyphenWord = needle.includes('-');
+  const n = needle.length;
+  const checkStart = n > 0 && isIdentChar(needle[0]);
+  const checkEnd = n > 0 && isIdentChar(needle[n - 1]);
+  return (haystack: string, index: number): boolean => {
+    if (index < 0 || index + n > haystack.length) return false;
+    if (checkStart && index > 0) {
+      const before = haystack[index - 1];
+      if (isIdentChar(before) || (hyphenWord && before === '-')) return false;
+    }
+    if (checkEnd && index + n < haystack.length) {
+      const after = haystack[index + n];
+      if (isIdentChar(after) || (hyphenWord && after === '-')) return false;
+    }
+    return true;
+  };
+}
+
+/** A line test for literal texts (OR); the texts are prepared once, not per line. */
+function literalMatcher(texts: string[], caseSensitive: boolean, word: boolean): (line: string) => boolean {
+  const fold = (t: string): string => (caseSensitive ? t : t.toLowerCase());
+  const needles = texts.map(fold).map((text) => ({ text, edge: word ? wordMatcher(text) : null }));
+  return (line) => {
+    const hay = fold(line);
+    return needles.some(({ text, edge }) => {
+      if (!edge) return hay.includes(text);
+      for (let i = hay.indexOf(text); i >= 0; i = hay.indexOf(text, i + 1)) if (edge(hay, i)) return true;
+      return false;
+    });
+  };
+}
+
 function cut(line: string): string {
   const t = line.trim();
   return t.length > SEARCH_TEXT_MAX ? t.slice(0, SEARCH_TEXT_MAX) : t;
+}
+
+/** `--ext` as search and `edit replace-text` take it: trim, add a leading dot; omitted: searchExtensions(). */
+export function searchExtsOf(ext?: string[]): string[] {
+  return ext
+    ? ext.map((e) => e.trim()).filter((e) => e !== '').map((e) => (e.startsWith('.') ? e : `.${e}`))
+    : searchExtensions();
+}
+
+/**
+ * One file of the search/replace walk: too big, binary (a NUL byte), vanished/unreadable (`null`), or the bytes.
+ * Callers that write the text back must still refuse bytes that are not valid UTF-8.
+ */
+export function readSearchFileBytes(abs: string): { skip: 'tooBig' | 'binary' } | { buf: Buffer } | null {
+  try {
+    if (fs.statSync(abs).size > SEARCH_MAX_FILE_BYTES) return { skip: 'tooBig' };
+    const buf = fs.readFileSync(abs);
+    if (buf.includes(0)) return { skip: 'binary' };
+    return { buf };
+  } catch {
+    return null;
+  }
 }
 
 function intIn(value: number | undefined, def: number, min: number, max: number, label: string): number {
@@ -98,14 +186,37 @@ function enclosing(file: SnapshotFile | undefined, line: number): string | null 
  * (`full()`) runs only when there is a hit, so a search with no hit never parses the repo.
  * b734: a regex is matched in a worker thread with a time budget (regexBudget.ts), so the result is a Promise and a
  * catastrophic pattern fails with `regex took too long (over N ms); simplify it` instead of hanging.
- * Errors: invalid (empty query, bad regex, regex over its time budget, max, context).
+ * Errors: invalid (empty query, bad regex, regex over its time budget, max, context, word+regex, count/files/context).
  */
-export async function searchContent(on: QueryBase | QueryContext, opts: SearchOptions): Promise<SearchResult> {
+export async function searchContent(
+  on: QueryBase | QueryContext,
+  opts: SearchOptions & ({ count: true } | { files: true }),
+): Promise<SearchCounts>;
+export async function searchContent(on: QueryBase | QueryContext, opts: SearchOptions): Promise<SearchResult>;
+export async function searchContent(
+  on: QueryBase | QueryContext,
+  opts: SearchOptions,
+): Promise<SearchResult | SearchCounts> {
   const base = queryBaseOf(on);
   const query = opts.query ?? '';
   if (typeof query !== 'string' || query.trim() === '') throw new QueryError('invalid', 'query must not be empty');
+  const extra = opts.any ?? [];
+  if (extra.some((t) => typeof t !== 'string' || t.trim() === '')) throw new QueryError('invalid', 'query must not be empty');
+  if (opts.regex === true && extra.length > 0) {
+    throw new QueryError('invalid', 'several texts cannot be used with --regex');
+  }
+  if (opts.word === true && opts.regex === true) {
+    throw new QueryError('invalid', '--word cannot be used with --regex (the pattern can hold \\b itself)');
+  }
+  if (opts.count === true && opts.files === true) {
+    throw new QueryError('invalid', '--count cannot be used with --files');
+  }
+  const summary = opts.count === true || opts.files === true;
   const max = intIn(opts.max, SEARCH_DEFAULT_MAX, 1, SEARCH_MAX_MAX, 'max');
   const context = intIn(opts.context, 0, 0, SEARCH_MAX_CONTEXT, 'context');
+  if (summary && context > 0) {
+    throw new QueryError('invalid', `${opts.count === true ? '--count' : '--files'} cannot be used with --context`);
+  }
 
   // b734: a regex is matched in a worker with a time budget (regexBudget.ts); literal text stays on this thread
   let matches: ((line: string) => boolean) | null = null;
@@ -126,17 +237,12 @@ export async function searchContent(on: QueryBase | QueryContext, opts: SearchOp
       release();
       throw err;
     }
-  } else if (opts.caseSensitive) {
-    matches = (line) => line.includes(query);
   } else {
-    const q = query.toLowerCase();
-    matches = (line) => line.toLowerCase().includes(q);
+    matches = literalMatcher([query, ...extra], opts.caseSensitive === true, opts.word === true);
   }
 
   try {
-    const extensions = opts.ext
-      ? opts.ext.map((e) => e.trim()).filter((e) => e !== '').map((e) => (e.startsWith('.') ? e : `.${e}`))
-      : searchExtensions();
+    const extensions = searchExtsOf(opts.ext);
     const files = sourceFiles(base.repoRoot, base.config, extensions);
     // b680: the scan is needed only for a hit's function and owner, so it runs at the first hit (none: no scan).
     let scan: { ctx: QueryContext; byFile: Map<string, SnapshotFile> } | undefined;
@@ -149,11 +255,18 @@ export async function searchContent(on: QueryBase | QueryContext, opts: SearchOp
     };
 
     const results: SearchHit[] = [];
+    const fileCounts: SearchFileCount[] = [];
     const skipped = { binary: 0, tooBig: 0 };
     let total = 0;
     let filesSearched = 0;
     /** Records the hits (0-based line indexes, ascending) of one file, in file order. */
     const addHits = (rel: string, lines: string[], hitIndexes: Iterable<number>): void => {
+      if (summary) {
+        const n = Array.from(hitIndexes).length;
+        if (n > 0) fileCounts.push({ file: rel, count: n });
+        total += n;
+        return;
+      }
       for (const i of hitIndexes) {
         total++;
         if (results.length >= max) continue;
@@ -190,20 +303,13 @@ export async function searchContent(on: QueryBase | QueryContext, opts: SearchOp
 
     for (const rel of files) {
       const abs = path.join(base.repoRoot, rel);
-      let buf: Buffer;
-      try {
-        if (fs.statSync(abs).size > SEARCH_MAX_FILE_BYTES) {
-          skipped.tooBig++;
-          continue;
-        }
-        buf = fs.readFileSync(abs);
-      } catch {
-        continue; // vanished or unreadable since the walk
-      }
-      if (buf.includes(0)) {
-        skipped.binary++;
+      const got = readSearchFileBytes(abs);
+      if (!got) continue; // vanished or unreadable since the walk
+      if ('skip' in got) {
+        skipped[got.skip]++;
         continue;
       }
+      const buf = got.buf;
       filesSearched++;
       const text = normalizeLoneCr(buf.toString('utf8'));
       const lines = text.split(/\r?\n/);
@@ -218,6 +324,7 @@ export async function searchContent(on: QueryBase | QueryContext, opts: SearchOp
       if (batchSize >= REGEX_BATCH_BYTES) await flush();
     }
     await flush();
+    if (summary) return { files: fileCounts, total };
     return { query, results, total, filesSearched, filesSkipped: skipped, truncated: total > results.length };
   } finally {
     matcher?.close();

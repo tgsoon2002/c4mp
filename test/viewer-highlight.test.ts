@@ -116,6 +116,11 @@ describe('P16-B30b map highlight', () => {
     h.opLog.length = 0;
     for (let i = 0; i < 4; i++) h.frames.flush();
     expect(h.opLog.length).toBeGreaterThan(0);     // still redrawing with nothing selected
+    // b1248: frames never advance here, so the active window stays open; once 4 s pass with no input the loop ends
+    for (let i = 0; i < 40; i++) { h.frames.advance(100); h.frames.flush(); }
+    h.opLog.length = 0;
+    for (let i = 0; i < 4; i++) { h.frames.advance(1000); h.frames.flush(); }
+    expect(h.opLog.length).toBe(0);                // idle: lit, no input, no drawing
     api.setHighlight(null);
     settle(h);
     h.opLog.length = 0;

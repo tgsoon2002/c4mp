@@ -48,6 +48,8 @@ export interface CheckRunnerOptions {
   onRun?: (r: CheckRun) => void;
   /** The disk parse cache folder (default repoCacheDir(repoRoot); null = the per-process cache only). */
   parseCacheDir?: string | null;
+  /** b1351 P5: told the size of every finished check; writes one note per process when a limit is passed (createResourceNote). */
+  resourceNote?: { check(m: { files?: number; heapBytes: number; ms: number }): void };
   /** Test seams, default the real ones. */
   runCheck?: RunCheckFn;
   fingerprint?: FingerprintFn;
@@ -77,6 +79,8 @@ export interface CheckRunner extends LspChecker {
 interface CheckValue {
   located: LocatedFinding[];
   diagnostics: Map<string, LspDiagnostic[]>;
+  /** b1351 P5: the source files this check scanned (the snapshot's files; 0 when the repo has no plan). */
+  scanned: number;
 }
 
 const countsOf = (located: readonly LocatedFinding[]): Record<Severity, number> => {
@@ -115,7 +119,7 @@ export function createCheckRunner(
     const all = result ? locateFindings(result) : [];   // no .c4 file: nothing to show (c4mp check prints [])
     // FIND-3 (b326): an acknowledged finding (acknowledged.json) is no diagnostic, as it is no line of the text check.
     const kept = all.filter((f) => SEVERITY_ORDER.indexOf(f.severity) <= limit && !isAcknowledged(f));
-    return { located: kept, diagnostics: toDiagnostics(kept, repoRoot, opts.lineText) };
+    return { located: kept, diagnostics: toDiagnostics(kept, repoRoot, opts.lineText), scanned: result?.snapshot.files.length ?? 0 };
   };
 
   const report = (r: Omit<CheckRun, 'located' | 'total' | 'bySeverity'>): CheckRun => {
@@ -140,7 +144,14 @@ export function createCheckRunner(
     shown = r.value.diagnostics;
     located = r.value.located;
     for (const s of sends) publish.diagnostics(s.uri, s.diagnostics);
-    publish.log(`c4mp check: ${located.length} finding${located.length === 1 ? '' : 's'} in ${(r.ms / 1000).toFixed(1)} s`, 3);
+    const heapBytes = process.memoryUsage().heapUsed;
+    const scanned = r.value.scanned;
+    publish.log(
+      `c4mp check: ${located.length} finding${located.length === 1 ? '' : 's'} in ${(r.ms / 1000).toFixed(1)} s ` +
+        `(${scanned} files, heap ${Math.round(heapBytes / (1024 * 1024))} MB)`,
+      3,
+    );
+    opts.resourceNote?.check({ files: scanned, heapBytes, ms: r.ms });
     report({ ...base, published: sends.length });
   };
 

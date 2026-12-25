@@ -11,7 +11,7 @@ import type { CodeElement } from '../src/types';
 // b742 (stress run 3, b535): a source file whose lines end with a lone \r (old Mac style) is read as if each \r
 // were \n: the same elements and line ranges as the \n file, and `show` of one function prints only that function.
 // CRLF files read as before. Inputs: the stress run's tracked folders (clean = \n, enc = lone \r).
-const INPUTS = path.join(__dirname, '..', '..', 'Document', 'Test Runs', '2026-11-14-Stress3', 'failing', 'b535');
+const INPUTS = path.join(__dirname, 'fixtures', 'lone-cr');
 
 type Row = [string, string, number, number];
 const rows = (els: CodeElement[]): Row[] => els.map((e): Row => [e.name, e.kind, e.startLine, e.endLine]);

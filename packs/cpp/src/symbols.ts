@@ -1,6 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { C_LIBRARY } from './cfamily/clib';
 import type { FileOutline, ResolveResult, SyntaxNode, Tree } from './kit';
+
+export { C_LIBRARY };   // the C library names live in cfamily/clib.ts (shared with the C pack); calls.ts imports them from here
 
 // b594 (LG-4, C++): the private specs the calls reader writes for names that are no `#include` (`byResolver`, as C# `type T` and
 // PHP `function A\f`), and their answers from the translation unit of the file. The include resolver itself (resolve.ts) is not
@@ -39,9 +42,6 @@ export function parseSymbolSpec(spec: string): SymbolSpec | null {
   const [ctx, ...usings] = rest.split('|');
   return { kind: 'fn', name, qual: null, ctx: segs(ctx ?? ''), usings: usings.map(segs).filter((u) => u.length > 0) };
 }
-
-// Functions of the C library that are called unqualified (and `::`-qualified): `printf(...)` of <cstdio> is external when no file of the unit defines it.
-export const C_LIBRARY: ReadonlySet<string> = new Set(('abort abs atexit atof atoi atol atoll bsearch calloc ceil clock cos cosh exit exp fabs fclose feof ferror fflush fgetc fgets floor fmod fopen fprintf fputc fputs fread free frexp fscanf fseek ftell fwrite getc getchar getenv gets isalnum isalpha isdigit islower isnan isspace isupper isxdigit labs ldexp llabs localtime log log10 longjmp malloc memchr memcmp memcpy memmove memset mktime modf perror pow printf putc putchar puts qsort rand realloc remove rename rewind scanf setjmp signal sin sinh snprintf sprintf sqrt srand sscanf strcat strchr strcmp strcoll strcpy strcspn strerror strftime strlen strncat strncmp strncpy strpbrk strrchr strspn strstr strtod strtok strtol strtoll strtoul strtoull system tan tanh time tolower toupper ungetc vfprintf vprintf vsnprintf vsprintf').split(' '));
 
 /** One name a file defines, for the answers to `fn` and `type` specs. */
 export interface CppDef {

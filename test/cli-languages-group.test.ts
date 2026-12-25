@@ -10,6 +10,7 @@ import {
   applyLanguageChange, LanguagePackError, planAddLanguage, planRemoveLanguage, setConfigLanguages, textDiff, TRUST_NOTICE,
 } from '../src/services/languagePacks';
 import { FakeRegistry, sri, toyTgz } from './helpers/fakeNpmRegistry';
+import { projectRepo } from './helpers/tmp';
 import { CLI_JS, PROJECT_ROOT, SPAWN_TIMEOUT_MS } from './helpers/runCli';
 
 // Phase 39 LP-5 (b1058): `c4mp languages list | add | remove | check` and the bare self-test, through the built CLI
@@ -38,7 +39,7 @@ beforeEach(() => {
   repo = path.join(tmp, 'repo');
   cache = path.join(tmp, 'cache');
   home = path.join(tmp, 'home');
-  fs.mkdirSync(path.join(repo, '.c4mp'), { recursive: true });
+  projectRepo(repo);
   fs.mkdirSync(home);
   fs.writeFileSync(path.join(repo, '.c4mp', '.gitignore'), '# as c4mp init writes it\n');
   fs.writeFileSync(path.join(repo, '.c4mp', 'config.json'), '{\n  "languages": ["typescript"],\n  "ignore": ["dist"],\n  "failOn": "none"\n}\n');

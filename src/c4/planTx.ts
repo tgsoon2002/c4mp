@@ -10,7 +10,7 @@ import type { WireframeEdit } from '../types';
 import { unifiedDiff } from './textDiff';
 import { lostTestBlocks, type TestBlockKey } from './planTests';
 import { writeAtomic } from '../util/fsAtomic';
-import { escapeRegex, splitLines } from '../util/text';
+import { errorText, escapeRegex, splitLines } from '../util/text';
 import { withProjectWriteLock } from '../util/writeLock';
 
 const TAG = 'planTx';
@@ -347,7 +347,7 @@ function commitPlanEditLocked(args: CommitArgs): CommitResult {
         if (fs.readFileSync(abs(f.file), 'utf-8') === f.oldText) continue;
         writeAtomic(abs(f.file), f.oldText);
       } catch (e) {
-        failed.push(`${f.file}: ${(e as Error).message}`);
+        failed.push(`${f.file}: ${errorText(e)}`);
       }
     }
     return failed.length > 0 ? `; RESTORE FAILED for ${failed.join(', ')}` : '';
@@ -356,8 +356,7 @@ function commitPlanEditLocked(args: CommitArgs): CommitResult {
   try {
     for (const f of files) {
       written.push(f);   // temp file + rename: a failed write leaves the old file whole; restore() then skips it
-      fs.accessSync(abs(f.file), fs.constants.W_OK);   // rename would replace a read-only file; writeFileSync used to refuse it
-      writeAtomic(abs(f.file), f.newText);
+      writeAtomic(abs(f.file), f.newText);   // refuses a read-only file itself (b1115): `cannot write <file>: permission denied`
     }
     for (const w of wireframes) {
       if (w.create && ioDir !== undefined && !fs.existsSync(ioDir)) {
@@ -371,7 +370,7 @@ function commitPlanEditLocked(args: CommitArgs): CommitResult {
     const reason = post(reparse());
     if (reason !== null) return { ok: false, reason: 'rolled-back', detail: reason + restore() };
   } catch (e) {
-    return { ok: false, reason: 'rolled-back', detail: (e as Error).message + restore() };
+    return { ok: false, reason: 'rolled-back', detail: errorText(e) + restore() };
   }
   log(TAG, 'committed', { files: files.length, wireframes: wireframes.length });
   return { ok: true };

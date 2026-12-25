@@ -94,8 +94,34 @@ export interface InstanceBinding { name: string; className: string; }
  */
 export interface ImportUse { name: string; line: number; column: number; }
 
-/** ED-4: what a rename edits or lists: a call, an import specifier, a value use, a plan link, a test case id, a test title, a c-item. */
-export type RenameKind = 'definition' | 'call' | 'import' | 'use' | 'link' | 'case' | 'title' | 'c-item';
+/**
+ * b1297: one place where a top-level value, class, interface, type or enum of the file, or an imported name, is written
+ * (FileCalls.nameRefs). Calls and `new X` count; a name hidden by a local variable, parameter or type parameter does not.
+ * `name` is the text at `line` / `column` (1-based, UTF-16): for `ns.X` through a namespace import that is `X`.
+ */
+export interface NameRef {
+  name: string;
+  line: number;
+  column: number;
+  /** 'declaration': the name is declared here (again for a merged interface, or a Python name bound again at top level).
+   *  'typeof': TypeScript `typeof X` in a type (it names the value). 'import': an import specifier that is no
+   *  FileCalls.bindings entry (Python, below the top level). 'export': `export { X }`, `export default X`. */
+  at: 'declaration' | 'value' | 'type' | 'typeof' | 'import' | 'export';
+  /** The module spec the name comes from, as in ImportBinding.spec and RawImport.spec; absent = the file's own name. */
+  from?: string;
+  /** Set when `name` is not the name in `from`: the exported name behind an alias, 'default', or '*' (the namespace
+   *  itself). Such a site keeps its text when the exported name is renamed. */
+  imported?: string;
+  /** The other name at the same place: the exported one (`export { X as Y }`, 'default'), or an import's local alias. */
+  as?: string;
+  /** `{ X }` in an object literal or destructuring assignment: a rename writes `X: newName`. */
+  shorthand?: true;
+  /** b1306, reader to scan only (SubmoduleLinker.link removes it): `X` of `name.X`, when `name` may be a module. */
+  member?: { name: string; line: number; column: number };
+}
+
+/** ED-4: what a rename edits or lists: a call, an import specifier, a value use, a type position, an export by name, a plan link, a test case id, a test title, a c-item. */
+export type RenameKind = 'definition' | 'call' | 'import' | 'use' | 'type' | 'export' | 'link' | 'case' | 'title' | 'c-item';
 /** ED-4: one reported rename position (1-based line, UTF-16 column); `caller` is set for call sites. */
 export interface RenameSite { file: string; line: number; column: number; kind: RenameKind; caller?: string }
 
@@ -144,6 +170,10 @@ export interface FileCalls {
   /** b682: value uses of the file's own top-level function and class names (same rules as `uses`, shadowing
    *  respected); set when there are some. Not read by the test attachment. */
   ownUses?: ImportUse[];
+  /** b1297: where the file's own values, classes and types and its imported names are written. Absent = the language does
+   *  not record it (say "not supported"); [] = it does and there is none. A file of a language without calls has no
+   *  FileCalls at all, which means the same as absent. */
+  nameRefs?: NameRef[];
   mocks?: ImportMock[];   // Phase 26: set when there are some
   pathLiterals?: PathLiteral[];   // Phase 26 (T26-8): set when there are some
   pathParams?: PathParam[];       // Phase 26 (T26-8b): set when there are some
@@ -170,6 +200,28 @@ export interface ResolveResult {
 }
 
 export interface ImportRecord extends RawImport, ResolveResult {}
+
+/**
+ * b1306: one name an import statement takes (`name`; '' for `import m`, '*' for `from m import *`) from the module
+ * `spec` as written (`pkg`, `.`), on statement line `line`. `bind`: the name it binds at the top level of the file ('*':
+ * all of them); absent inside a function or class. `at`: where `name` is written.
+ */
+export interface ImportName { spec: string; name: string; line: number; bind?: string; at?: { line: number; column: number } }
+
+/** b1306: what a SubmoduleLinker asks the scan: the language's resolver, a file's import names, and its own top-level names. */
+export interface ImportScan {
+  resolve(fromFile: string, spec: string): ResolveResult;
+  names(file: string): ImportName[];
+  declares(file: string, name: string): boolean;
+}
+
+/** b1306: a language where an imported name can be a file (Python `from pkg import mod`). */
+export interface SubmoduleLinker {
+  /** The import records of one statement of `file`: one more per name that is a module. */
+  records(file: string, raw: RawImport): ImportRecord[];
+  /** Rewrites the bindings and name references of a file: a name that is a module is a namespace (`imported: '*'`). */
+  link(fc: FileCalls): void;
+}
 
 export interface FileImports {
   file: string;
@@ -306,6 +358,8 @@ export interface PlanRelation { from: string; to: string; label: string | null; 
 /** b727: an `extend <fqn> { ... }` block (PS-3.23): its target as written and the line of the `extend` word. */
 export interface PlanExtend { fqn: string; source: SourcePos; }
 export interface ParseIssue { file: string; line: number; message: string; }
+/** b1321: a board item id used twice in one board.json. The first copy is kept, the later one skipped; `issue` = the exact parse issue message of the skip. */
+export interface DuplicateItemId { id: string; keptBoard: string; keptTitle: string; skippedBoard: string; skippedTitle: string; issue: string }
 
 export interface Plan {
   files: string[];               // repo-relative .c4 files, sorted
@@ -491,6 +545,8 @@ export interface RunCommand { command: string; cwd: string }
 export interface LanguageHandler {
   id: string;                   // 'typescript' | 'python'
   extensions: string[];
+  /** Extensions this language reads only when no other selected language lists them (C: '.h' goes to C++ when both are on). */
+  yieldExtensions?: string[];
   parse(code: string, file: string): Tree;
   outline(tree: Tree, file: string, code: string): FileOutline;
   imports(tree: Tree): RawImport[];
@@ -510,6 +566,9 @@ export interface LanguageHandler {
   resolverFacts?(tree: Tree, outline: FileOutline): unknown;
   /** Phase 26: the outline of a role-test file with its test cases added (kind 'test'); run only on role-test files. */
   tests?(tree: Tree, outline: FileOutline): FileOutline;
+  /** b1306, optional: an imported name can be a file (Python `from pkg import mod`). `names`: the import names of one file,
+   *  kept in the parse cache; `linker`: made once per scan, it corrects the import records, bindings and name references. */
+  submodules?: { names(tree: Tree): ImportName[]; linker(scan: ImportScan): SubmoduleLinker };
   /** `factsOf` (b1207): the scan's resolverFacts of a file, undefined when it has none. */
   createResolver(repoRoot: string, sourceFiles: string[], factsOf?: (file: string) => unknown): (fromFile: string, spec: string) => ResolveResult;
   /** LP-3b: the names `edit rename` accepts in this language; absent: the TypeScript/JavaScript rule (codeRename.ts). */

@@ -10,6 +10,7 @@
   const data = window.C4PM_DATA.board;   // ViewBoard (PHASE_16_TASKS.md section 3b)
   const KEY_VIEW = 'c4mp.boardView';
   const KEY_BOARD = 'c4mp.boardId';
+  const KEY_ARCHIVED = 'c4mp.boardArchived';
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const FINISHED = ['done', 'abandoned'];   // same list as src/board/check.ts: a past due date on these is not overdue
 
@@ -54,7 +55,17 @@
   function notify() { listeners.slice().forEach(fn => { try { fn(); } catch (e) { console.error('[C4PM_BOARD] listener failed', e); } }); }
 
   // ---- boards ----
-  const boards = () => (data.boards || []).filter(b => !b.archived);
+  // b1315: boards marked archived (phase boards that are over) stay out of the picker unless the reader asks for them
+  // (the drawer's "Show archived" box); the choice is kept in the browser.
+  let showArchived = readStore(KEY_ARCHIVED) === '1';
+  const boards = () => (data.boards || []).filter(b => showArchived || !b.archived);
+  function setShowArchived(on) {
+    const v = !!on;
+    if (v === showArchived) return;
+    showArchived = v;
+    writeStore(KEY_ARCHIVED, v ? '1' : '0');
+    notify();   // the picker is built again; boardId() falls back when the board shown is now hidden
+  }
   function boardId() {
     const list = boards();
     if (curBoard && list.some(b => b.id === curBoard)) return curBoard;
@@ -114,6 +125,17 @@
 
   // ---- selection ----
   const selectedId = () => selB;
+  // Double tap fix (K 2026-12-19): the first tap or click selects, and the drawer redraws (render() makes new cards and rows), so the
+  // second tap lands on a new element and a phone browser sends no dblclick. Two clicks on the same item within 450 ms are one
+  // double click here, whatever element they hit. The views ask this in their click handler and have no dblclick listener.
+  let tapId = null, tapT = 0;
+  function secondTap(id) {
+    const now = Date.now();
+    const two = id === tapId && now - tapT < 450;
+    tapId = two ? null : id;
+    tapT = two ? 0 : now;
+    return two;
+  }
   function select(id) {
     if (id === null || id === undefined) {
       if (selB === null) return true;   // nothing to clear; do not touch a selected c-item
@@ -129,7 +151,7 @@
     try { MAP.select(null); } finally { selecting = false; }   // deselect the c-item
     selB = id;
     const entryOfItem = entryById.get(id);
-    if (entryOfItem && !entryOfItem.archived) { curBoard = entryOfItem.id; writeStore(KEY_BOARD, entryOfItem.id); }
+    if (entryOfItem && (showArchived || !entryOfItem.archived)) { curBoard = entryOfItem.id; writeStore(KEY_BOARD, entryOfItem.id); }
     const ids = litNodeIds(id);
     MAP.setHighlight(ids.length ? ids : null);
     notify();
@@ -219,8 +241,9 @@
 
   window.C4PM_BOARD = {
     data, boards, boardId, entry, setBoard, view, setView, views,
+    hasArchived: () => (data.boards || []).some(b => b.archived), showArchived: () => showArchived, setShowArchived,
     open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open,
-    item, entryOf, children, dependents, select, selectedId, litNodeIds,
+    item, entryOf, children, dependents, select, selectedId, litNodeIds, secondTap,
     onChange: fn => { if (typeof fn === 'function') listeners.push(fn); },
     isCollapsed, toggleCollapsed, today, setToday, dayDiff, isOverdue, validDate,
   };

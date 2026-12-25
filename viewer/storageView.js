@@ -278,7 +278,7 @@
     const width = (t, size, weight) => {
       if (!t || size * s < TEXT_MIN) return 0;
       ctx.font = weight + ' ' + size + 'px ' + font;
-      return ctx.measureText(t).width;
+      return window.C4PM_RENDER.text.measureWidth(ctx, t);
     };
     // the room a title leaves for itself when a right-aligned word of `size` sits beside it; 0 when the word is left out
     const wordRoom = (word, size, weight) => { const w = width(word, size, weight); return w ? w + 12 : 0; };
@@ -385,7 +385,7 @@
         ctx.restore();
         const t = se.ns.slice().sort((a, b) => a - b).join(' · '), pfs = Math.max(11, 11.5 * px), ph = pfs * 1.75;
         ctx.font = '700 ' + pfs + 'px ' + T.MONO;
-        const pw = Math.max(ph, ctx.measureText(t).width + pfs);
+        const pw = Math.max(ph, window.C4PM_RENDER.text.measureWidth(ctx, t) + pfs);
         rrect(ctx, rc.x, rc.y - 6 - ph / 2, pw, ph, ph / 2); ctx.fillStyle = se.cur ? T.BGLOW : C.flow; ctx.fill();
         ctx.fillStyle = se.cur ? T.BGLOW_INK : C.panel; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(t, rc.x + pw / 2, rc.y - 6 + 0.5);

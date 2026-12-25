@@ -1,7 +1,7 @@
 import type * as WebTreeSitter from 'web-tree-sitter';
 import type { Tree, SyntaxNode } from '../syntax';
 import type {
-  CodeElement, ElementKind, FileCalls, FileOutline, ImportBinding, ImportKind, ImportUse, InstanceBinding, NestedElement, RawCall, RawImport,
+  CodeElement, ElementKind, FileCalls, FileOutline, ImportBinding, ImportKind, ImportUse, InstanceBinding, NameRef, NestedElement, RawCall, RawImport,
   ResolveResult, StubKind,
 } from '../types';
 import { log } from '../log';
@@ -402,13 +402,14 @@ export interface UseRules {
  * Value uses of the given names outside callee position (`expect(fn)`, `{ fn }`, `ns.member` passed on), each written as
  * the longest member chain the name heads, at the name's position. A callee is a call site, not a use; declarations,
  * bindings and the language's non-value places are never uses; a name declared again in an inner scope is the local one
- * there. Shared by the TypeScript reader (imported and own names) and every calls collector (b592).
+ * there. Shared by the TypeScript reader (imported and own names) and every calls collector (b592). `ids` (b1297): the
+ * nodes of `rules.identifiers` in file order, from a caller that has them already.
  */
-export function collectNameUses(root: SyntaxNode, names: Set<string>, rules: UseRules): ImportUse[] {
+export function collectNameUses(root: SyntaxNode, names: Set<string>, rules: UseRules, ids?: SyntaxNode[]): ImportUse[] {
   if (names.size === 0) return [];
   const shadowed = rules.shadowed(root, names);
   const out: ImportUse[] = [];
-  for (const id of root.descendantsOfType(rules.identifiers)) {
+  for (const id of ids ?? root.descendantsOfType(rules.identifiers)) {
     if (!names.has(id.text)) continue;
     if ((shadowed.get(id.text) ?? []).some(([s, e]) => s <= id.startIndex && id.startIndex < e)) continue;
     if (rules.declares(id)) continue;
@@ -456,6 +457,15 @@ export interface CallRules {
   builtins: ReadonlySet<string>;
   /** Value uses of `names` (collectNameUses with the language's UseRules). */
   uses(root: SyntaxNode, names: Set<string>): ImportUse[];
+  /** b1297: FileCalls.nameRefs; left out by a language that does not record them. */
+  nameRefs?(root: SyntaxNode, outline: FileOutline, bindings: ImportBinding[]): NameRef[];
+}
+
+/** b1297: the file's own top-level values, classes and types (FileCalls.nameRefs): no members, no functions (their uses
+ *  are `calls` and `ownUses`), the plain name of a repeated one (`X#2`). */
+export function ownRefNames(outline: FileOutline): Set<string> {
+  const named = outline.elements.filter((e) => e.kind === 'class' || e.kind === 'type');
+  return new Set([...named, ...(outline.values ?? [])].map((e) => e.name.replace(/#\d+$/, '')).filter((n) => !n.includes('.')));
 }
 
 /**
@@ -497,6 +507,7 @@ export function createCallsCollector(tree: Tree, outline: FileOutline, rules: Ca
     .map((e) => (e.name.includes('.') && e.alias ? e.alias.replace(/#\d+$/, '') : e.name)).filter((n) => !n.includes('.'));
   const uses = rules.uses(root, new Set(bindings.map((b) => b.local)));
   const ownUses = rules.uses(root, new Set(ownNames));
+  const nameRefs = rules.nameRefs?.(root, outline, bindings);   // before the builtin bindings are added
   const taken = new Set([...bindings.map((b) => b.local), ...ownNames]);
   for (const c of calls) {
     const headName = c.callee === null ? null : c.callee.split('.')[0];
@@ -509,5 +520,6 @@ export function createCallsCollector(tree: Tree, outline: FileOutline, rules: Ca
     file: outline.file, bindings, instances, calls,
     ...(uses.length > 0 && { uses }),
     ...(ownUses.length > 0 && { ownUses }),
+    ...(nameRefs !== undefined && { nameRefs }),   // b1297: [] = none; omit only when the language has no nameRefs()
   };
 }

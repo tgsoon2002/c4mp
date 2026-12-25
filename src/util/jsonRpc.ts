@@ -59,6 +59,56 @@ export function isRpcId(v: unknown): v is RpcId {
   return typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v));
 }
 
+/**
+ * b1117: reads the top-level `id` of a JSON object text WITHOUT parsing the whole text, so a message too long to
+ * parse (or cut short because it is too long) can still be answered with its id. Walks the text once, skipping
+ * strings, tracking {} [] depth; at depth 1 a string `"id"` followed by `:` and a string or number value gives the id.
+ * Returns null when the id is not in the text (or the text ends before it), per JSON-RPC (id null).
+ */
+export function scanTopLevelId(text: string): RpcId | null {
+  let depth = 0;
+  const n = text.length;
+  let i = 0;
+  while (i < n) {
+    const c = text[i];
+    if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') depth--;
+    else if (c === '"') {
+      let j = i + 1;
+      while (j < n && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      if (j >= n) return null; // string cut off by the end of the text
+      if (depth === 1 && j - i === 3 && text.slice(i, j + 1) === '"id"') {
+        let k = j + 1;
+        while (k < n && /\s/.test(text[k])) k++;
+        if (text[k] === ':') {
+          k++;
+          while (k < n && /\s/.test(text[k])) k++;
+          if (text[k] === '"') {
+            let e = k + 1;
+            while (e < n && text[e] !== '"') e += text[e] === '\\' ? 2 : 1;
+            if (e >= n) return null;
+            try {
+              const v: unknown = JSON.parse(text.slice(k, e + 1));
+              return typeof v === 'string' ? v : null;
+            } catch {
+              return null;
+            }
+          }
+          const m = /^-?\d+(\.\d+)?([eE][+-]?\d+)?/.exec(text.slice(k, k + 64));
+          if (m && k + m[0].length < n) {
+            const v = Number(m[0]);
+            return Number.isFinite(v) ? v : null;
+          }
+        }
+        return null;
+      }
+      i = j;
+    }
+    i++;
+  }
+  return null;
+}
+
 /** The error answer; `data` is present only when given. Key order is fixed (answers are compared as bytes). */
 export function rpcError(id: RpcId | null, code: number, message: string, data?: unknown): RpcErrorResponse {
   const error: RpcErrorObject = { code, message };

@@ -14,9 +14,10 @@
 #         <Release>/<version>/install.sh, install.ps1 (one-line installers, copied from scripts/; install.ps1 only
 #         when bun-windows-x64 is in the list)
 #         <Release>/<version>/LICENSE (Apache-2.0, copied from Project/LICENSE)
-#         <Release>/<version>/SHA256SUMS (scripts/sha256sums.sh: one sha256 line per file, written last)
+#         <Release>/<version>/SHA256SUMS (scripts/sha256sums.sh: one sha256 line per file above)
+#         <Release>/<version>/c4mp-weblite-<version>.html (the web page, only where WebLite/ exists; private, not in SHA256SUMS)
 #   <Release>/<version>/ is created (plain mkdir) when missing. Inside it only c4mp_<version>_*.zip,
-#   c4mp-<version>-* binaries, c4mp-vscode-<version>.vsix, THIRD-PARTY-NOTICES.txt, install.sh, install.ps1 (with bun-windows-x64), LICENSE,
+#   c4mp-<version>-* binaries, c4mp-vscode-<version>.vsix, c4mp-weblite-<version>.html, THIRD-PARTY-NOTICES.txt, install.sh, install.ps1 (with bun-windows-x64), LICENSE,
 #   SHA256SUMS and .DS_Store may exist, before and after the run; anything else stops the run.
 # The darwin-x64 binary (when in the list) is self-tested under Rosetta when this Mac has it (`arch -x86_64`);
 #   otherwise not run.
@@ -69,15 +70,15 @@ grep -q "^## ${VERSION} (" "$PROJECT_DIR/CHANGELOG.md" 2>/dev/null || die "CHANG
 # or .DS_Store.
 stray() {
   [ -d "$OUT" ] || return 0
-  find "$OUT" -mindepth 1 -maxdepth 1 \( ! -type f -o \( ! -name "${C4MP_NAME}_${VERSION}_*.zip" ! -name "${C4MP_NAME}-${VERSION}-*" ! -name "$(c4mp_vsix_name "$VERSION")" ! -name 'THIRD-PARTY-NOTICES.txt' ! -name 'install.sh' ${WINDOWS:+! -name 'install.ps1'} ! -name 'LICENSE' ! -name 'SHA256SUMS' ! -name '.DS_Store' \) \)
+  find "$OUT" -mindepth 1 -maxdepth 1 \( ! -type f -o \( ! -name "${C4MP_NAME}_${VERSION}_*.zip" ! -name "${C4MP_NAME}-${VERSION}-*" ! -name "$(c4mp_vsix_name "$VERSION")" ! -name "$(c4mp_weblite_name "$VERSION")" ! -name 'THIRD-PARTY-NOTICES.txt' ! -name 'install.sh' ${WINDOWS:+! -name 'install.ps1'} ! -name 'LICENSE' ! -name 'SHA256SUMS' ! -name '.DS_Store' \) \)
 }
 [ ! -e "$OUT" ] || [ -d "$OUT" ] || die "$OUT exists and is not a folder (nothing deleted)"
 LEFT="$(stray)"
-[ -z "$LEFT" ] || die "version folder holds items that are not a zip, binary, vsix, notices file, install script, LICENSE or SHA256SUMS of $VERSION (nothing deleted): $LEFT"
+[ -z "$LEFT" ] || die "version folder holds items that are not a zip, binary, vsix, web page, notices file, install script, LICENSE or SHA256SUMS of $VERSION (nothing deleted): $LEFT"
 # SHA256SUMS, the install scripts and LICENSE are written last and never overwritten: refuse before building rather than after.
 [ ! -e "$OUT/SHA256SUMS" ] || die "$OUT/SHA256SUMS already exists (not overwritten)"
 [ ! -e "$OUT/$(c4mp_vsix_name "$VERSION")" ] || die "$OUT/$(c4mp_vsix_name "$VERSION") already exists (not overwritten)"
-for F in install.sh ${WINDOWS:+install.ps1} LICENSE; do
+for F in install.sh ${WINDOWS:+install.ps1} LICENSE "$(c4mp_weblite_name "$VERSION")"; do
   [ ! -e "$OUT/$F" ] || die "$OUT/$F already exists (not overwritten)"
 done
 STAMP="$(date +%Y%m%d-%H%M)"
@@ -164,7 +165,14 @@ log "licence: $OUT/LICENSE"
 "$SCRIPT_DIR/sha256sums.sh" "$OUT" || die "SHA256SUMS failed"
 log "checksums: $OUT/SHA256SUMS"
 
+# 5. The web page (WebLite/, private: not in the public repo, then this step is skipped). After the checksums on purpose:
+#    the page is not uploaded with a release, and SHA256SUMS must not name a file people cannot download.
+if [ -f "$REPO_DIR/WebLite/src/main.ts" ]; then
+  C4MP_RELEASE_DIR="$REL" bash "$SCRIPT_DIR/build-web.sh" || die "build-web.sh failed (everything else stays in $OUT)"
+  log "web page (private, do not upload with the release): $OUT/$(c4mp_weblite_name "$VERSION")"
+fi
+
 LEFT="$(stray)"
-[ -z "$LEFT" ] || die "version folder now holds items that are not a zip, binary, vsix, notices file, install script, LICENSE or SHA256SUMS of $VERSION: $LEFT"
+[ -z "$LEFT" ] || die "version folder now holds items that are not a zip, binary, vsix, web page, notices file, install script, LICENSE or SHA256SUMS of $VERSION: $LEFT"
 log "release folder: $OUT"
 ls -l "$OUT"

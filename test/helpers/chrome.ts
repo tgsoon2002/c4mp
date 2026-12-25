@@ -35,6 +35,49 @@ function attempt(bin: string, args: string[], timeout: number): string {
   });
 }
 
+export interface RunChromeDomOpts extends RunChromeOpts {
+  /** Text the dumped DOM must contain (default: the measurement element the tests write, `<pre id="__m">`). */
+  marker?: string;
+  /** Extra attempts when the marker is missing (default 2). */
+  retries?: number;
+}
+
+/**
+ * b1323: `--dump-dom` of a page whose script writes its result into `<pre id="__m">` after a timer. Under load Chrome can
+ * dump the DOM before that script ran (the marker is missing: a random case failed with "measurement element not found").
+ * The run is synchronous (execFileSync), so it cannot wait on the page; instead, while the marker is missing, run again
+ * with `--virtual-time-budget` doubled each time (more virtual time before the dump). Returns the first DOM holding the
+ * marker, or the last DOM so the caller's own "not found" error still reports a real failure (a page that never writes it).
+ */
+export function runChromeDom(args: string[], opts: RunChromeDomOpts = {}): string {
+  const marker = opts.marker ?? '<pre id="__m">';
+  const retries = opts.retries ?? 2;
+  let dom = '';
+  for (let n = 0; n <= retries; n++) {
+    const scaled = args.map(a => {
+      const m = /^--virtual-time-budget=(\d+)$/.exec(a);
+      return m ? `--virtual-time-budget=${Number(m[1]) * 2 ** n}` : a;
+    });
+    try {
+      dom = runChrome(scaled, opts);
+    } catch (e: any) {
+      // b1327: Chrome itself died under load (non-zero exit such as 2, or a signal): same retry cap as a missing marker.
+      // A timeout is already retried once inside runChrome; anything else is not a Chrome crash and fails at once.
+      const crash = /^chrome failed: (exit \d+|SIG[A-Z0-9]+)/.exec(String(e?.message ?? ''));
+      if (!crash || n >= retries) throw e;
+      // eslint-disable-next-line no-console
+      console.warn(`chrome crashed (${crash[1]}; machine loaded?); retrying`);
+      continue;
+    }
+    if (dom.includes(marker)) return dom;
+    if (n < retries) {
+      // eslint-disable-next-line no-console
+      console.warn(`chrome dumped the DOM without ${marker} (machine loaded?); retrying with a larger time budget`);
+    }
+  }
+  return dom;
+}
+
 export function runChrome(args: string[], opts: RunChromeOpts = {}): string {
   const bin = opts.bin ?? CHROME;
   const timeout = opts.timeout ?? 60000;

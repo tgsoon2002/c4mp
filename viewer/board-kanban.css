@@ -25,6 +25,24 @@
   min-height: 0;
 }
 
+/* b1315, b1319: the lite page on a phone: a column about as wide as the screen, the columns scroll sideways and snap. */
+@media (max-width: 700px) {
+  .c4mp-lite .kb-cols {
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 10px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .c4mp-lite .kb .kb-col {
+    flex: 0 0 min(86%, 320px);
+    scroll-snap-align: start;
+  }
+
+  .c4mp-lite .kb .kb-head {
+    min-height: 40px;
+  }
+}
+
 .kb .kb-col.closed {
   flex: 0 0 42px;
 }

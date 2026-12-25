@@ -42,6 +42,43 @@ describe('readEnv', () => {
   });
 });
 
+describe('readEnv / readEnvNamed conflict (b1109)', () => {
+  const savedLegacy = process.env.C4PM_NO_NOTES;
+  beforeEach(() => { delete process.env.C4PM_NO_NOTES; });
+  afterEach(() => { if (savedLegacy !== undefined) process.env.C4PM_NO_NOTES = savedLegacy; });
+
+  it('names the variable actually read', () => {
+    const { env } = fresh();
+    expect(env.readEnvNamed('X', { C4MP_X: 'a' })).toEqual({ value: 'a', name: 'C4MP_X' });
+    expect(env.readEnvNamed('X', { C4PM_X: 'b' })).toEqual({ value: 'b', name: 'C4PM_X' });
+    expect(env.readEnvNamed('X', {})).toBeUndefined();
+  });
+  it('differing values: C4MP_ wins, one note per variable per process', () => {
+    const { env } = fresh();
+    const e = { C4MP_X: 'new', C4PM_X: 'old', C4MP_Y: 'n', C4PM_Y: 'o' };
+    expect(env.readEnv('X', e)).toBe('new');
+    env.readEnv('X', e);
+    env.readEnvNamed('X', e);
+    expect(errs).toEqual(['note: C4MP_X and C4PM_X differ; using C4MP_X\n']);
+    env.readEnv('Y', e);
+    expect(errs).toHaveLength(2);
+    expect(errs[1]).toBe('note: C4MP_Y and C4PM_Y differ; using C4MP_Y\n');
+  });
+  it('same value or one variable only: silent', () => {
+    const { env } = fresh();
+    env.readEnv('X', { C4MP_X: 's', C4PM_X: 's' });
+    env.readEnv('X', { C4PM_X: 'old' });
+    env.readEnv('X', { C4MP_X: 'new' });
+    expect(errs).toEqual([]);
+  });
+  it('JSON run stays clean', () => {
+    const { env } = fresh();
+    process.argv.push('--json');
+    try { env.readEnv('X', { C4MP_X: 'a', C4PM_X: 'b' }); } finally { process.argv.pop(); }
+    expect(errs).toEqual([]);
+  });
+});
+
 describe('dataDirAt', () => {
   it('none -> .c4mp, no note', () => {
     expect(fresh().paths.dataDirAt(tmp)).toBe(path.join(tmp, '.c4mp'));

@@ -43,6 +43,7 @@ d('make-vsix.sh', () => {
   let vsix: string;
   let list: string[];
   let version: string;
+  let extVersion: string;
   let first: { status: number | null; stderr: string };
   const unzipText = (name: string): string => spawnSync('unzip', ['-p', vsix, name], { encoding: 'utf8' }).stdout;
 
@@ -52,7 +53,8 @@ d('make-vsix.sh', () => {
     const build = spawnSync('npm', ['run', 'build'], { cwd: ext, encoding: 'utf8' });
     expect(build.status).toBe(0);
     first = spawnSync('bash', [script], { env: { ...process.env, C4MP_RELEASE_DIR: rel }, encoding: 'utf8' });
-    vsix = path.join(rel, version, `c4mp-vscode-${version}.vsix`);
+    extVersion = JSON.parse(fs.readFileSync(path.join(ext, 'package.json'), 'utf8')).version;
+    vsix = path.join(rel, version, `c4mp-vscode-${extVersion}.vsix`);
     list = fs.existsSync(vsix) ? spawnSync('unzip', ['-Z1', vsix], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean) : [];
   }, 180000);
 
@@ -90,7 +92,7 @@ d('make-vsix.sh', () => {
     expect(m).toContain(`Id="${pkg.name}"`);
     expect(m).toContain('Publisher="tgsoon2002"');
     expect(m).toContain(`Version="${pkg.version}"`);
-    expect(pkg.version).toBe(version);
+    expect(pkg.version).toBe(extVersion);
     expect(m).not.toMatch(/@@/);
     for (const name of ['[Content_Types].xml', 'extension.vsixmanifest']) {
       const x = unzipText(name);
@@ -103,6 +105,13 @@ d('make-vsix.sh', () => {
       }
       expect(stack).toEqual([]);
     }
+  });
+
+  it('carries the Public flag (without it the Marketplace keeps the extension private) and the links of its page', () => {
+    const m = unzipText('extension.vsixmanifest');
+    expect(m).toContain('<GalleryFlags>Public</GalleryFlags>');
+    expect(m).toContain('Links.GitHub" Value="https://github.com/tgsoon2002/c4mp.git"');
+    expect(m).toContain('Links.Support" Value="https://github.com/tgsoon2002/c4mp/issues"');
   });
 
   it('a second run refuses and leaves the file alone', () => {

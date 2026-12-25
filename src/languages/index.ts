@@ -39,15 +39,16 @@ export function wantsFileOnly(ids: string[]): boolean {
 }
 
 /**
- * Get the handler for a file based on its extension.
- * Returns null if no handler is found.
+ * Get the handler for a file based on its extension: the first handler that lists it and does not yield it; when every
+ * handler that lists it yields it, the first one that lists it. Returns null if no handler lists it.
  */
 export function handlerFor(file: string, handlers: LanguageHandler[]): LanguageHandler | null {
   const ext = file.substring(file.lastIndexOf('.'));
+  let yielding: LanguageHandler | null = null;
   for (const handler of handlers) {
-    if (handler.extensions.includes(ext)) {
-      return handler;
-    }
+    if (!handler.extensions.includes(ext)) continue;
+    if (!handler.yieldExtensions?.includes(ext)) return handler;
+    yielding ??= handler;
   }
-  return null;
+  return yielding;
 }

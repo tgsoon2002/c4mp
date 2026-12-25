@@ -102,7 +102,9 @@ describe('P16-B24 list view', () => {
     expect(B.selectedId()).toBe('b1');
     expect(rows()[0].classList.contains('sel')).toBe(true);
     expect(rows()[1].classList.contains('sel')).toBe(false);
-    rows()[3].dispatch('dblclick');
+    // double tap fix: two clicks on the same item are the double click, though the first redraws the row (a new element)
+    rows()[3].click();
+    rows()[3].click();
     expect(B.selectedId()).toBe('b4');
     expect(zoom).toHaveBeenCalledTimes(1);
     expect(rows()[3].classList.contains('sel')).toBe(true);

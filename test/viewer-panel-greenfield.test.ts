@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
-import { chromeInstalled, runChrome } from './helpers/chrome';
+import { chromeInstalled, runChromeDom } from './helpers/chrome';
 import { runPanel } from './helpers/panelScripts';
 import { all, mk, textNoHtml as text } from './helpers/viewer-harness';
 
@@ -116,7 +116,7 @@ const DRIVE = `(function(){setTimeout(function(){
 function runPage(page: string): Record<string, any> {
   const file = path.join(tmp, 'greenfield-page.html');
   fs.writeFileSync(file, page);
-  const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}`]);
+  const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}`]);
   const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
   if (!m) throw new Error('measurement element not found in dumped DOM');
   return JSON.parse(m[1].replace(/&quot;/g, '"'));

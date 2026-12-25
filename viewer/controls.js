@@ -80,7 +80,10 @@
   // Fill header with data
   function fillHeader() {
     const { data } = st();
-    document.title = data.title ? 'C4MP: ' + data.title : 'C4MP';   // b992: tab text names the project, in every view
+    // b992: tab text names the project. b1318: the lite page sets C4MP_TAB_TITLE so this stays "C4MP Lite: owner/repo".
+    document.title = typeof window.C4MP_TAB_TITLE === 'string' && window.C4MP_TAB_TITLE
+      ? window.C4MP_TAB_TITLE
+      : (data.title ? 'C4MP: ' + data.title : 'C4MP');
     syncEditButtons();
     if (renderer()) {   // P20-T5-F (b260), VIEW-0 (b337): a renderer view (IO) shows its label as title and its chips(C4PM_DATA)
       const spec = viewSpec();
@@ -410,6 +413,12 @@
     const pts = new Map();
     let moved = 0;
     let lastTap = { t: 0, x: 0, y: 0 };
+    // Double tap fix (K 2026-12-19): a finger is not a mouse. A finger tap wobbles a few px (the old 6 px of path ended it as a
+    // pan, so the tap was lost) and two taps land further apart than two clicks. For touch: a tap is a press that stays within
+    // TAP_SLOP px of where it went down (the map does not pan until then), and two taps are a double tap within DBL_MS and DBL_PX.
+    const TAP_SLOP = 10, DBL_MS = { touch: 450, mouse: 350 }, DBL_PX = { touch: 40, mouse: 20 };
+    let down = null, far = 0;   // where the one finger went down, and how far it has gone from there
+    const isTouch = e => e.pointerType === 'touch' || e.pointerType === 'pen';
 
     const pos = e => {
       const r = cv.getBoundingClientRect();
@@ -431,7 +440,7 @@
           before: window.C4PM_EDIT.snapshotRects(window.C4PM_EDIT.editNodes(op.n)) } : null;
       }
       pts.set(e.pointerId, p0);
-      if (pts.size === 1) moved = 0;
+      if (pts.size === 1) { moved = 0; down = p0; far = 0; }
       cancelAnimationFrame(map.anim);
       cv.classList.add('drag');
     });
@@ -465,6 +474,8 @@
         moved += Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y);
         if (moved > 3) window.C4PM_EDIT.applyDrag(map.drag, cur, map.cam);
       } else if (pts.size === 1) {
+        if (down) far = Math.max(far, Math.hypot(cur.x - down.x, cur.y - down.y));
+        if (isTouch(e) && far <= TAP_SLOP) { pts.set(e.pointerId, cur); return; }   // still a tap: no pan yet
         map.cam.tx += cur.x - prev.x;
         map.cam.ty += cur.y - prev.y;
         moved += Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y);
@@ -497,7 +508,8 @@
       const wasDrag = map.drag;
       map.drag = null;
       if (wasDrag && moved > 3) { recordEdit(wasDrag); st().requestDraw(); return; } // an edit drag: never also a click
-      if (pts.size || moved > 6) return;
+      const touch = isTouch(e);
+      if (pts.size || (touch ? moved > 6 || far > TAP_SLOP : moved > 6)) return;   // touch: moved counts only the pan past the slop
 
       const n = window.C4PM_CAM.hitTest(p.x, p.y);
       // Phase 17 E9 S2 (VS Code host only): a click on a box's open icon, or Alt+click on a box with a file, opens the file
@@ -510,7 +522,8 @@
         }
       }
       const now = performance.now();
-      const dbl = now - lastTap.t < 350 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 20;
+      const kind = touch ? 'touch' : 'mouse';
+      const dbl = now - lastTap.t < DBL_MS[kind] && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < DBL_PX[kind];
       lastTap = { t: dbl ? 0 : now, x: p.x, y: p.y };
 
       if (dbl && n) {
@@ -520,6 +533,8 @@
           window.C4PM_CAM.flyTo(window.C4PM_CAM.fitCam(r, 0.75));
           return;
         }
+        // b1319 (lite page only): a double tap opens the preview sheet (its "Zoom in" button is the dive). The first tap selected it.
+        if (window.C4MP_LITE === true && window.C4PM_SIDE) { selectNode(n.id); window.C4PM_SIDE.preview(); return; }
         // Locked: the dived node's level becomes the lock (its parent if it is a leaf, as the demo does).
         if (!map.autoLevel) {
           const t = n.children && n.children.length ? n : n.parent;

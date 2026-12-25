@@ -5,6 +5,6 @@
     "rootDir": "..",
     "isolatedModules": true
   },
-  "include": ["src/**/*", "bin/**/*", "scripts/**/*", "test/**/*", "packs/**/*", "../WebClient/src/**/*"],
+  "include": ["src/**/*", "bin/**/*", "scripts/**/*", "test/**/*", "packs/**/*", "../WebLite/src/**/*"],
   "exclude": ["node_modules", "dist", "test/fixtures", "packs/*/dist", "packs/*/node_modules"]
 }

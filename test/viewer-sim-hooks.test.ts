@@ -68,6 +68,8 @@ describe('map.js draw: post-draw functions', () => {
     st.requestDraw();
     for (let i = 0; i < 6; i++) h.frames.flush();
     expect(calls).toHaveLength(1);                              // nothing lit: one frame only
+    // b1248: the loop runs only while a glow is drawn (a pulse() read). This page has no sim-map.js, so a post fn stands in for its glow.
+    st.post.push((map: any) => { if (map.sim) win(h).C4PM_CAM.pulse(map.pulseT); });
     st.map.sim = { id: 's-1', step: null, view: 'arch', ids: new Map(), calls: [], list: [], cur: null };
     st.requestDraw();
     for (let i = 0; i < 6; i++) h.frames.flush();

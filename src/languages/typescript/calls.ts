@@ -4,7 +4,8 @@ import { log } from '../../log';
 import { MODULE_CALLER } from '../../constants';
 import { collectNameUses, createOwnerSweep, nodePosition } from '../treesitter';
 import type { UseRules } from '../treesitter';
-import { shadowedRanges } from './scope';
+import { collectNameRefs, NAME_NODES } from './nameRefs';
+import { FUNCTION_NODES, shadowedRanges } from './scope';
 
 /** Pseudo caller of calls that sit in no named function or method; defined in Foundation (b592), re-exported here. */
 export { MODULE_CALLER };
@@ -161,10 +162,10 @@ const TS_USE_RULES: UseRules = {
  * Value uses of the given names outside callee position (Phase 26 for imports -> FileCalls.uses; b682 also for the
  * file's own top-level names -> FileCalls.ownUses): `expect(fn)`, `new Foo()`, `{ fn }`, `export { fn }`, `ns.member`
  * passed on. A callee is a call site (RawCall), not a use; type positions and declarations are never uses; a name
- * declared again in an inner scope is the local one there.
+ * declared again in an inner scope is the local one there. `ids`: the file's nodes of the rules' identifier types.
  */
-function nameUses(root: SyntaxNode, names: Set<string>): ImportUse[] {
-  return collectNameUses(root, names, TS_USE_RULES);
+function nameUses(root: SyntaxNode, names: Set<string>, ids: SyntaxNode[]): ImportUse[] {
+  return collectNameUses(root, names, TS_USE_RULES, ids);
 }
 
 /** A string that may name a file: one line, with a `/` or ending in a file extension (T26-8). */
@@ -194,8 +195,6 @@ const PROCESS_FNS = new Set(['spawn', 'spawnSync', 'exec', 'execSync', 'execFile
  *  `${root}/${rel}`). */
 const PASS_THROUGH = new Set(['parenthesized_expression', 'as_expression', 'satisfies_expression', 'non_null_expression',
   'binary_expression', 'array', 'spread_element', 'await_expression', 'template_substitution', 'template_string']);
-export const FUNCTION_NODES = ['function_declaration', 'generator_function_declaration', 'arrow_function', 'function_expression',
-  'function', 'generator_function', 'method_definition'];
 
 /**
  * The file, path or process call `callee` names, as `<module>.<function>` (`fs.readFileSync`, `fs/promises.readFile`,
@@ -384,9 +383,12 @@ export function extractCalls(tree: Tree, outline: FileOutline): FileCalls {
   const instances: InstanceBinding[] = [];
   for (const [name, className] of seenClass) if (className !== null) instances.push({ name, className });
   const bindings = importBindings(root);
-  const uses = nameUses(root, new Set(bindings.map((b) => b.local)));
+  // b1297: the identifiers are read from the tree once, for uses, ownUses and nameRefs
+  const nameNodes = root.descendantsOfType(NAME_NODES);
+  const valueNodes = nameNodes.filter((n) => TS_USE_RULES.identifiers.includes(n.type));
+  const uses = nameUses(root, new Set(bindings.map((b) => b.local)), valueNodes);
   const ownNames = outline.elements.filter((e) => (e.kind === 'function' || e.kind === 'class') && !e.name.includes('.')).map((e) => e.name);
-  const ownUses = nameUses(root, new Set(ownNames));
+  const ownUses = nameUses(root, new Set(ownNames), valueNodes);
   const bound = new Map(bindings.map((b) => [b.local, b]));
   const literals = pathLiterals(root, bound);
   const params = pathParams(root, outline, bound);
@@ -397,6 +399,7 @@ export function extractCalls(tree: Tree, outline: FileOutline): FileCalls {
     ...(mocks.length > 0 && { mocks }),
     ...(literals.length > 0 && { pathLiterals: literals }),
     ...(params.length > 0 && { pathParams: params }),
+    nameRefs: collectNameRefs(root, nameNodes, outline, bindings),   // b1297: always set, [] = no use
   };
   log('calls', 'result', { file: outline.file, calls: calls.length, uses: uses.length, ownUses: ownUses.length, mocks: mocks.length, pathLiterals: literals.length, pathParams: params.length });
   return result;

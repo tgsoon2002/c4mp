@@ -100,7 +100,7 @@ The agent guide ships with the tool: [guide/ai.md](guide/ai.md).
 - **Built in:** TypeScript, JavaScript, Python, Rust, C#, PHP, C++ and Swift, in the programs you download and in c4mp
   built from this source. TypeScript and JavaScript are read by default; name the others, for example
   `--lang typescript,python`, or list them under `languages` in `.c4mp/config.json`.
-- **With a language pack:** Go, Java and Ruby. A pack is a grammar plus the code that reads functions, classes, imports,
+- **With a language pack:** Go, Java, Ruby and C. A pack is a grammar plus the code that reads functions, classes, imports,
   calls and tests, installed per project and pinned in `.c4mp/languages.lock.json`.
 
 Python, Rust, C#, PHP, C++ and Swift move to language packs in a later release. They work as before in this one, with a
@@ -119,18 +119,17 @@ c4mp languages check --repo .                               # verify every pack 
 A `path:` pack works on your machine only: each person who works on the project adds it again. A pack is code that runs with your rights: add only packs you trust. Details: [guide/ai.md](guide/ai.md), "Languages and
 language packs". To write a pack for a new language, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## What's new in 0.13.0
+## What's new in 0.14.0
 
-For users of 0.11.0 (0.12.0 was not published):
-
-- **The VS Code extension** (see above).
-- **Go, Java and Ruby,** as language packs you build from this repository; see [Languages](#languages).
-- **Faster on big projects:** `check` and `view` grow in step with the size of the project, and a second run skips files that did not change.
-- **The live page** keeps its layout when you open it again; `c4mp serve --stop` stops a running one.
-- **Several systems of your own** stand side by side at the top level of the map.
-- **Many changes in one step:** `c4mp plan apply` and `c4mp board apply`; `c4mp plan suggest` proposes links between plan and code.
-- **`c4mp edit rename`** renames a function and the calls it can prove; `c4mp export` writes the map, the plan or the board to a file.
-- **Safer writes:** commands that write at the same time no longer lose each other's changes.
+- **`c4mp refs`** lists every place a function, class, type or value is defined, imported or used; for CSS classes, ids and `data-` attributes too.
+- **Safer rename:** `c4mp edit rename` now renames classes, types and values (TypeScript, JavaScript, Python), C functions, and CSS classes, ids and `data-` attributes.
+- **Search and replace:** `c4mp search` has `--word`, `--count` and `--files`; `c4mp edit replace-text` changes a text in many files, as a dry run first.
+- **`c4mp update`** gets the newest version, and `c4mp --version` tells you when there is one.
+- **`c4mp board renumber`** changes a task's id and repairs a board that has one id twice after a merge.
+- **C,** as a language pack you build from this repository (not on npm yet): `c4mp languages add path:<folder>`; see [Languages](#languages).
+- **C4MP Lite** has a new layout for phone and desktop, and a branch list in settings.
+- **C4MP Lite** opens at once from a copy kept on your device, and has a calm background you can switch off.
+- **Fixes:** Python `from pkg import mod`, renames in CommonJS files, double tap on phones, clearer file errors.
 
 Every change, and older versions: [CHANGELOG.md](CHANGELOG.md).
 

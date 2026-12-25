@@ -99,7 +99,8 @@ describe('depsOf with files (b467)', () => {
 
   it('text: each line indented under its arrow as file:line -> target { names }', () => {
     const text = formatDeps(depsOf(ctx, 'web', { files: true }));
-    expect(text).toContain('uses:\n  api  Api  x1\n    web/src/components/Api.ts:1  -> api/src/lib/log.ts { log }\n');
+    // b921: the container line shows the plan title 'API'
+    expect(text).toContain('uses:\n  api  API  x1\n    web/src/components/Api.ts:1  -> api/src/lib/log.ts { log }\n');
   });
 
   it('claim mode with layers: component and layer, arrow weight 2 (import + plan relation) over one line', () => {

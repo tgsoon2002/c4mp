@@ -68,7 +68,8 @@ export function resolveCallTarget(ctx: QueryContext, input: string): CallsTarget
   return hits[0];
 }
 
-function byRef(a: CallRef, b: CallRef): number {
+/** Callers and callees in file, line, name order. */
+export function byRef(a: CallRef, b: CallRef): number {
   return a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 }
 

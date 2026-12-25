@@ -2,7 +2,23 @@ import { ENV_PREFIX, LEGACY_ENV_PREFIX } from './constants';
 
 /** Phase 35 A: the value of C4MP_<name>, else of the legacy C4PM_<name>, else undefined. The one place env vars are read. */
 export function readEnv(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env[ENV_PREFIX + name] ?? env[LEGACY_ENV_PREFIX + name];
+  return readEnvNamed(name, env)?.value;
+}
+
+/**
+ * b1109: like readEnv, but also returns the full name of the variable that was read (C4MP_<name> or C4PM_<name>), so an
+ * error about the value can name it. C4MP_ wins; when both are set and differ, one stderr note per variable per process.
+ */
+export function readEnvNamed(name: string, env: NodeJS.ProcessEnv = process.env): { value: string; name: string } | undefined {
+  const cur = env[ENV_PREFIX + name];
+  const old = env[LEGACY_ENV_PREFIX + name];
+  if (cur !== undefined) {
+    if (old !== undefined && old !== cur) {
+      noteOnce(`env-differ:${name}`, `note: ${ENV_PREFIX}${name} and ${LEGACY_ENV_PREFIX}${name} differ; using ${ENV_PREFIX}${name}`);
+    }
+    return { value: cur, name: ENV_PREFIX + name };
+  }
+  return old !== undefined ? { value: old, name: LEGACY_ENV_PREFIX + name } : undefined;
 }
 
 const noted = new Set<string>();

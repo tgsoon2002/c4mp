@@ -3,7 +3,7 @@ import { MODULE_CALLER, PRODUCT_VERSION } from '../constants';
 import { defineLanguage, type LanguageSpec } from './define';
 import * as resolveKit from './resolveKit';
 import {
-  collectImports, collectNameUses, countLines, createCallsCollector, createOutlineBuilder, createOwnerSweep, nodePosition, parseWithGrammar, releaseTree, sortElements,
+  collectImports, collectNameUses, countLines, createCallsCollector, createOutlineBuilder, createOwnerSweep, nodePosition, ownRefNames, parseWithGrammar, releaseTree, sortElements,
 } from './treesitter';
 import { TEST_NAME_SEP } from '../names';
 
@@ -68,6 +68,8 @@ export interface PackHost {
   collectNameUses: typeof collectNameUses;
   createOwnerSweep: typeof createOwnerSweep;
   nodePosition: typeof nodePosition;
+  /** b1297 (python pack): the file's own top-level values, classes and types, what `nameRefs` tracks; added with the submodules sync, no apiVersion bump. */
+  ownRefNames: typeof ownRefNames;
   countLines: typeof countLines;
   sortElements: typeof sortElements;
   /**
@@ -111,6 +113,7 @@ export function createPackHost(grammars: Readonly<Record<string, GrammarHandle>>
     collectNameUses,
     createOwnerSweep,
     nodePosition,
+    ownRefNames,
     countLines,
     sortElements,
     releaseTree,

@@ -5,7 +5,7 @@ import { CONFIG_FILE, LEGACY_CONFIG_FILE, FAIL_ON_LEVELS } from './constants';
 import { isLanguageEntryForm, LANGUAGE_ENTRY_FORMS, languageIdsOf } from './languages/registry';
 import { knownLanguageIds } from './languages/builtin';
 import { log } from './log';
-import { readEnv, noteOnce } from './env';
+import { readEnv, readEnvNamed, noteOnce } from './env';
 import { didYouMean } from './util/text';
 
 export const DEFAULT_CONFIG: C4pmConfig = {
@@ -52,18 +52,27 @@ function loadConfigFile(filePath: string): Record<string, unknown> | null {
   if (!fs.existsSync(filePath)) {
     return null;
   }
+  let parsed: unknown;
   try {
     const text = fs.readFileSync(filePath, 'utf-8');
     // b748: an editor may save UTF-8 with a byte order mark; JSON.parse refuses it, so drop one leading U+FEFF
     const content = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-    return JSON.parse(content);
+    parsed = JSON.parse(content);
   } catch (err) {
     const message =
       err instanceof SyntaxError
         ? `Invalid JSON in ${filePath}: ${err.message}`
-        : `Error reading ${filePath}: ${String(err)}`;
+        : fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()
+          ? `${filePath} is a folder, not a config file (expected a JSON file holding an object)`
+          : `Cannot read ${filePath}: ${err instanceof Error ? err.message : String(err)}`;
     throw new Error(message);
   }
+  // b1108: the top level must be an object; null, an array, a string or a number is refused naming the file
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    const found = parsed === null ? 'null' : Array.isArray(parsed) ? 'an array' : `${typeof parsed} ${JSON.stringify(parsed)}`;
+    throw new Error(`${filePath}: the config must be a JSON object, found ${found}`);
+  }
+  return parsed as Record<string, unknown>;
 }
 
 /**
@@ -117,7 +126,8 @@ function loadConfigEnv(): { result: Partial<C4pmConfig>; errors: string[] } {
     result.architectureDir = architectureDir;
   }
 
-  const rawView = readEnv('VIEW_ON_COMMIT');
+  const viewVar = readEnvNamed('VIEW_ON_COMMIT');
+  const rawView = viewVar?.value;
   if (rawView) {
     const v = rawView.trim().toLowerCase();
     if (v === 'true' || v === '1') {
@@ -125,11 +135,12 @@ function loadConfigEnv(): { result: Partial<C4pmConfig>; errors: string[] } {
     } else if (v === 'false' || v === '0') {
       result.viewOnCommit = false;
     } else {
-      errors.push(`env: C4PM_VIEW_ON_COMMIT must be 'true', 'false', '1' or '0', got "${rawView}"`);
+      errors.push(`env: ${viewVar?.name} must be 'true', 'false', '1' or '0', got "${rawView}"`);
     }
   }
 
-  const rawSkip = readEnv('LAYERS_SKIP');
+  const skipVar = readEnvNamed('LAYERS_SKIP');
+  const rawSkip = skipVar?.value;
   if (rawSkip) {
     const v = rawSkip.trim().toLowerCase();
     if (v === 'true' || v === '1') {
@@ -137,7 +148,7 @@ function loadConfigEnv(): { result: Partial<C4pmConfig>; errors: string[] } {
     } else if (v === 'false' || v === '0') {
       result.layers = { skip: false };
     } else {
-      errors.push(`env: C4PM_LAYERS_SKIP must be 'true', 'false', '1' or '0', got "${rawSkip}"`);
+      errors.push(`env: ${skipVar?.name} must be 'true', 'false', '1' or '0', got "${rawSkip}"`);
     }
   }
 

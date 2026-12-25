@@ -1,9 +1,14 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { ENV_PREFIX } from '../constants';
+import { readEnv } from '../env';
+import { unsafeRepoMessage, unsafeRepoReason } from '../util/projectSignature';
 import { loadConfig, initConfig } from '../config';
 import { addIgnoreFolder } from '../configIgnore';
 import type { AddIgnoreResult } from '../configIgnore';
 import { initProject, InitResult } from '../init';
+import type { InitOptions } from '../init';
 import { log } from '../log';
 import { configOptsFor, ensureExportDir, ensureInternalDirFor, requireProject, resolveStoreRoot, tryResolveProject } from '../outputs';
 import { otherProjects } from '../paths';
@@ -41,6 +46,23 @@ export interface OpenProjectOptions {
    * (ensureExportDir: the .gitignore only when absent). project.viewFile is the page.
    */
   exportDir?: boolean;
+  /**
+   * b1351 P3: scan a repo root that refuseUnsafeRepo would refuse (home, file system root, a system folder). refuseUnsafeRepo
+   * also lets it pass when C4MP_ALLOW_HOME=1, which `lsp --allow-home` and `serve --allow-home` set so the checks they run later pass too.
+   */
+  allowHome?: boolean;
+}
+
+/** b1351 P3: `--allow-home` of lsp and serve: every later openProject of this process (checks, rebuilds) passes the guard too. */
+export function allowHomeForThisRun(): void {
+  process.env[`${ENV_PREFIX}ALLOW_HOME`] = '1';
+}
+
+/** b1351 P3: throw when `repoRoot` is the home folder, `/` or a system folder (`home` is a test seam). Nothing for any other folder. */
+export function refuseUnsafeRepo(repoRoot: string, home: string = os.homedir()): void {
+  if (readEnv('ALLOW_HOME') === '1') return;
+  const why = unsafeRepoReason(repoRoot, home);
+  if (why) throw new Error(unsafeRepoMessage('scan', path.resolve(repoRoot), why));
 }
 
 /** An opened project: the merged config, the project folders (null without an anchor) and the history store. */
@@ -63,6 +85,7 @@ export function openProject<O extends OpenProjectOptions = Record<string, never>
   opts?: O,
 ): OpenedFor<O> {
   const o: OpenProjectOptions = opts ?? {};
+  if (!o.allowHome) refuseUnsafeRepo(repoRoot);
   const project = o.requireAnchor ? requireProject(repoRoot) : tryResolveProject(repoRoot);
   const config = loadConfig(repoRoot, cli, configOptsFor(repoRoot));
   if (o.exportDir) ensureExportDir(project ?? requireProject(repoRoot));
@@ -134,8 +157,8 @@ export function newProjectBesideOthers(repoRoot: string): NewProjectBesideOthers
 }
 
 /** `c4pm init`: create the .c4pm project folders, config.json and .gitignore (idempotent, never overwrites). */
-export function setupProject(repoRoot: string): InitResult {
-  return initProject(repoRoot);
+export function setupProject(repoRoot: string, opts: InitOptions = {}): InitResult {
+  return initProject(repoRoot, opts);
 }
 
 /** `c4pm config init`: write the default .c4pmrc.json into repoRoot; throws when it already exists. Returns its path. */

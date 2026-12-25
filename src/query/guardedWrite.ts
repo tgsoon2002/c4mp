@@ -6,6 +6,8 @@
  * BoardOpOutcome and SimOpOutcome (services) fit it.
  */
 
+import { errorText } from '../util/text';
+
 /** What a guarded write hands back: refused (`error`, `reasons`), or done / dry run (`result.lines`, the file relative to the repo, whether anything changed, whether it was written). Same shape as BoardOpOutcome and SimOpOutcome. */
 export type GuardedOutcome =
   | { error: string; reasons: string[] }
@@ -44,6 +46,6 @@ export function guardedWriteJson(command: string, outcome: GuardedOutcome, yes: 
  */
 export function thrownOutcome(err: unknown): { error: string; reasons: string[] } {
   if (!(err instanceof Error)) return { error: String(err), reasons: [] };
-  const [message, ...rest] = err.message.split('\n');
+  const [message, ...rest] = errorText(err).split('\n');   // b1114: a raw fs error reads `cannot write <path>: permission denied (EACCES)`
   return { error: message, reasons: rest.map((l) => l.trim()).filter(Boolean) };
 }

@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
-import { chromeInstalled, runChrome } from './helpers/chrome';
+import { chromeInstalled, runChrome, runChromeDom } from './helpers/chrome';
 import type { ViewModel } from '../src/types';
 import { CREDIT_URL, NO_URL_EXCEPT_CREDIT, URL_RULE_MISSES } from './helpers/creditUrl';
 
@@ -127,7 +127,7 @@ describe('simulations in real Chrome (UI16 b766, sim-demo-shop fixture)', () => 
     const page = path.join(dir, 'measure.html');
     fs.writeFileSync(page, html.replace('<head>', () => `<head>${ERRS}`).replace('</body>', () => `<script>${measureScript(ordersId)}</script></body>`));
     for (const hash of MEASURED) {
-      const dom = runChrome([...CHROME_ARGS, '--dump-dom', '--window-size=1600,1000', `file://${page}${hash}`], { timeout: 30000 });
+      const dom = runChromeDom([...CHROME_ARGS, '--dump-dom', '--window-size=1600,1000', `file://${page}${hash}`], { timeout: 30000 });
       const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
       if (!m) throw new Error(`measurement element not found in the dumped DOM of ${hash}`);
       got[hash] = JSON.parse(decodeURIComponent(m[1]));

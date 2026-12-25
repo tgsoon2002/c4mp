@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildView } from '../src/page/html';
-import { CHROME, runChrome } from './helpers/chrome';
+import { CHROME, runChromeDom } from './helpers/chrome';
 
 // P14-T30: "file-only (no parser)" labels in the Files tree row, the file panel and the component panel.
 // Real headless Chrome (skipped when missing), same harness shape as viewer-tree.test.ts.
@@ -95,7 +95,7 @@ const DRIVE_NONE = `(function(){setTimeout(function(){
 function run(page: string, dir: string): Record<string, any> {
   const file = path.join(dir, 'fileonly-page.html');
   fs.writeFileSync(file, page);
-  const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}`]);
+  const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=3000', '--window-size=1400,900', `file://${file}`]);
   const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
   if (!m) throw new Error('measurement element not found in dumped DOM');
   return JSON.parse(m[1].replace(/&quot;/g, '"'));

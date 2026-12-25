@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import { removeStaleTemps, writeAtomic, writeError } from './fsAtomic';
 import { log } from '../log';
+import { errorText } from './text';
 
 /** One file of a set: the exact text read (`before`, null = the file must not exist) and the text to leave (`after`, null = delete). */
 export interface FileChange {
@@ -73,7 +74,7 @@ function restore(touched: FileChange[]): string[] {
       if (f.before === null) fs.rmSync(f.path, { force: true });
       else writeAtomic(f.path, f.before);
     } catch (err) {
-      failed.push(`could not restore ${f.path}: ${(err as Error).message}`);
+      failed.push(`could not restore ${f.path}: ${errorText(err)}`);
     }
   }
   return failed;
@@ -124,7 +125,7 @@ export function commitFileSet(files: FileChange[], verify: (file: string, text: 
       }
       touched.push(f);
     } catch (err) {
-      return fail('rolled-back', (err as Error).message);
+      return fail('rolled-back', errorText(err));
     }
   }
 
@@ -134,7 +135,7 @@ export function commitFileSet(files: FileChange[], verify: (file: string, text: 
     try {
       problem = verify(f.path, fs.readFileSync(f.path, 'utf8'));
     } catch (err) {
-      problem = (err as Error).message;
+      problem = errorText(err);
     }
     if (problem !== null) return fail('rolled-back', `${f.path}: ${problem}`);
   }

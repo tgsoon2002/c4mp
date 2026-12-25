@@ -88,8 +88,9 @@ describe('depsOf', () => {
     expect(web.level).toBe('container');
     // web/components -> api/lib rolls up to api; the plan edge api -> web is kept as is
     // + the plan relation web -> ghost: ghost is a plan-only container, placed since EXT-1
-    expect(web.uses).toEqual([{ id: 'api', title: 'Api', weight: 1 }, { id: 'shop.ghost', title: 'Ghost', weight: 1 }]);
-    expect(web.usedBy).toEqual([{ id: 'api', title: 'Api', weight: 1 }]);
+    // b921: folder mode, the scanned container 'api' shows the plan title 'API'
+    expect(web.uses).toEqual([{ id: 'api', title: 'API', weight: 1 }, { id: 'shop.ghost', title: 'Ghost', weight: 1 }]);
+    expect(web.usedBy).toEqual([{ id: 'api', title: 'API', weight: 1 }]);
     const api = depsOf(ctx, 'api');
     expect(api.uses).toEqual([{ id: 'web', title: 'Web', weight: 1 }]);
     expect(api.usedBy).toEqual([{ id: 'web', title: 'Web', weight: 1 }]);   // web/components -> api/lib rolled up

@@ -2,7 +2,7 @@
 
 Shows your C4MP plan, board and code map inside VS Code. It runs the `c4mp` program you already have installed.
 
-Version 0.13.1. License: Apache-2.0.
+Version 0.14.0. License: Apache-2.0.
 
 ## Install
 

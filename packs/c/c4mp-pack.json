@@ -1,0 +1,13 @@
+{
+  "name": "@c4mp/lang-c",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": { "c4mp": ">=0.13.0" },
+  "main": "dist/index.js",
+  "languages": ["c"],
+  "grammars": [
+    { "name": "c", "file": "grammars/c.wasm", "sha256": "ebe5cd34439e5c95908c97eb6d3cdc7e93b1f001cba1b3059d8adb3e46703885" }
+  ],
+  "description": "C language pack for c4mp: outline (functions, structs, unions, enums, typedefs), #include imports and resolver, the C macro retry",
+  "license": "Apache-2.0"
+}

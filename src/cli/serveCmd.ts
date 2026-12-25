@@ -13,6 +13,7 @@ import type { ServeStatus } from '../serve/api';
 import { servePortFor, serveKeyFor, rememberedServeKey, rememberedServeRepos } from '../serve/identity';
 import { TOOL_VERSION } from '../constants';
 import { userFile, SERVE_KEYS_FILE, SETTINGS_FILE } from '../util/userFiles';
+import { allowHomeForThisRun, refuseUnsafeRepo } from '../scan/project';
 import { openInBrowser } from './openBrowser';
 import { addExamples, addRepo, addScanOptions, choiceOption, wholeNumberOpt } from '../cliHelp';
 import { cmdError, emitError } from './common';
@@ -412,6 +413,7 @@ export function registerServeCommand(program: Command, deps: PlanEditDeps): void
           EMBED_HOSTS,
         ))
         .option('--json', 'with --list: print one JSON object { serves: [...] } instead of text')
+        .option('--allow-home', 'serve a --repo that is your home folder, the file system root or a system folder (refused by default)')
         .option('--no-open', 'do not open the browser; only print the link')
         .option('--debounce <ms>', 'wait this many milliseconds after the last file change before rebuilding', '500')
         .option(
@@ -464,6 +466,8 @@ export function registerServeCommand(program: Command, deps: PlanEditDeps): void
         for (const line of serveStopLines(report, Date.now())) console.log(line);
         return;
       }
+      if (opts.allowHome === true) allowHomeForThisRun();
+      refuseUnsafeRepo(repoRoot);   // b1351: before the port check and the build, not after "building the page data ..."
       run = await startServe(repoRoot, deps.buildCliConfig(opts), {
         port,
         embed: opts.embed as EmbedHost | undefined,

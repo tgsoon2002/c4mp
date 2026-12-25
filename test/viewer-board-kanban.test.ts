@@ -151,7 +151,9 @@ describe('P16-B25 kanban view', () => {
     byClass(col('in-progress'), 'kb-card')[0].click();
     expect(B.selectedId()).toBe('b1');
     expect(byClass(col('in-progress'), 'kb-card')[0].classList.contains('selected')).toBe(true);
-    byClass(col('planned'), 'kb-card')[1].dispatch('dblclick');
+    // double tap fix: two clicks on the same item are the double click, though the first redraws the card (a new element)
+    byClass(col('planned'), 'kb-card')[1].click();
+    byClass(col('planned'), 'kb-card')[1].click();
     expect(B.selectedId()).toBe('b4');
     expect(zoom).toHaveBeenCalledTimes(1);
   });

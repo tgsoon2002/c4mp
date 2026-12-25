@@ -1,6 +1,7 @@
 import { getHandlers, handlerExtensions, handlerFor, wantsFileOnly } from '../src/languages';
 import { activeRegistry, loadedLanguageIds } from '../src/languages/registry';
 import { builtinTypescriptExtensions } from '../src/languages/builtin';
+import type { LanguageHandler } from '../src/types';
 
 const LANGUAGES = activeRegistry();
 const SOURCE_EXTENSIONS = builtinTypescriptExtensions();
@@ -77,6 +78,23 @@ describe('languages', () => {
       ['prioritizes first matching handler', ['python', 'typescript'], 'src/file.ts', 'typescript'],
     ])('%s', (_title, ids, file, id) => {
       expect(handlerFor(file, getHandlers(ids))?.id).toBe(id);
+    });
+
+    // C1 (b1366): yieldExtensions; handlerFor reads only extensions and yieldExtensions
+    const plain = (id: string, extensions: string[], yieldExtensions?: string[]): LanguageHandler =>
+      ({ id, extensions, ...(yieldExtensions && { yieldExtensions }) }) as unknown as LanguageHandler;
+    const c = plain('c', ['.c', '.h'], ['.h']);
+    const cpp = plain('cpp', ['.cpp', '.h']);
+
+    it.each([
+      ['c then cpp: .h goes to cpp', [c, cpp], 'a.h', 'cpp'],
+      ['cpp then c: .h goes to cpp', [cpp, c], 'a.h', 'cpp'],
+      ['c alone: .h stays with c', [c], 'a.h', 'c'],
+      ['c then cpp: .c goes to c', [c, cpp], 'a.c', 'c'],
+      ['both yield .h: the first in order', [c, plain('d', ['.h'], ['.h'])], 'a.h', 'c'],
+      ['neither yields .h: the first in order', [plain('x', ['.h']), plain('y', ['.h'])], 'a.h', 'x'],
+    ])('yield: %s', (_title, handlers, file, id) => {
+      expect(handlerFor(file, handlers)?.id).toBe(id);
     });
 
     it('returns null for unknown extension', () => {

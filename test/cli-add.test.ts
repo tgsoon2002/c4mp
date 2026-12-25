@@ -8,6 +8,8 @@ import { simFileFor } from '../src/sim/load';
 import { parsePlan } from '../src/plan/parser';
 import { findPlanFiles } from '../src/plan/files';
 import { loadConfig } from '../src/config';
+import { hookUnknownOption } from '../src/cli/addCmd';
+import { Command } from 'commander';
 
 // P18-T13: `c4mp plan add`, in-process on tmp repos with a hand-written plan.
 const UID_API = '00000000-0000-4000-8000-000000000001';
@@ -400,5 +402,39 @@ describe('b1098: a dry run prints the uid --yes writes', () => {
     expect(yes.target).toEqual(blocked.target);
     expect(yes.files).toEqual(blocked.files);
     expect(reparse().elements.find(e => e.id === 'app.api.NewOne')!.metadata.uid).toBe(blocked.target.uid);
+  });
+});
+
+describe('b431: a flag name that starts with - in plan add', () => {
+  it.each([
+    ['flag', ['flag', '--out']],
+    ['arg', ['arg', '--x']],
+  ])('an unknown option after kind %s names the -- fix', (kind, args) => {
+    const r = runCli(['plan', 'add', ...args, '--parent', 'app.api', '--repo', repo.root]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`unknown option '${args[1]}'`);
+    expect(r.stderr).toContain(`c4mp plan add ${kind} -- ${args[1]}`);
+  });
+
+  it('a non-IO kind gets no hint', () => {
+    const r = runCli(['plan', 'add', 'component', '--out', '--parent', 'app.api', '--repo', repo.root]);
+    expect(r.stderr).toContain("unknown option '--out'");
+    expect(r.stderr).not.toContain('put it after --');
+  });
+
+  it('the documented ways work: after -- and through --title', async () => {
+    await add('command', 'show', '--parent', 'api', '--yes');
+    const a = await runPlanCli(['plan', 'add', 'flag', '--parent', 'app.api.show', '--repo', repo.root, '--yes', '--', '--out']);
+    expect(a.code).toBe(0);
+    const b = await add('flag', 'json', '--parent', 'app.api.show', '--title', '--json', '--yes');
+    expect(b.code).toBe(0);
+  });
+
+  it('hookUnknownOption: hooks a command that has unknownOption; returns false (no throw) when commander dropped it', () => {
+    expect(hookUnknownOption(new Command())).toBe(true);
+    const bare = new Command();
+    (bare as unknown as { unknownOption?: unknown }).unknownOption = undefined;
+    expect(() => hookUnknownOption(bare)).not.toThrow();
+    expect(hookUnknownOption(bare)).toBe(false);
   });
 });

@@ -225,10 +225,10 @@ describe('find / show / outline / deps through the real CLI', () => {
     expect(r.stderr).toMatch(/^\[\w+\] /m);
   }, 120000);
 
-  it('QS-3 guard: a second outline with the same C4PM_CACHE_DIR parses nothing (every file cached)', () => {
+  it('QS-3 guard: a second outline with the same C4MP_CACHE_DIR parses nothing (every file cached)', () => {
     // C4PM_TIMING=1 prints "parse files  <s> s  <N> files (<M> cached)" on stderr (src/pipeline.ts scanCore).
     const cache = fs.mkdtempSync(path.join(tmp, 'cache-'));
-    const env = { C4PM_CACHE_DIR: cache, C4PM_TIMING: '1' };
+    const env = { C4MP_CACHE_DIR: cache, C4PM_TIMING: '1' };   // the C4MP_ name, because it beats a C4MP_CACHE_DIR set in the shell (src/env.ts)
     const parseLine = (stderr: string): [number, number] => {
       const m = /^parse files .* (\d+) files \((\d+) cached\)/m.exec(stderr);
       expect(m).not.toBeNull();
@@ -248,7 +248,7 @@ describe('find / show / outline / deps through the real CLI', () => {
   }, 120000);
 
   it('b680/b683: search with no hit and show/outline of a .json file answer without the parse scan; a hit still scans', () => {
-    const env = { C4PM_CACHE_DIR: fs.mkdtempSync(path.join(tmp, 'cache-')), C4PM_TIMING: '1' };
+    const env = { C4MP_CACHE_DIR: fs.mkdtempSync(path.join(tmp, 'cache-')), C4PM_TIMING: '1' };
     const none = runCli(['search', 'zzzz-no-hit', '--repo', sample], env);
     expect(none.status).toBe(0);
     expect(none.stdout).toMatch(/^no results\n0 hits in \d+ files searched/);

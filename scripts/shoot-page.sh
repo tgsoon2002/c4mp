@@ -20,10 +20,12 @@ if [ ! -f "$PAGE" ]; then
   exit 4
 fi
 ABS_PAGE="$(cd "$(dirname "$PAGE")" && pwd)/$(basename "$PAGE")"
+# Percent-encode what breaks a file:// URL in a path ('%' first, then '#', '?', ' ').
+URL_PATH="${ABS_PAGE//%/%25}"; URL_PATH="${URL_PATH//#/%23}"; URL_PATH="${URL_PATH//\?/%3F}"; URL_PATH="${URL_PATH// /%20}"
 mkdir -p "$(dirname "$OUT")"
 perl -e 'alarm 60; exec @ARGV' "$CHROME" --no-sandbox --disable-gpu --hide-scrollbars \
   --window-size="${W},${H}" --virtual-time-budget=10000 \
-  --screenshot="$OUT" "$@" "file://$ABS_PAGE" >/dev/null 2>&1
+  --screenshot="$OUT" "$@" "file://$URL_PATH" >/dev/null 2>&1
 RC=$?
 if [ "$RC" -ne 0 ] || [ ! -s "$OUT" ]; then
   echo "screenshot failed (rc=$RC): $OUT" >&2

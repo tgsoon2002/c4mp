@@ -90,9 +90,13 @@ describe('disk parse cache of plan-aware scans (SCAN-3)', () => {
     expect(warm).toEqual(none);
     const text = fs.readFileSync(diskFile(), 'utf8');
     const [header, body] = [text.slice(0, text.indexOf('\n')), text.slice(text.indexOf('\n') + 1)];
-    const entries = JSON.parse(body) as Record<string, ParsedFile>;
-    const key = Object.keys(entries).find((k) => k.startsWith('src/auth/login.ts\0'))!;
-    const badShape = JSON.stringify({ ...entries, [key]: { outline: { file: 'src/auth/login.ts', elements: 'oops' } } });
+    // b1324: the body is one line per entry `<JSON key>\t<JSON value>`
+    const badShape = body.split('\n').map((line) => {
+      const tab = line.indexOf('\t');
+      return (JSON.parse(line.slice(0, tab)) as string).startsWith('src/auth/login.ts\0')
+        ? `${line.slice(0, tab)}\t${JSON.stringify({ outline: { file: 'src/auth/login.ts', elements: 'oops' } })}`
+        : line;
+    }).join('\n');
     const { createHash } = await import('crypto');
     const corrupt: Record<string, string> = {
       garbage: '\u0000ÿ not json at all',

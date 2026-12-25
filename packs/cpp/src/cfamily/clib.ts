@@ -1,0 +1,7 @@
+// Functions of the C library that are called unqualified (and `::`-qualified): `printf(...)` of <cstdio> is external when no file of the unit defines it.
+// ISO C (<stdio.h>, <stdlib.h>, <string.h>, <ctype.h>, <math.h>, <time.h>, <setjmp.h>, <signal.h>), then the POSIX string
+// and memory functions (b1374): <strings.h> strcasecmp strncasecmp (POSIX.1-2001); <string.h> memccpy strdup (POSIX.1-2001,
+// also C23), strndup strnlen stpcpy stpncpy strsignal (POSIX.1-2008), strerror_r strtok_r (POSIX.1-2001), strlcpy strlcat
+// (POSIX.1-2024, from BSD).
+export const C_LIBRARY: ReadonlySet<string> = new Set(('abort abs atexit atof atoi atol atoll bsearch calloc ceil clock cos cosh exit exp fabs fclose feof ferror fflush fgetc fgets floor fmod fopen fprintf fputc fputs fread free frexp fscanf fseek ftell fwrite getc getchar getenv gets isalnum isalpha isdigit islower isnan isspace isupper isxdigit labs ldexp llabs localtime log log10 longjmp malloc memchr memcmp memcpy memmove memset mktime modf perror pow printf putc putchar puts qsort rand realloc remove rename rewind scanf setjmp signal sin sinh snprintf sprintf sqrt srand sscanf strcat strchr strcmp strcoll strcpy strcspn strerror strftime strlen strncat strncmp strncpy strpbrk strrchr strspn strstr strtod strtok strtol strtoll strtoul strtoull system tan tanh time tolower toupper ungetc vfprintf vprintf vsnprintf vsprintf'
+  + ' strcasecmp strncasecmp memccpy strdup strndup strnlen stpcpy stpncpy strsignal strerror_r strtok_r strlcpy strlcat').split(' '));

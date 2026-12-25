@@ -14,9 +14,13 @@
   const chips = $('board-chips');
   if (!drawer || !bar || !body) return;
 
+  // b1319: the lite page (WebLite/src/boot.ts sets window.C4MP_LITE before the viewer starts). The serve and view pages never set it,
+  // so every `LITE` branch below is dead there. Lite: a closed drawer stays as a strip at the bottom (drag it up or tap it to open,
+  // drag it down or tap it to close), no minimize and close buttons, and the four views are one button with a small menu.
+  const LITE = window.C4MP_LITE === true;
   const KEY_H = 'c4mp.boardH';
   const MIN_H = 120;
-  const MAX_FRAC = 0.78;
+  const MAX_FRAC = LITE ? 0.9 : 0.78;   // b1315: lite only: the drawer may take most of the map's column (the .c4mp-lite max-height follows)
   const VIEW_ORDER = ['timeline', 'kanban', 'list', 'dashboard'];
   const VIEW_LABEL = { timeline: 'Timeline', kanban: 'Kanban', list: 'List', dashboard: 'Dashboard' };
   const VIEW_HINT = {
@@ -37,11 +41,24 @@
   const title = el('strong', null, 'Board');
   const select = el('select', 'ui-ctl');
   select.setAttribute('aria-label', 'Board');
-  B.boards().forEach(b => {
-    const o = el('option', null, b.name);   // textContent: a board name is never markup
-    o.value = b.id;
-    select.appendChild(o);
-  });
+  // The picker is built again on every render: "Show archived" (b1315) adds or takes away the boards marked archived.
+  function fillSelect() {
+    select.textContent = '';
+    B.boards().forEach(b => {
+      const o = el('option', null, b.archived ? b.name + ' (archived)' : b.name);   // textContent: a board name is never markup
+      o.value = b.id;
+      select.appendChild(o);
+    });
+  }
+  fillSelect();
+  const archivedBox = el('label', 'bd-archived');
+  const archivedCheck = el('input');
+  archivedCheck.type = 'checkbox';
+  archivedBox.appendChild(archivedCheck);
+  archivedBox.appendChild(document.createTextNode(' Show archived'));
+  archivedBox.title = 'Also list the boards marked archived (phase boards that are over)';
+  archivedBox.hidden = !LITE || !B.hasArchived();   // b1315: the lite page only
+  archivedCheck.addEventListener('change', () => B.setShowArchived(archivedCheck.checked));
   const tabs = el('span', 'bd-seg');
   tabs.setAttribute('role', 'tablist');
   const slotKanban = el('span', 'bd-slot');    // the Kanban view puts "+ Group" here
@@ -56,9 +73,11 @@
   btnClose.type = 'button';
   btnClose.title = 'Close the board';
   const end = el('span', 'bd-end');
-  end.appendChild(btnMin);
-  end.appendChild(btnClose);
-  [title, select, tabs, slotKanban, slotTimeline, hint, end].forEach(n => bar.appendChild(n));
+  if (!LITE) {   // b1319: the lite strip does both jobs
+    end.appendChild(btnMin);
+    end.appendChild(btnClose);
+  }
+  [title, select, archivedBox, tabs, slotKanban, slotTimeline, hint, end].forEach(n => bar.appendChild(n));
 
   let minimized = false;
 
@@ -76,8 +95,111 @@
   // (min 120 px, max 78% of #center) and the stored key are drawer-resize.js (shared with the sequence drawer, UI13) ----
   const size = window.C4PM_DRAWER.drawerResize({
     drawer, edge, key: KEY_H, cssVar: '--board-h', min: MIN_H, maxFrac: MAX_FRAC,
-    container: () => $('center'), enabled: () => !minimized,
+    container: () => $('center'), enabled: () => !minimized && (!LITE || B.isOpen()),
   });
+
+  // ---- b1319 lite: the strip (the drawer's top edge, always on screen) ----
+  const stripText = el('span', 'bd-strip-text');
+  // Shows "Tasks · <board>" and whether the drawer is open (aria-expanded); the drawer stays on screen (as the strip) while it has a board.
+  function syncStrip() {
+    const open = B.isOpen();
+    const e = B.entry();
+    stripText.textContent = 'Tasks' + (e ? ' · ' + e.name : '');
+    edge.setAttribute('aria-expanded', open ? 'true' : 'false');
+    edge.setAttribute('aria-label', open ? 'Tasks: drag down or press to close' : 'Tasks: drag up or press to open');
+    drawer.hidden = !e;
+    drawer.classList.toggle('bd-strip', !open);
+  }
+  // One gesture on the strip. Closed: a tap, or a drag up of 24 px or more, opens it. Open: a tap closes it, and a drag down that
+  // leaves the drawer at its smallest height closes it (the resize itself is drawerResize's); Enter / Space also toggle.
+  function wireStrip() {
+    if (!edge) return;
+    edge.setAttribute('role', 'button');
+    edge.setAttribute('tabindex', '0');
+    edge.setAttribute('aria-controls', 'board-drawer-body');
+    edge.appendChild(stripText);
+    let y0 = null, wasOpen = false, moved = 0;
+    edge.addEventListener('pointerdown', e => {
+      y0 = e.clientY; wasOpen = B.isOpen(); moved = 0;
+      if (!wasOpen && edge.setPointerCapture && e.pointerId !== undefined) { try { edge.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } }
+    });
+    edge.addEventListener('pointermove', e => {
+      if (y0 === null) return;
+      moved = Math.max(moved, Math.abs(e.clientY - y0));
+      if (!wasOpen && y0 - e.clientY >= 24) { y0 = null; B.open(); }
+    });
+    edge.addEventListener('pointerup', e => {
+      if (y0 === null) return;
+      const dy = y0 - e.clientY;
+      y0 = null;
+      if (moved < 6) { if (wasOpen) B.close(); else B.open(); return; }
+      const h = size.height();
+      if (wasOpen && dy < 0 && h !== null && h <= MIN_H + 8) {
+        // closed by the drag: the next tap must not reopen it at the smallest height, so the stored height goes back to about the default
+        const c = $('center');
+        if (c) size.set(Math.round(c.getBoundingClientRect().height * 0.46));
+        B.close();
+      }
+    });
+    edge.addEventListener('pointercancel', () => { y0 = null; });
+    edge.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.preventDefault) e.preventDefault();
+      if (B.isOpen()) B.close(); else B.open();
+    });
+  }
+  if (LITE) wireStrip();
+
+  // ---- b1319 lite: the four views as one button and a small menu ----
+  let viewMenuOpen = false;
+  function buildViewMenu(cur) {
+    const btn = el('button', 'ui-ctl bd-view-btn', (VIEW_LABEL[cur] || cur || 'View') + ' ▾');
+    btn.type = 'button';
+    btn.setAttribute('aria-haspopup', 'menu');
+    btn.setAttribute('aria-expanded', viewMenuOpen ? 'true' : 'false');
+    btn.title = 'Show the board as Timeline, Kanban, List or Dashboard';
+    const menu = el('div', 'bd-menu');
+    menu.setAttribute('role', 'menu');
+    menu.hidden = !viewMenuOpen;
+    viewNames().forEach(name => {
+      const b = el('button', 'ui-ctl', VIEW_LABEL[name] || name);
+      b.type = 'button';
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', name === cur ? 'true' : 'false');
+      b.addEventListener('click', () => {
+        viewMenuOpen = false;
+        const changed = name !== B.view();
+        B.setView(name);
+        if (!changed) renderAndKeep();
+      });
+      menu.appendChild(b);
+    });
+    // b1379: the button can sit at the right edge of a phone. The open menu moves left by what would be cut off, and opens
+    // upward when the window has no room under the bar. Measured, so it holds wherever the bar wraps the button to.
+    const place = () => {
+      if (menu.hidden || !menu.style || !menu.getBoundingClientRect) return;
+      menu.style.left = menu.style.top = menu.style.bottom = '';   // css-guard: dynamic
+      const r = menu.getBoundingClientRect();
+      const over = r.right - (document.documentElement.clientWidth - 4);
+      if (over > 0) menu.style.left = -Math.min(over, r.left - 4) + 'px';   // css-guard: dynamic
+      if (r.bottom > window.innerHeight - 4) { menu.style.top = 'auto'; menu.style.bottom = '100%'; }   // css-guard: dynamic
+    };
+    btn.addEventListener('click', e => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      viewMenuOpen = !viewMenuOpen;
+      menu.hidden = !viewMenuOpen;
+      btn.setAttribute('aria-expanded', viewMenuOpen ? 'true' : 'false');
+      place();
+    });
+    tabs.appendChild(btn);
+    tabs.appendChild(menu);
+    place();   // a redraw while the menu is open builds it again
+  }
+  if (LITE) {
+    const shutMenu = () => { if (viewMenuOpen) { viewMenuOpen = false; render(); } };
+    document.addEventListener('click', e => { if (viewMenuOpen && !(e && e.target && tabs.contains(e.target))) shutMenu(); });
+    document.addEventListener('keydown', e => { if (e && e.key === 'Escape') shutMenu(); });
+  }
 
   // b1224: every change of the board is kept at once (a closed browser view does not always fire pagehide).
   function renderAndKeep() {
@@ -154,14 +276,18 @@
   function render() {
     updateChips();
     drawer.hidden = !B.isOpen();
+    if (LITE) syncStrip();   // lite: the closed drawer stays on screen as the strip (after the line above: it decides hidden)
     syncTab();
     if (!B.isOpen()) return;
     drawer.classList.toggle('bd-min', minimized);
     btnMin.textContent = minimized ? '▴' : '▾';
+    fillSelect();
     select.value = B.boardId() || '';
+    archivedCheck.checked = B.showArchived();
     const cur = B.view();
     tabs.textContent = '';
-    viewNames().forEach(name => {
+    if (LITE) buildViewMenu(cur);
+    else viewNames().forEach(name => {
       const b = el('button', 'ui-ctl', VIEW_LABEL[name] || name);
       b.type = 'button';
       b.setAttribute('aria-pressed', name === cur ? 'true' : 'false');
@@ -199,6 +325,7 @@
   B.drawer = { buttonClick, setHeight: size.set, height: size.height, minimize: setMinimized, isMinimized: () => minimized, render };
   updateChips();
   syncTab();
+  if (LITE) syncStrip();
 
   // Phase 30 SV9b (b642): the view-state part 'board' = { open, min, scroll }: the drawer open or closed, and minimized (b1224: a
   // new browser view starts from these two), and the scroll offsets (b1224: { board, view, at }, only while the view is shown and
@@ -216,7 +343,7 @@
     set: v => {
       if (!v || typeof v !== 'object' || typeof v.open !== 'boolean') return;
       if (!v.open) { if (B.isOpen()) B.close(); return; }
-      minimized = v.min === true;
+      minimized = !LITE && v.min === true;   // lite has no minimized state
       if (B.isOpen()) render(); else B.open();   // open() renders (onChange)
       const s = v.scroll;
       if (!minimized && s && s.board === B.boardId() && s.view === B.view() && Array.isArray(s.at)) restoreScroll(s.at.filter(Boolean));

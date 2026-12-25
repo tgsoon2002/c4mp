@@ -27,6 +27,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const { pathToFileURL } = require('url');
 const { spawnSync } = require('child_process');
 const { buildPack } = require('./build-pack');
 
@@ -174,9 +175,23 @@ function runPackTests(pack) {
   }
 }
 
-/** `npm pack` of a built pack into `dest`; returns npm's JSON entry for it. */
+/**
+ * `npm pack` of a built pack into `dest`; returns npm's JSON entry for it. npm reads text after "#" in a folder path as a
+ * URL fragment (ENOENT; b1322, b1325), so the pack is packed from a copy under the OS temp folder when its path has a "#".
+ */
 function npmPack(pack, dest) {
-  const r = spawnSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', dest], { cwd: pack.dir, encoding: 'utf8' });
+  const copy = pack.dir.includes('#') ? fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-pack-copy-')) : null;
+  try {
+    if (copy) fs.cpSync(pack.dir, copy, { recursive: true, filter: (src) => path.basename(src) !== 'node_modules' });
+    return npmPackIn(pack, copy || pack.dir, dest);
+  } finally {
+    if (copy) fs.rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+/** `npm pack` run in folder `cwd` (a copy of the pack, or the pack itself). */
+function npmPackIn(pack, cwd, dest) {
+  const r = spawnSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', dest], { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new ReleaseError(`pack ${pack.id}: npm pack failed (exit ${r.status}): ${(r.stderr || '').trim()}`);
   let entries;
   try { entries = JSON.parse(r.stdout.slice(r.stdout.indexOf('['))); } catch (err) { throw new ReleaseError(`pack ${pack.id}: cannot read npm pack --json output: ${err.message}`); }
@@ -224,7 +239,10 @@ function verifyTarball(pack, tgzPath, reported) {
 
 /** The publish command K runs for one released tarball. */
 function publishCommand(outDir, entry) {
-  return `npm publish ${JSON.stringify(path.join(outDir, entry.tarball)).replace(/^"(.*)"$/, (m, s) => (/[\s"'$`\\]/.test(s) ? m : s))} --access public`;
+  const tgz = path.join(outDir, entry.tarball);
+  // npm publish also reads "#" in a path as a URL fragment: a file: URL (which writes it as %23) is the form it accepts.
+  if (tgz.includes('#')) return `npm publish ${JSON.stringify(pathToFileURL(tgz).href)} --access public`;
+  return `npm publish ${JSON.stringify(tgz).replace(/^"(.*)"$/, (m, s) => (/[\s"'$`\\]/.test(s) ? m : s))} --access public`;
 }
 
 /**

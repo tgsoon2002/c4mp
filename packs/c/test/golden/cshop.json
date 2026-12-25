@@ -1,0 +1,406 @@
+{
+  "files": [
+    {
+      "elements": [
+        {
+          "endLine": 8,
+          "kind": "function",
+          "lineCount": 4,
+          "name": "money_make",
+          "startLine": 5
+        },
+        {
+          "endLine": 12,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "minilib_reset",
+          "startLine": 10
+        }
+      ],
+      "file": "deps/minilib/minilib.c",
+      "handler": "c",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 1,
+          "resolved": {
+            "status": "internal",
+            "target": "deps/minilib/minilib.h"
+          },
+          "spec": "minilib.h"
+        }
+      ],
+      "lineCount": 12,
+      "parseError": false
+    },
+    {
+      "elements": [],
+      "file": "deps/minilib/minilib.h",
+      "handler": "c",
+      "imports": [],
+      "lineCount": 8,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 13,
+          "kind": "type",
+          "lineCount": 4,
+          "name": "money_t",
+          "startLine": 10
+        },
+        {
+          "endLine": 18,
+          "kind": "type",
+          "lineCount": 4,
+          "name": "ratio_t",
+          "startLine": 15
+        },
+        {
+          "endLine": 23,
+          "kind": "type",
+          "lineCount": 4,
+          "name": "rounding",
+          "startLine": 20
+        },
+        {
+          "endLine": 28,
+          "kind": "type",
+          "lineCount": 4,
+          "name": "cell",
+          "startLine": 25
+        },
+        {
+          "endLine": 31,
+          "kind": "function",
+          "lineCount": 1,
+          "name": "money_is_zero",
+          "startLine": 31
+        },
+        {
+          "endLine": 40,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "money_cents",
+          "startLine": 38
+        }
+      ],
+      "file": "include/shop/money.h",
+      "handler": "c",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "pkg": "stddef.h",
+            "status": "external"
+          },
+          "spec": "<stddef.h>"
+        }
+      ],
+      "lineCount": 46,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 13,
+          "kind": "function",
+          "lineCount": 7,
+          "name": "entry_new",
+          "startLine": 7
+        },
+        {
+          "endLine": 18,
+          "kind": "function",
+          "lineCount": 4,
+          "name": "ledger_open",
+          "startLine": 15
+        },
+        {
+          "endLine": 25,
+          "kind": "function",
+          "lineCount": 6,
+          "name": "ledger_post",
+          "startLine": 20
+        },
+        {
+          "endLine": 31,
+          "kind": "function",
+          "lineCount": 5,
+          "name": "ledger_total",
+          "startLine": 27
+        },
+        {
+          "endLine": 42,
+          "kind": "function",
+          "lineCount": 10,
+          "name": "ledger_close",
+          "startLine": 33
+        }
+      ],
+      "file": "src/ledger.c",
+      "handler": "c",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 1,
+          "resolved": {
+            "pkg": "stdlib.h",
+            "status": "external"
+          },
+          "spec": "<stdlib.h>"
+        },
+        {
+          "kind": "import",
+          "line": 2,
+          "resolved": {
+            "status": "internal",
+            "target": "src/ledger.h"
+          },
+          "spec": "ledger.h"
+        },
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "deps/minilib/minilib.h"
+          },
+          "spec": "minilib.h"
+        }
+      ],
+      "lineCount": 42,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 10,
+          "kind": "type",
+          "lineCount": 5,
+          "name": "entry",
+          "startLine": 6
+        },
+        {
+          "endLine": 16,
+          "kind": "type",
+          "lineCount": 5,
+          "name": "ledger",
+          "startLine": 12
+        }
+      ],
+      "file": "src/ledger.h",
+      "handler": "c",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "status": "internal",
+            "target": "include/shop/money.h"
+          },
+          "spec": "shop/money.h"
+        }
+      ],
+      "lineCount": 23,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 9,
+          "kind": "function",
+          "lineCount": 4,
+          "name": "report",
+          "startLine": 6
+        },
+        {
+          "endLine": 18,
+          "kind": "function",
+          "lineCount": 8,
+          "name": "main",
+          "startLine": 11
+        }
+      ],
+      "file": "src/main.c",
+      "handler": "c",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 1,
+          "resolved": {
+            "pkg": "stdio.h",
+            "status": "external"
+          },
+          "spec": "<stdio.h>"
+        },
+        {
+          "kind": "import",
+          "line": 2,
+          "resolved": {
+            "status": "internal",
+            "target": "src/ledger.h"
+          },
+          "spec": "ledger.h"
+        }
+      ],
+      "lineCount": 18,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 6,
+          "kind": "function",
+          "lineCount": 1,
+          "name": "NO_SANITIZE",
+          "startLine": 6
+        },
+        {
+          "endLine": 11,
+          "kind": "type",
+          "lineCount": 4,
+          "name": "hooks_t",
+          "startLine": 8
+        },
+        {
+          "endLine": 17,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "clamp",
+          "startLine": 15
+        },
+        {
+          "endLine": 25,
+          "kind": "function",
+          "lineCount": 7,
+          "name": "money_make",
+          "startLine": 19
+        },
+        {
+          "endLine": 31,
+          "kind": "function",
+          "lineCount": 5,
+          "name": "money_add",
+          "startLine": 27
+        },
+        {
+          "endLine": 39,
+          "kind": "function",
+          "lineCount": 7,
+          "name": "money_round",
+          "startLine": 33
+        },
+        {
+          "endLine": 43,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "money_dump",
+          "startLine": 41
+        },
+        {
+          "endLine": 50,
+          "kind": "function",
+          "lineCount": 6,
+          "name": "money_compare",
+          "startLine": 45
+        }
+      ],
+      "file": "src/money.c",
+      "handler": "c",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 1,
+          "resolved": {
+            "pkg": "stdio.h",
+            "status": "external"
+          },
+          "spec": "<stdio.h>"
+        },
+        {
+          "kind": "import",
+          "line": 2,
+          "resolved": {
+            "pkg": "string.h",
+            "status": "external"
+          },
+          "spec": "<string.h>"
+        },
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "include/shop/money.h"
+          },
+          "spec": "shop/money.h"
+        },
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "status": "unresolved"
+          },
+          "spec": "nothing.h"
+        }
+      ],
+      "lineCount": 50,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 8,
+          "kind": "function",
+          "lineCount": 4,
+          "name": "platform_init",
+          "startLine": 5
+        }
+      ],
+      "file": "src/platform.c",
+      "handler": "c",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 1,
+          "resolved": {
+            "status": "internal",
+            "target": "src/platform_unix.c"
+          },
+          "spec": "platform_unix.c"
+        }
+      ],
+      "lineCount": 8,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 3,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "unix_setup",
+          "startLine": 1
+        },
+        {
+          "endLine": 7,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "unix_teardown",
+          "startLine": 5
+        }
+      ],
+      "file": "src/platform_unix.c",
+      "handler": "c",
+      "imports": [],
+      "lineCount": 7,
+      "parseError": false
+    }
+  ],
+  "languages": [
+    "c"
+  ]
+}

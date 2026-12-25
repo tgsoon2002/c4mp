@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
 
 // LP-10 (b1067): scripts/release-packs.js on copies of two small packs (go, python) in a temporary packs folder: the
 // real packs' dist/ is built by jest's global setup only, so tests never build inside Project/packs.
@@ -133,6 +134,21 @@ describe('release-packs.js', () => {
     expect(() => rp.releasePacks({ ...base(), only: ['python'], outDir: out, yes: true })).toThrow(/c4mp-lang-python-0\.1\.0\.tgz exists; a released tarball is never overwritten/);
     expect(fs.readFileSync(path.join(out, 'c4mp-lang-python-0.1.0.tgz'), 'utf8')).toBe('old');
     expect(fs.existsSync(path.join(out, rp.MANIFEST_FILE))).toBe(false);
+  });
+
+  it('b1325: packs and releases from a folder whose path holds "#" (npm reads it as a URL fragment); the publish command still works', () => {
+    const hashRoot = path.join(tmp, 'a#b');
+    const hashPacks = path.join(hashRoot, 'packs');
+    copyPack('go', hashPacks);
+    const out = path.join(hashRoot, 'out');
+    const r = rp.releasePacks({ packsRoot: hashPacks, offline: true, runTests: () => undefined, outDir: out, only: ['go'], yes: true });
+    expect(r.entries[0].tarball).toBe('c4mp-lang-go-0.1.1.tgz');
+    expect(fs.existsSync(path.join(out, 'c4mp-lang-go-0.1.1.tgz'))).toBe(true);
+    expect(r.commands[0]).toContain('/a%23b/out/c4mp-lang-go-0.1.1.tgz');
+    const cmd = r.commands[0].replace(/^npm publish /, '').replace(/ --access public$/, '').replace(/^"|"$/g, '');
+    expect(fileURLToPath(cmd)).toBe(path.join(out, 'c4mp-lang-go-0.1.1.tgz'));
+    // a path without '#' keeps the plain form
+    expect(rp.publishCommand('/tmp/x/packs', { tarball: 'a-1.0.0.tgz' })).toBe('npm publish /tmp/x/packs/a-1.0.0.tgz --access public');
   });
 
   it('CLI: --skip-tests is refused with --yes, unknown options and --only without a value are errors', () => {

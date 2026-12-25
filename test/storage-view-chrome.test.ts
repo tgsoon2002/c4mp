@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { renderViewHtml } from '../src/page/html';
-import { chromeInstalled, runChrome } from './helpers/chrome';
+import { chromeInstalled, runChromeDom } from './helpers/chrome';
+import { WHEN_DRAWN } from './helpers/pageWaits';
 import { storageModel, CLASS_ID, CLASSES_ID } from './helpers/storage-view';
 
 // STOR-6a (b339): the storage view in real Chrome, Drizzle fixture (test/fixtures/schema-drizzle) at '#storage&bare'. The page does not
@@ -24,7 +25,8 @@ window.addEventListener('error', function(e){ window.__errs.push('error: ' + (e.
 const SCRIPT = `(function(){
 var out = { err: null, rects: {} };
 var finish = function(){ out.errs = window.__errs; var pre = document.createElement('pre'); pre.id = '__m'; pre.textContent = encodeURIComponent(JSON.stringify(out)); document.body.appendChild(pre); };
-setTimeout(function(){ try {
+${WHEN_DRAWN}
+__whenDrawn(function(){ try {
   var st = window.C4PM_STATE, V = window.C4PM_STORAGEVIEW, m = st.map, cv = m.canvas, dpr = window.devicePixelRatio || 1;
   out.mode = window.C4PM_MODE.get();
   out.arrows = V.arrows();
@@ -39,7 +41,7 @@ setTimeout(function(){ try {
   st.draw(performance.now());
   var px = (a.x1 + outward * 2) * s + m.cam.tx, py = a.y1 * s + m.cam.ty;
   out.dot = Array.prototype.slice.call(cv.getContext('2d').getImageData(Math.round(px * dpr), Math.round(py * dpr), 1, 1).data, 0, 3);
-} catch (e) { out.err = String(e && e.stack || e); } finish(); }, 1500);
+} catch (e) { out.err = String(e && e.stack || e); } finish(); });
 })();`;
 
 function run(): Result {
@@ -48,7 +50,7 @@ function run(): Result {
     const html = renderViewHtml(storageModel());
     const file = path.join(dir, 'page.html');
     fs.writeFileSync(file, html.replace('<head>', () => `<head>${ERRS}`).replace('</body>', () => `<script>${SCRIPT}</script></body>`));
-    const dom = runChrome(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=8000', '--window-size=1400,900', `file://${file}#storage&bare`]);
+    const dom = runChromeDom(['--headless', '--disable-gpu', '--dump-dom', '--virtual-time-budget=8000', '--window-size=1400,900', `file://${file}#storage&bare`]);
     const m = dom.match(/<pre id="__m">(.*?)<\/pre>/s);
     if (!m) throw new Error('measurement element not found in dumped DOM');
     return JSON.parse(decodeURIComponent(m[1]));

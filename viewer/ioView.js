@@ -106,6 +106,7 @@
 //     offScreen(R)             true when a screen rect is fully outside the canvas
 //     word(kind), tag(kind)    C4PM_MODE.word / tag of the io view, falling back to the kind
 //     fit(text, maxW)          text cut with an ellipsis to measure <= maxW with the CURRENT ctx.font; '' when maxW < 36 (RENDER.edges.fitText)
+//     measure(text)            width of text in the CURRENT ctx.font, cached by font + text (RENDER.text.measureWidth; b1246)
 //     rows(entryId)            the entry's navView node .io = { kind, device?, method?, design?, rows[] } (undefined for an unknown id);
 //                              rows = flat, depth-first: { id, kind, title, status?, depth, word?, meta? { in, type, required }, nav? { to, label? } }
 //                              (nest by depth; do not recompute; device = 'web' | 'phone' for a screen; method for a route)
@@ -301,10 +302,27 @@
   // drawFrame's font is head / 2 world units (the bold title about 0.62 em a character, the word at 0.78 of that size about 0.56 em),
   // plus 24 for the insets (8 world + 4 px each side, generous at Fit). A frame narrower than this grows to it (layout step 3).
   const TITLE_EM = 0.62, WORD_EM = 0.56, HEAD_INSET = 24;
+  // b1294: the width of text in `fontHead` (weight + size, e.g. '700 9px') plus the drawn font family, measured on a canvas that is
+  // never shown (layout runs before the map canvas exists); 0 when there is no canvas, so the caller falls back to its estimate.
+  let headCtx = null;
+  function headTextWidth(text, fontHead) {
+    try {
+      const R = window.C4PM_RENDER;
+      if (!R || !R.text || typeof R.text.measureWidth !== 'function' || !text) return 0;
+      if (!headCtx) headCtx = document.createElement('canvas').getContext('2d');
+      if (!headCtx) return 0;
+      headCtx.font = `${fontHead} ${R.theme.SANS}`;
+      return R.text.measureWidth(headCtx, text) || 0;
+    } catch (e) { return 0; }   // no canvas (jest harness): the caller keeps its per-character estimate
+  }
   function frameHeadNeed(f, head) {
     const fs = head * 0.5, word = f.multi ? f.group.word : f.bands[0].band.word;
     const tech = f.group.technology && f.group.technology.toLowerCase() !== String(word).toLowerCase() ? '  ·  ' + f.group.technology : '';
-    const titleW = String(f.group.title || '').length * TITLE_EM * fs, wordW = String(word + tech).length * WORD_EM * fs * 0.78;
+    const titleT = String(f.group.title || ''), wordT = String(word + tech);
+    // b1294: the estimate per character is only a floor. Where a canvas exists (the browser) the text is measured as drawn, with the
+    // drawn font (the font stack falls back to a wider face on Linux), and the larger of the two counts, so macOS keeps its layout.
+    const titleW = Math.max(titleT.length * TITLE_EM * fs, headTextWidth(titleT, `700 ${fs}px`));
+    const wordW = Math.max(wordT.length * WORD_EM * fs * 0.78, headTextWidth(wordT, `500 ${fs * 0.78}px`));
     return Math.max((titleW + HEAD_INSET) / 0.55, (wordW + HEAD_INSET) / 0.45);
   }
 
@@ -496,6 +514,7 @@
       word: kind => (mode && mode.word(kind)) || kind,
       tag: kind => (mode && mode.tag(kind)) || kind,
       fit: (text, maxW) => R.edges.fitText(ctx, String(text), maxW),
+      measure: text => R.text.measureWidth(ctx, text),
       rows: id => (IDX.node[id] ? IDX.node[id].io : undefined),
       kindOf: id => (IDX.kindOf[id] === undefined ? null : IDX.kindOf[id]),   // 'control', 'region', 'flag', 'command', ... of an entry / part id; null for a frame / the root
       statusOf: id => (IDX.statusOf[id] === undefined ? null : IDX.statusOf[id]),
@@ -512,7 +531,7 @@
       ctx.font = `500 11px ${dc.font}`;
       let text = dc.fit(o.text, maxW - 12);
       if (text) {
-        let lw = ctx.measureText(text).width + 12, c = o.clip;
+        let lw = dc.measure(text) + 12, c = o.clip;
         const inClip = q => ({ x: c ? clamp(q.x, c.x + lw / 2, c.x + c.w - lw / 2) : q.x, y: c ? clamp(q.y, c.y + 10, c.y + c.h - 10) : q.y });
         let { x, y } = inClip(o);
         // o.avoid (screen rects, e.g. the screen frames) and o.avoidPaths (b607: the paths of the other arrows, cubic segments in px): the pill
@@ -534,7 +553,7 @@
           if (hi2 - lo < 36) { ctx.restore(); return; }
           text = dc.fit(o.text, hi2 - lo - 12);
           if (!text) { ctx.restore(); return; }
-          lw = ctx.measureText(text).width + 12;
+          lw = dc.measure(text) + 12;
           x = clamp(x, lo + lw / 2, hi2 - lw / 2);
         }
         ctx.globalAlpha = o.alpha; ctx.fillStyle = C.panel; dc.rr(x - lw / 2, y - 10, lw, 20, 6); ctx.fill();
@@ -579,7 +598,7 @@
     if (fs >= 5) {
       ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = C.screen; ctx.font = `700 ${fs}px ${dc.font}`;
       const x0 = Rf.x + 8 * s + 4, title = dc.fit(f.group.title, Rf.w * 0.55) || f.group.title;
-      const tx = clearOfCover(dc, x0, ctx.measureText(title).width, Rf.y, Rf.y + hd);   // b607: never under the HUD pill
+      const tx = clearOfCover(dc, x0, dc.measure(title), Rf.y, Rf.y + hd);   // b607: never under the HUD pill
       if (tx === x0) ctx.fillText(title, x0, Rf.y + hd / 2);
       else { const t2 = dc.fit(f.group.title, x0 + Rf.w * 0.55 - tx); if (t2) ctx.fillText(t2, tx, Rf.y + hd / 2); }
       const word = f.multi ? f.group.word : f.bands[0].band.word;
@@ -602,7 +621,7 @@
       const n = b.band.entries.length, w = dc.word(b.band.family).toLowerCase() + (n === 1 ? '' : 's');
       ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = C.muted; ctx.font = `700 ${fs}px ${dc.font}`;
       const text = b.band.word + '  ·  ' + n + ' ' + w, x0 = Rb.x + 8 * s + 2, room = Rb.w - 16 * s;
-      const tx = clearOfCover(dc, x0, Math.min(room, ctx.measureText(text).width), Rb.y, Rb.y + hd);   // b607: never under the HUD pill
+      const tx = clearOfCover(dc, x0, Math.min(room, dc.measure(text)), Rb.y, Rb.y + hd);   // b607: never under the HUD pill
       if (tx === x0 || x0 + room - tx >= 36) ctx.fillText(text, tx, Rb.y + hd / 2, x0 + room - tx);
     }
     ctx.restore();

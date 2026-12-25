@@ -45,7 +45,7 @@
  */
 import type { Readable, Writable } from 'stream';
 import { isObj } from '../util/obj';
-import { RPC_CODES, RpcError, classifyMessage, guardStdout, rpcError, rpcResult, type RpcId } from '../util/jsonRpc';
+import { RPC_CODES, RpcError, classifyMessage, guardStdout, rpcError, rpcResult, scanTopLevelId, type RpcId } from '../util/jsonRpc';
 import { errorText } from '../util/text';
 
 export const MODERN_VERSIONS = ['2026-07-28'];
@@ -89,6 +89,11 @@ type Obj = Record<string, unknown>;
 
 function errorResponse(id: RpcId | null, code: number, message: string, data?: unknown): string {
   return JSON.stringify(rpcError(id, code, message, data));
+}
+
+/** b1117: -32600 for a line over MAX_LINE_BYTES; echoes the top-level id when it is in `text` (id null otherwise). */
+function tooLong(text: string): string {
+  return errorResponse(scanTopLevelId(text), RPC_CODES.invalidRequest, `Request exceeds ${MAX_LINE_BYTES} bytes`);
 }
 
 function toolResult(value: unknown): Obj {
@@ -147,7 +152,7 @@ export function createMcpServer(opts: McpServerOptions): McpServer {
 
   async function handleLine(line: string): Promise<string | null> {
     try {
-      if (Buffer.byteLength(line) > MAX_LINE_BYTES) return errorResponse(null, RPC_CODES.invalidRequest, `Request exceeds ${MAX_LINE_BYTES} bytes`);
+      if (Buffer.byteLength(line) > MAX_LINE_BYTES) return tooLong(line);
       if (line.trim() === '') return null;
       let msg: unknown;
       try {
@@ -220,9 +225,10 @@ export function createMcpServer(opts: McpServerOptions): McpServer {
           });
         });
       };
-      const oversized = (): void => {
+      const oversized = (start: string): void => {
+        const answer = tooLong(start); // b1117: the id is read from the part kept so far
         chain = chain.then(() => {
-          output.write(errorResponse(null, RPC_CODES.invalidRequest, `Request exceeds ${MAX_LINE_BYTES} bytes`) + '\n');
+          output.write(answer + '\n');
         });
       };
       input.setEncoding('utf8');
@@ -237,8 +243,9 @@ export function createMcpServer(opts: McpServerOptions): McpServer {
         }
         if (!discarding && Buffer.byteLength(buf) > MAX_LINE_BYTES) {
           discarding = true;
+          const start = buf;
           buf = '';
-          oversized();
+          oversized(start);
         } else if (discarding) buf = '';
       });
       input.on('error', (e) => {

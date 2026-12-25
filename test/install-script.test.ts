@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { RELEASES_REPO } from '../src/selfUpdate';
 
 // P22-2 (b880): scripts/install.sh (macOS / Linux) and scripts/install.ps1 (Windows) download the binary for this
 // platform, check it against SHA256SUMS and run its `c4mp install`. Tested against a local folder only (file://).
@@ -173,6 +174,10 @@ describe('names.sh', () => {
       C4MP_RELEASES_REPO: REPO,
       C4MP_TAP: 'tgsoon2002/c4mp',
     });
+  });
+
+  it('the TypeScript constant RELEASES_REPO (c4mp update) equals C4MP_RELEASES_REPO', () => {
+    expect(RELEASES_REPO).toBe(names.C4MP_RELEASES_REPO);
   });
 
   it('install.sh repeats exactly these values inline (it is downloaded alone and cannot source names.sh)', () => {

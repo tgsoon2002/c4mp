@@ -54,6 +54,7 @@ describe('startWatch', () => {
     ['an unreadable project config file', '.c4pm/config.json', '{ not json'],
     ['an unreadable legacy config file', '.c4pmrc.json', '{ not json'],
   ])('throws for %s before any scan', (_label, file, text) => {
+    fs.mkdirSync(path.join(repo, '.git'));   // a real project shape, so the config file is not skipped as a stray folder
     fs.writeFileSync(path.join(repo, file), text);
     const onScanStart = jest.fn();
     expect(() => startWatch(repo, {}, { debounceMs: 100, onScanStart, onSnapshot: jest.fn(), onError: jest.fn() }))

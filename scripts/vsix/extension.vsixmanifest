@@ -4,11 +4,21 @@
     <Identity Language="en-US" Id="@@NAME@@" Version="@@VERSION@@" Publisher="@@PUBLISHER@@"/>
     <DisplayName>@@DISPLAYNAME@@</DisplayName>
     <Description xml:space="preserve">@@DESCRIPTION@@</Description>
+    <Tags>@@TAGS@@</Tags>
     <Categories>@@CATEGORIES@@</Categories>
+    <GalleryFlags>Public</GalleryFlags>
     <Icon>extension/@@ICON@@</Icon>
     <Properties>
       <Property Id="Microsoft.VisualStudio.Code.Engine" Value="@@ENGINE@@"/>
       <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace"/>
+      <Property Id="Microsoft.VisualStudio.Code.ExecutesCode" Value="true"/>
+      <Property Id="Microsoft.VisualStudio.Services.Links.Source" Value="@@REPOSITORY@@"/>
+      <Property Id="Microsoft.VisualStudio.Services.Links.Getstarted" Value="@@REPOSITORY@@"/>
+      <Property Id="Microsoft.VisualStudio.Services.Links.GitHub" Value="@@REPOSITORY@@"/>
+      <Property Id="Microsoft.VisualStudio.Services.Links.Support" Value="@@BUGS@@"/>
+      <Property Id="Microsoft.VisualStudio.Services.Links.Learn" Value="@@HOMEPAGE@@"/>
+      <Property Id="Microsoft.VisualStudio.Services.GitHubFlavoredMarkdown" Value="true"/>
+      <Property Id="Microsoft.VisualStudio.Services.Content.Pricing" Value="Free"/>
     </Properties>
   </Metadata>
   <Installation>

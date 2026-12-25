@@ -3,6 +3,10 @@ import type { SyntaxNode } from '../../syntax';
 // b682: scope rules shared by the call reader (calls.ts: imported and own names) and the test reader (tests.ts: test
 // globals). One copy; each caller says which declarations count.
 
+/** Nodes of a function with a body (here since b1297, calls.ts and nameRefs.ts share it). */
+export const FUNCTION_NODES = ['function_declaration', 'generator_function_declaration', 'arrow_function', 'function_expression',
+  'function', 'generator_function', 'method_definition'];
+
 /** The block a declaration is visible in: the nearest statement block, or the whole file. */
 function blockOf(n: SyntaxNode): SyntaxNode | null {
   let p = n.parent;

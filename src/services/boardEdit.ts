@@ -21,10 +21,10 @@ import { parseBoard, BOARD_ID_RE } from '../board/parse';
 import { checkBoard, DEFAULT_GROUP_IDS } from '../board/check';
 import { isBoardDate, todayIso } from '../util/dates';
 import { optionFlag } from '../util/text';
-import { loadBoardForEdit, planBoardWrite, applyBoardWrite } from '../board/write';
+import { BoardWriteError, loadBoardForEdit, planBoardWrite, applyBoardWrite } from '../board/write';
 import type { BoardWritePlan } from '../board/write';
 import {
-  addGroup, cleanDocPath, createBoard, deleteBoard, expandBulk, findBoardGroup, isOpError, mintItemIds, moveItem, orderGroups, pickAddBoard, removeGroup, removeItem, renameBoard, renameDocPaths,
+  addGroup, cleanDocPath, createBoard, deleteBoard, expandBulk, findBoardGroup, isOpError, mintItemIds, moveItem, orderGroups, pickAddBoard, removeGroup, removeItem, renameBoard, renameDocPaths, renumberDuplicateInRaw, renumberItem,
   setBoardArchived,
 } from '../board/ops';
 import type { BulkOk, OpError, OpOk } from '../board/ops';
@@ -86,6 +86,28 @@ export interface OpenedBoard {
 export function openBoard(repoRoot: string): OpenedBoard {
   const project = requireProject(repoRoot);
   return { project, ...loadBoardForEdit(project) };
+}
+
+/**
+ * b1321: `openBoard`, except that a board.json whose ONLY problems are item ids used twice (a clean git merge of two branches
+ * that each added an item to a different board) is repaired in memory: `renumberDuplicateInRaw` renumbers one copy. A clean file
+ * returns `{opened, lines: []}`; a repaired one `{opened: {data: repaired file, text: the file as read}, lines}` (the write
+ * guard compares against the text as read). Any other problem rethrows the BoardWriteError: nothing is repaired by guess.
+ */
+export function openBoardRepairingDuplicate(
+  repoRoot: string, id: string, newId: string | undefined, board: string | undefined,
+): { opened: OpenedBoard; lines: string[] } | OpError {
+  try {
+    return { opened: openBoard(repoRoot), lines: [] };
+  } catch (err) {
+    if (!(err instanceof BoardWriteError) || err.issues.length === 0) throw err;
+    const project = requireProject(repoRoot);
+    const text = fs.readFileSync(boardFileFor(project), 'utf8');
+    if (parseBoard(text).duplicates.length !== err.issues.length) throw err;
+    const fixed = renumberDuplicateInRaw(text, id, newId, { today: todayIso(), board });
+    if (isOpError(fixed)) return fixed;
+    return { opened: { project, data: fixed.file, text }, lines: fixed.lines };
+  }
 }
 
 /**
@@ -641,6 +663,20 @@ export function moveBoardItem(repoRoot: string, id: string, toBoard: string, yes
 /** `board rename`: the id and/or the display name of a board; its items keep their ids. */
 export function renameRepoBoard(repoRoot: string, boardId: string, to: { id?: string; name?: string }, yes: boolean): BoardOpOutcome {
   return runBoardOp(repoRoot, yes, (d, today) => renameBoard(d, boardId, to, { today }));
+}
+
+/**
+ * b1321: `board renumber <id> [new-id]`: the item gets a new id (omitted = next free) and its parent/dependsOn references follow;
+ * text mentions are listed only. `opts.board` is for a board.json that uses the id twice (a clean file refuses it).
+ */
+export function renumberRepoItem(repoRoot: string, id: string, newId: string | undefined, opts: { board?: string }, yes: boolean): BoardOpOutcome {
+  const repaired = openBoardRepairingDuplicate(repoRoot, id, newId, opts.board);
+  if ('error' in repaired) return { error: repaired.error, reasons: repaired.reasons };
+  if (repaired.lines.length > 0) {   // the file used the id twice: the repaired file is the result
+    return runBoardOp(repoRoot, yes, (d) => ({ file: d, lines: repaired.lines }), repaired.opened);
+  }
+  if (opts.board !== undefined) return { error: '--board is only for a board.json that uses the id twice', reasons: [] };
+  return runBoardOp(repoRoot, yes, (d, today) => renumberItem(d, id, newId, { today }), repaired.opened);
 }
 
 /** b443: `board archive` / `board unarchive`: only the board's `archived` flag changes. */

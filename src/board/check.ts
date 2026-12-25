@@ -1,5 +1,5 @@
-import type { Board, BoardFile, BoardItem, Plan, PlanFinding } from '../types';
-import { BOARD_DESCRIPTION_MAX, BOARD_OUTCOME_MAX, BOARD_SIZES, BOARD_STATUSES } from '../constants';
+import type { Board, BoardFile, BoardItem, DuplicateItemId, Plan, PlanFinding } from '../types';
+import { BOARD_DESCRIPTION_MAX, BOARD_OUTCOME_MAX, CMD_NAME, BOARD_SIZES, BOARD_STATUSES } from '../constants';
 import { compareFindings } from '../c4/check';
 import { boardDocProblem } from './docs';
 import { kindProblem, statusProblem } from './fields';
@@ -23,6 +23,19 @@ const FINISHED = ['done', 'abandoned'];
 export function isOverdue(item: BoardItem, today: string): boolean {
   return item.due !== undefined && item.due < today && !FINISHED.includes(item.status);
 }
+/**
+ * b1321: one critical finding per item id used twice in the file (after a merge of two branches that each added an item).
+ * Names both items and the fix. Pure.
+ */
+export function duplicateIdFindings(dups: DuplicateItemId[]): PlanFinding[] {
+  return dups.map((d) => ({
+    severity: 'critical' as const,
+    rule: 'board-duplicate-id',
+    id: d.id,
+    message: `${d.id} is used twice: '${d.keptTitle}' (board '${d.keptBoard}') and '${d.skippedTitle}' (board '${d.skippedBoard}'); the second is ignored. Fix: ${CMD_NAME} board renumber ${d.id} --board ${d.skippedBoard}`,
+  }));
+}
+
 /**
  * Meaning rules for the board file (the parser reports structure only). Pure. `today` is passed in, never read,
  * so tests are deterministic. `opts.fileExists` (repo-relative path -> bool) enables `board-doc-missing`; absent = doc

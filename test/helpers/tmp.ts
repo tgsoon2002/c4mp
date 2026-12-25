@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { toId } from '../../src/names';
 
 // TR-0 (b358): temp folders, small file trees and before/after listings for tests.
 
@@ -31,6 +32,18 @@ export function makeTree(root: string, files: Record<string, string>): string {
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, text);
   }
+  return root;
+}
+
+/**
+ * makeTree plus the folder `c4mp init` makes, `<data>/projects/<id>/` (id from the folder name, as resolvePaths picks it).
+ * Use it for a temp repo with a config file and no .git: since b1351 a data folder holding only config.json or
+ * .gitignore is skipped as a stray, so the commands under test would not see the project. `files` may hold the
+ * config (`.c4mp/config.json`); `opts.data` picks the folder name (default `.c4mp`).
+ */
+export function projectRepo(root: string, files: Record<string, string> = {}, opts: { data?: '.c4mp' | '.c4pm' } = {}): string {
+  makeTree(root, files);
+  fs.mkdirSync(path.join(root, opts.data ?? '.c4mp', 'projects', toId(path.basename(root))), { recursive: true });
   return root;
 }
 

@@ -4,7 +4,7 @@ import { loadQueryContext, fileOf, elementsOf } from '../src/query/context';
 import { QueryError } from '../src/query/errors';
 import { errorJson, formatError } from '../src/query/format';
 import { readerExtensions } from '../src/schema/readers';
-import { listing, makeTree, tmpDir } from './helpers/tmp';
+import { listing, makeTree, projectRepo, tmpDir } from './helpers/tmp';
 import { fixture } from './helpers/fixtures';
 
 const tempRepo = (files: Record<string, string>): string => makeTree(tmpDir('c4pm-qctx-'), files);
@@ -73,10 +73,10 @@ describe('loadQueryContext', () => {
   });
 
   it('invalid .c4pm/config.json becomes scan-failed', () => {
-    const dir = tempRepo({
+    const dir = projectRepo(tmpDir('c4pm-qctx-'), {
       'src/a.ts': 'export const a = 1;\n',
       '.c4pm/config.json': '{ not json',
-    });
+    }, { data: '.c4pm' });
     const err = catchQueryError(() => loadQueryContext(dir));
     expect(err.code).toBe('scan-failed');
     expect(err.message.length).toBeGreaterThan(0);

@@ -18,10 +18,12 @@ import type { Command } from 'commander';
 import { MIN_SEVERITIES, TOOL_VERSION } from '../constants';
 import { addExamples, addRepo, addScanOptions, choiceOption, wholeNumberOpt } from '../cliHelp';
 import { createCheckRunner, DEFAULT_CHECK_DEBOUNCE_MS, DEFAULT_LSP_MIN_SEVERITY } from '../lsp/checker';
+import { watchParentProcess } from '../lsp/parentWatch';
 import { createLspServer, type LspLogType, type LspServer } from '../lsp/server';
-import { openProject } from '../scan/project';
+import { allowHomeForThisRun, openProject } from '../scan/project';
 import { skippedLanguages, type SkippedLanguage } from '../services/languageCheck';
 import type { Severity } from '../types';
+import { createResourceNote, resourceLimitsFromEnv } from '../util/resourceNote';
 import { emitThrown, withQuietLogs, type Opts, type PlanEditDeps } from './common';
 
 /**
@@ -49,10 +51,12 @@ export function registerLspCommand(program: Command, deps: PlanEditDeps): void {
     )
     .addOption(choiceOption('--min-severity <level>', 'hide findings below this level', MIN_SEVERITIES, DEFAULT_LSP_MIN_SEVERITY))
     .option('--debounce <ms>', 'wait this many milliseconds after a save or a file change before checking again', String(DEFAULT_CHECK_DEBOUNCE_MS))
-    .option('--no-watch', 'do not watch the project files: check again on saves only');
+    .option('--no-watch', 'do not watch the project files: check again on saves only')
+    .option('--allow-home', 'serve a --repo that is your home folder, the file system root or a system folder (refused by default)');
 
   cmd.action(async (opts: Opts) => {
     const repoRoot = path.resolve(opts.repo as string);
+    if (opts.allowHome === true) allowHomeForThisRun();
     const minSeverity = opts.minSeverity as Severity;
     const watch = opts.watch !== false;
     let server: LspServer;
@@ -60,6 +64,8 @@ export function registerLspCommand(program: Command, deps: PlanEditDeps): void {
       const debounceMs = wholeNumberOpt('--debounce', opts.debounce, 0) as number;   // has a default
       const cli = deps.buildCliConfig(opts);
       withQuietLogs(() => openProject(repoRoot, cli));   // an invalid config is reported here, before serving
+      // b1351 P5: one stderr line (the editor's Output) when a check passes the file or heap limit
+      const resourceNote = createResourceNote(resourceLimitsFromEnv(), (line) => void process.stderr.write(line + '\n'));
       server = createLspServer({
         name: 'c4mp',
         version: TOOL_VERSION.split('@')[1],
@@ -68,6 +74,7 @@ export function registerLspCommand(program: Command, deps: PlanEditDeps): void {
           minSeverity,
           sprint: opts.sprint as string | undefined,
           debounceMs,
+          resourceNote,
           ...(watch ? {} : { watch: null }),
         }),
       });
@@ -78,7 +85,15 @@ export function registerLspCommand(program: Command, deps: PlanEditDeps): void {
     process.stderr.write(
       `c4mp lsp ${TOOL_VERSION.split('@')[1]}: ${repoRoot}, stdio, findings from ${minSeverity}, ${watch ? 'watching files' : 'saves only'}\n`,
     );
+    // b1351 P4: the editor is gone (killed, or this server was reparented): stop, do not keep scanning for nobody
+    const stopWatch = watchParentProcess(process.ppid, {
+      onGone: () => {
+        process.stderr.write('c4mp lsp: the editor is gone, stopping\n');
+        process.exit(1);
+      },
+    });
     const code = await server.serve(process.stdin, process.stdout);
+    stopWatch();
     process.stdin.destroy();   // the client may keep its end open after exit: let the process end
     process.exitCode = code;
   });

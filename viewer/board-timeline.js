@@ -50,6 +50,7 @@
   function select(id, zoom, ev) {
     B.select(id);
     if (ev && window.C4PM_SIDE) window.C4PM_SIDE.reveal(ev);   // Cmd/Ctrl+click also opens the right panel
+    if (zoom && window.C4MP_LITE === true && window.C4PM_SIDE) { window.C4PM_SIDE.preview(); return; }   // b1319: lite: a double click opens the preview sheet
     if (zoom && typeof B.zoomToLinked === 'function') B.zoomToLinked();
   }
 
@@ -177,8 +178,7 @@
       });
       if (r.lane) l.addEventListener('click', () => B.toggleCollapsed(entry.id, collapseKey));   // a lane is a group, not an item
       else {
-        l.addEventListener('click', ev => select(i.id, false, ev));
-        l.addEventListener('dblclick', () => select(i.id, true));
+        l.addEventListener('click', ev => select(i.id, B.secondTap(i.id), ev));   // the second click is the double click
       }
       labels.appendChild(l);
 
@@ -207,8 +207,7 @@
       b.style.left = px(rect.x);   // bar or diamond from the dates; css-guard: dynamic
       b.style.top = px(one ? y + ROW / 2 - TL.DIAMOND / 2 : y + 6);   // css-guard: dynamic
       if (!one) b.style.width = px(rect.w);   // css-guard: dynamic
-      b.addEventListener('click', ev => select(i.id, false, ev));
-      b.addEventListener('dblclick', () => select(i.id, true));
+      b.addEventListener('click', ev => select(i.id, B.secondTap(i.id), ev));   // the second click is the double click
       canvas.appendChild(b);
       rects.set(i.id, { x: rect.x, w: rect.w, y: y + ROW / 2 });
     });
@@ -249,8 +248,7 @@
         l.appendChild(el('span', kindClass(i.kind), kindLetter(i.kind)));
         l.appendChild(el('span', 't ui-ellipsis', i.title));
         l.appendChild(el('span', 'nd', 'no dates'));
-        l.addEventListener('click', ev => select(i.id, false, ev));
-        l.addEventListener('dblclick', () => select(i.id, true));
+        l.addEventListener('click', ev => select(i.id, B.secondTap(i.id), ev));   // the second click is the double click
         labels.appendChild(l);
       });
     }

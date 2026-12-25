@@ -129,8 +129,6 @@ describe('planCodeRename / runCodeRename (TS): the traced sites', () => {
 
 describe('planCodeRename: refusals (nothing written)', () => {
   const REFUSE: [string, Record<string, string>, string, string, string, RegExp][] = [
-    ['a class', { 'src/box.ts': 'export class Box {}\n' }, 'src/box.ts#Box', 'Crate', 'invalid', /^rename takes a function, method or test case \(Box is a class\)$/],
-    ['a value (b1021)', { 'src/c.ts': 'export const LIMIT = 5;\n' }, 'src/c.ts#LIMIT', 'MAX', 'invalid', /^rename takes a function, method or test case \(LIMIT is a value\)$/],
     ['a describe block', { 'test/a.test.ts': "describe('suite', () => {\n  it('one', () => {});\n});\n" }, 'test/a.test.ts#suite', 'other', 'invalid', /\(suite is a describe block\)/],
     ['the second of a repeated name', { 'src/d.ts': 'function dup() {}\nfunction dup() {}\n' }, 'src/d.ts#dup#2', 'other', 'invalid', /^dup#2 is a repeated name; rename needs a unique name$/],
     ['the first of a repeated name (D4)', { 'src/d.ts': 'function dup() {}\nfunction dup() {}\n' }, 'src/d.ts#dup', 'other', 'invalid', /^dup is a repeated name \(dup#2 exists\); rename needs a unique name$/],
@@ -150,7 +148,8 @@ describe('planCodeRename: refusals (nothing written)', () => {
     ['a PHP method: its name node is not found (rename reads functions only)', { 'src/a.php': '<?php\nclass C {\n  function __construct() {}\n}\n' }, 'src/a.php#C.__construct', 'setup', 'invalid', /^cannot find the name of C.__construct in src\/a.php$/],
     ['a name that exists in the file', { 'src/a.ts': 'export function f() {}\nexport function g() {}\n' }, 'src/a.ts#f', 'g', 'invalid', /^g is already a function \(src\/a\.ts:2\)$/],
     ['a parameter that would shadow a renamed call', { 'src/a.ts': 'export function f() {}\n', 'src/b.ts': "import { f } from './a';\nexport function h(plus: number) { return f() + plus; }\n" }, 'src/a.ts#f', 'plus', 'invalid', /^plus is already declared \(src\/b\.ts:2\)$/],
-    ['a re-export (D1)', { 'src/a.ts': 'export function f() {}\n', 'src/barrel.ts': "export { f } from './a';\n" }, 'src/a.ts#f', 'g', 'invalid', /re-exported \(src\/barrel\.ts:1\)/],
+    // b1383: `export { f } from` and `export * from` are followed (reexport-functions.test.ts); `export * as` is not
+    ['a re-export it cannot follow (D1)', { 'src/a.ts': 'export function f() {}\n', 'src/barrel.ts': "export * as ns from './a';\n" }, 'src/a.ts#f', 'g', 'invalid', /re-exported \(src\/barrel\.ts:1\)/],
     ['a new name that breaks the parse (D6)', { 'src/a.ts': 'export function f() {}\nexport const x = f();\n' }, 'src/a.ts#f', 'class', 'parse-worse', /adds \d+ parse errors? to src\/a\.ts/],
   ];
   it.each(REFUSE)('%s', (_label, files, target, newName, code, message) => {

@@ -81,6 +81,34 @@ describe('boardForView', () => {
     ]);
   });
 
+  const twoBoards = (extra: Record<string, unknown> = {}) => JSON.stringify({
+    schemaVersion: 1,
+    boards: [
+      { id: 'main', name: 'Main', items: [item('b3', { title: 'A item' })] },
+      { id: 'other', name: 'Other', items: [item('b3', { title: 'B item', ...extra })] },
+    ],
+  });
+
+  it('a duplicate item id: one critical board-duplicate-id finding naming both titles, no board-parse for it', () => {
+    const r = view(repoWith(twoBoards()), PLAN);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ severity: 'critical', rule: 'board-duplicate-id', id: 'b3' });
+    expect(r.findings[0].message).toContain("'A item' (board 'main')");
+    expect(r.findings[0].message).toContain("'B item' (board 'other')");
+    expect(r.findings[0].message).toContain('renumber b3 --board other');
+  });
+
+  it('a duplicate plus an unknown key: board-parse (note) stays, one duplicate finding', () => {
+    const r = view(repoWith(twoBoards({ bogus: 1 })), PLAN);
+    expect(r.findings.map((f) => f.rule).sort()).toEqual(['board-duplicate-id', 'board-parse']);
+    expect(r.findings.filter((f) => f.rule === 'board-parse')[0].message).toMatch(/unknown key 'bogus'/);
+    const r2 = view(repoWith(JSON.stringify({
+      schemaVersion: 1,
+      boards: [{ id: 'main', name: 'Main', items: [item('b3'), item('b3'), item('b4', { bogus: 1 })] }],
+    })), PLAN);
+    expect(r2.findings.map((f) => f.rule).sort()).toEqual(['board-duplicate-id', 'board-parse']);
+  });
+
   it('plan null: links unchecked info', () => {
     const r = view(repoWith(text([item('b1', { links: ['x'] })])), null);
     expect(r.findings.map((f) => f.rule)).toEqual(['board-links-unchecked']);

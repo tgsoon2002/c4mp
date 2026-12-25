@@ -102,9 +102,13 @@ describe('guide module', () => {
     expect(listTopics().some((t) => t.topic === 'ai')).toBe(true);
   });
 
-  it('readGuide("board") starts with the board guide title; three topics are listed', () => {
+  it('readGuide("board") starts with the board guide title; four topics are listed', () => {
     expect(readGuide('board')!.startsWith('# c4mp boards: tasks, features, issues and bugs')).toBe(true);
-    expect(listTopics().map((t) => t.topic)).toEqual(['c4', 'ai', 'board']);
+    expect(listTopics().map((t) => t.topic)).toEqual(['c4', 'ai', 'board', 'lite']);
+  });
+
+  it('readGuide("lite") starts with the Lite guide title (b1272)', () => {
+    expect(readGuide('lite')!.startsWith('# C4MP Lite: read a repo')).toBe(true);
   });
 
   it('readGuide("nope") is null', () => {
@@ -155,6 +159,20 @@ describe('c4pm guide command', () => {
     const run = spawnSync('bash', ['-c', cmd], { cwd: PROJECT, encoding: 'utf8' });
     expect(run.stderr).toBe('');
     expect(run.status).toBe(0);
+  }, 120000);
+
+  it('stdout not writable (opened read-only): one stderr line naming the code, exit 1, no stack (b1099)', () => {
+    const cmd = `"${process.execPath}" "${CLI_JS}" guide ai 1<"${CLI_JS}"`;
+    const run = spawnSync('bash', ['-c', cmd], { cwd: PROJECT, encoding: 'utf8' });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/^c4mp: cannot write output: EBADF /m);
+    expect(run.stderr).not.toContain('    at ');
+  }, 120000);
+
+  it('stdout and stderr both unwritable: still exit 1 (b1099)', () => {
+    const cmd = `"${process.execPath}" "${CLI_JS}" guide ai 1<"${CLI_JS}" 2<"${CLI_JS}"`;
+    const run = spawnSync('bash', ['-c', cmd], { cwd: PROJECT, encoding: 'utf8' });
+    expect(run.status).toBe(1);
   }, 120000);
 });
 
@@ -259,11 +277,11 @@ describe('AI guide commands', () => {
 
 // P16-B39: every command the board guide names exists (table rows and `$ c4pm ...` run lines).
 describe('board guide', () => {
-  it('guide: lists three topics; guide board prints the guide', () => {
+  it('guide: lists four topics; guide board prints the guide', () => {
     const list = runCli(['guide']);
     expect(list.status).toBe(0);
     expect(list.stdout).toMatch(/^board {2}/m);
-    expect(list.stdout.trim().split('\n').length).toBe(3);
+    expect(list.stdout.trim().split('\n').length).toBe(4);
     const run = runCli(['guide', 'board']);
     expect(run.status).toBe(0);
     expect(run.stdout).toBe(fs.readFileSync(COPY_BOARD, 'utf8'));

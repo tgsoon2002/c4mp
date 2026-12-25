@@ -6,10 +6,12 @@
 import type { PlanFinding } from '../types';
 import type { QueryError } from './errors';
 import type { CallRef, CallersResult, CallsResult } from './calls';
+import type { RefSite, RefsResult } from './refs';
+import type { WebRefSite, WebRefsResult } from './webNames';
 import type { DepsResult, DepsEdge, DepsImportLine, DepsCompareRow } from './deps';
 import type { FileOutlineResult, FindResult, OutlineElement, Row } from './find';
 import type { OwnerExplanation, OwnerRef } from './owner';
-import type { SearchResult } from './search';
+import type { SearchCounts, SearchResult } from './search';
 import type { ShowResult } from './show';
 import type { ShownTestRef, ShownTestsReport } from './itemTests';
 import type { PathEnd, PlanPathResult } from './planPath';
@@ -56,8 +58,18 @@ export function formatFind(r: FindResult): string {
   return lines.join('\n');
 }
 
-/** `search` result as text: hits grouped by file (`line: text  (function)  [owner]`, context lines as `line- text`), then the counts. */
-export function formatSearch(r: SearchResult): string {
+/** `search` result as text: hits grouped by file (`line: text  (function)  [owner]`, context lines as `line- text`), then the counts.
+ * `--count`: `file:n` then the total; `--files`: names only. */
+export function formatSearch(r: SearchCounts, filesOnly?: boolean): string;
+export function formatSearch(r: SearchResult): string;
+export function formatSearch(r: SearchResult | SearchCounts, filesOnly = false): string {
+  if (!('results' in r)) {
+    if (filesOnly) return r.files.length === 0 ? 'no results' : r.files.map((f) => f.file).join('\n');
+    const out = r.files.map((f) => `${f.file}:${f.count}`);
+    if (out.length === 0) out.push('no results');
+    out.push(String(r.total));
+    return out.join('\n');
+  }
   const out: string[] = [];
   let current = '';
   for (const h of r.results) {
@@ -193,10 +205,43 @@ export function formatCalls(r: CallsResult): string {
   return out.join('\n');
 }
 
-/** `callers` result as text: target header, the traced callers, then the count of possible untraced callers. */
-export function formatCallers(r: CallersResult): string {
+/** `callers` result as text: target header, the traced callers, the count of possible untraced callers, then (b1299) the uses that are no calls, when there are some. */
+export function formatCallers(r: CallersResult & { otherUses?: number }): string {
   const out = [`${r.target.file}:${r.target.line}${SEP}${r.target.name}`, ...refLines('callers', r.callers)];
   out.push(`unresolved: ${r.unresolved}`);
+  if (r.otherUses) out.push(`also used without a call: ${r.otherUses} (passed as a value or exported; see c4mp refs)`);
+  return out.join('\n');
+}
+
+function refSiteAt(s: RefSite | WebRefSite): string {
+  return s.column !== undefined ? `${s.line}:${s.column}` : `${s.line}`;
+}
+
+function refSiteTail(s: RefSite | WebRefSite): string {
+  const how = 'via' in s ? s.via : s.caller;
+  return `${s.kind}${how !== undefined ? ` ${how}` : ''}`;
+}
+
+/** `refs` result as text: target header (with the kind of a value, class or type), sites grouped by file, totals of proven refs, then unproven same-name sites. */
+export function formatRefs(r: RefsResult | WebRefsResult): string {
+  const t = r.target;
+  const kinds = 'kinds' in t && t.kinds ? `${SEP}(${t.kinds.join(', ')})` : 'type' in t ? `${SEP}(${t.type})` : '';
+  const out = [`${t.file !== undefined ? `${t.file}:${t.line}${SEP}` : ''}${t.name}${kinds}`];
+  let i = 0;
+  while (i < r.refs.length) {
+    const file = r.refs[i].file;
+    let j = i;
+    while (j < r.refs.length && r.refs[j].file === file) j++;
+    out.push(`${file} (${j - i})`);
+    for (let k = i; k < j; k++) out.push(`${SEP}${refSiteAt(r.refs[k])} ${refSiteTail(r.refs[k])}`);
+    i = j;
+  }
+  out.push(`total: ${r.total} in ${r.files} files`);
+  out.push(`same name, not proven (${r.unproven.length}):`);
+  for (const s of r.unproven) {
+    const at = s.column !== undefined ? `${s.file}:${s.line}:${s.column}` : `${s.file}:${s.line}`;
+    out.push(`${SEP}${at} ${refSiteTail(s)}`);
+  }
   return out.join('\n');
 }
 

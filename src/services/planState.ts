@@ -134,6 +134,9 @@ export function resolveTarget(state: PlanState, target: string, opts: { codeToo?
 /** What `plan add` accepts: every addable kind word, the top-level kinds (`context --as`), and each kind's allowed parents ([] = top level). */
 export interface AddRules { kinds: string[]; topLevel: string[]; parents: Record<string, string[]> }
 
+/** b431: the IO part kinds (flag, arg, ...): the kinds whose name can start with a dash. */
+export { PART_KINDS } from '../plan/kinds';
+
 /** The `plan add` rules from the one kind table (src/plan/kinds.ts), in table order. */
 export function addRules(): AddRules {
   const kinds = addableKinds();
@@ -183,6 +186,9 @@ export interface WriteReport {
   renamed?: RenameSite[];
   /** Same-name calls the call graph could not prove: listed, edited only with --all-matches. */
   unproven?: RenameSite[];
+  // `edit replace-text` only (b1302); absent for every other command.
+  /** How many replacements each changed file received. */
+  replaced?: { file: string; count: number }[];
 }
 
 /** Failed report with no files. */

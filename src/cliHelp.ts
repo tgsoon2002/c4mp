@@ -17,6 +17,40 @@ const PARSED_LANGUAGES = builtinLanguageIds().join(', ');
 /** b591 H1: examples of what `--lang files` lists: the first file-only extensions no language reads (never typed here). */
 const FILE_ONLY_EXAMPLES = FILE_ONLY_EXTENSIONS.filter((e) => !builtinLanguageExtensions().includes(e)).slice(0, 3);
 
+/** First block of `c4mp --help` and of the AI guide (b1303). Keep both in lockstep via this list. */
+export const MOST_USED: { cmd: string; what: string }[] = [
+  { cmd: 'show <path#name>', what: 'read one function' },
+  { cmd: 'outline <file>', what: 'list what a file holds' },
+  { cmd: 'find <name>', what: 'where is it' },
+  { cmd: 'refs <name>', what: 'every use of it' },
+  { cmd: 'search <text> --word', what: 'text in all files, whole word or pattern' },
+  { cmd: 'callers <function>', what: 'who calls it' },
+  { cmd: 'edit replace / edit rename', what: 'change one function, rename everywhere' },
+  { cmd: 'check', what: 'does the code match the plan' },
+  { cmd: 'board show <id> / board set <id>', what: 'read and update a task' },
+  { cmd: 'plan show <element>', what: 'read a part of the plan' },
+];
+
+/**
+ * Help text hook that adds no text: commander ends the process right after the help, and a pipe on macOS takes 8 KB at a
+ * time, so the rest was lost (`c4mp --help | less`). A blocking stdout is written to the end first (b1303).
+ */
+export function waitForHelpOutput(): string {
+  (process.stdout as unknown as { _handle?: { setBlocking?: (on: boolean) => void } })._handle?.setBlocking?.(true);
+  return '';
+}
+
+/** The "Most used" block, the first thing `c4mp --help` prints. */
+export function formatMostUsedHelp(): string {
+  const width = Math.max(...MOST_USED.map((row) => row.cmd.length));
+  const lines = [
+    'Most used:',
+    ...MOST_USED.map((row) => `  ${row.cmd.padEnd(width)}  ${row.what}`),
+    'Not sure? c4mp <command> --help, or c4mp guide ai for the full guide.',
+  ];
+  return lines.join('\n') + '\n';
+}
+
 export const PROGRAM_DESCRIPTION =
   'Architecture-first project tool: zoomable C4 map, task boards, simulations\n\n' +
   'c4mp scans a code base into a C4 map: system, containers, components,\n' +

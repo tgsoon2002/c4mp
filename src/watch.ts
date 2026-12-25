@@ -1,5 +1,7 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { isSystemFolder } from './util/projectSignature';
 import { IGNORE_DIRS } from './constants';
 import { isAnchorExportDir } from './paths';
 import { log } from './log';
@@ -37,6 +39,12 @@ export function inputFilter(repoRoot: string, config: { ignore?: string[]; langu
   return { repoRoot: path.resolve(repoRoot), ignore: createIgnoreMatcher(withLanguageIgnores(config.ignore, config.languages)) };
 }
 
+/** b1351: <home>/Library, /Applications, /AppData and what is inside them are never inputs, unless the repo itself lives in one. */
+function isInSkippedSystemFolder(abs: string, repoRoot: string): boolean {
+  const home = os.homedir();
+  return isSystemFolder(abs, home) && !isSystemFolder(repoRoot, home);
+}
+
 /**
  * Why `absFile` is not an input of `root`, or null when it is. Below the root: a dot folder or dot file, an
  * IGNORE_DIRS folder (`out/` among them) or the anchor's `C4PM/` export folder drop it (so a root may sit inside
@@ -56,6 +64,7 @@ export function inputDropReason(root: InputRoot, absFile: string, filter: InputF
   }
   const ignoredDir = segments.find(s => IGNORE_DIRS.includes(s));
   if (ignoredDir) return `ignore-dir ${ignoredDir}`;
+  if (isInSkippedSystemFolder(absFile, filter.repoRoot)) return 'system-folder';
   for (let i = 0; i < segments.length - 1; i++) {
     if (isAnchorExportDir(path.join(root.dir, ...segments.slice(0, i + 1)))) return 'anchor-export-dir';
   }
@@ -80,7 +89,7 @@ export function inputRootFiles(root: InputRoot, filter: InputFilter): string[] {
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) {
         // b1113 (polling walks this often): a dot or IGNORE_DIRS folder holds no input (inputDropReason drops its files)
-        if (root.recursive && !e.name.startsWith('.') && !IGNORE_DIRS.includes(e.name)) walk(abs);
+        if (root.recursive && !e.name.startsWith('.') && !IGNORE_DIRS.includes(e.name) && !isInSkippedSystemFolder(abs, filter.repoRoot)) walk(abs);
       } else if (e.isFile() && inputDropReason(root, abs, filter) === null) {
         out.push(abs);
       }

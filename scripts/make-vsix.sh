@@ -23,9 +23,10 @@ REL="${REL:-$REPO_DIR/Release}"
 [ -d "$REL" ] || die "release folder $REL does not exist (never created by this script)"
 VERSION="$(node -p "require('$PROJECT_DIR/package.json').version")"
 EXTVER="$(node -p "require('$EXT/package.json').version")"
-[ "$EXTVER" = "$VERSION" ] || die "extension version $EXTVER differs from c4mp $VERSION"
+# The Marketplace takes a version once, so a fix of the extension alone raises only its last number.
+[ "${EXTVER%.*}" = "${VERSION%.*}" ] || die "extension version $EXTVER does not go with c4mp $VERSION"
 OUT="$REL/$VERSION"
-NAME="$(c4mp_vsix_name "$VERSION")"
+NAME="$(c4mp_vsix_name "$EXTVER")"
 [ ! -e "$OUT/$NAME" ] || die "$OUT/$NAME already exists (not overwritten)"
 
 log "building the extension"

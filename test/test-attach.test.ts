@@ -225,6 +225,21 @@ describe('readers', () => {
     expect(['shop', 'shop.api', ORDERS, 'shop.api.logic'].map((id) => treeIdOfPlan(ix, el(id)))).toEqual([ix.tree.systemId, 'api', ORDERS, null]);
   });
 
+  it('b1236 treeIdOfPlan: our plan system maps to the tree system, a second own system to its own root node, an external with no node to nothing', () => {
+    const own = input.plan!.elements.find((e) => e.kind === 'system')!;
+    const other = { ...own, id: 'other', title: 'Other' };
+    const ext = { ...own, id: 'bank', kind: 'external' as const, title: 'Bank' };
+    const plan2 = { ...input.plan!, elements: [...input.plan!.elements, other, ext] };
+    const ix2 = attachTests({ ...input, plan: plan2, snapshot: { ...input.snapshot, system: { ...input.snapshot.system, id: own.id } } });   // the scanned system is named like the plan system
+    expect(ix2.tree.ownSystem).toBe(own.id);
+    expect([own, other, ext].map((e) => treeIdOfPlan(ix2, e))).toEqual([ix2.tree.systemId, 'other', null]);
+    expect(ix2.tree.kindOf('other')).toBe('external');
+    expect(ix2.tree.parentOf('other')).toBeNull();
+    expect(ix2.tree.systemId).not.toBe('other');
+    expect(ix2.byTarget.size).toBe(ix.byTarget.size);   // no test is lost or moved by the second system
+    expect(treeIdOfPlan(ix, own)).toBe(ix.tree.systemId);   // one-system plan unchanged
+  });
+
   it('testsReport: run = own + children with run commands from the caller, touches apart', () => {
     const r = testsReport(ix, ORDERS, input.plan, null, (t) => ({ command: `run ${t.name}`, cwd: '.' }));
     expect(r.counts).toEqual({ run: 3, toWrite: 0, touches: 3 });

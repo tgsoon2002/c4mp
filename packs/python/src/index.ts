@@ -3,6 +3,7 @@ import { createCalls } from './calls';
 import { createImports } from './imports';
 import { createOutline } from './outline';
 import { createPythonResolver } from './resolve';
+import { createImportNames, createPythonSubmodules } from './submodules';
 
 // @c4mp/lang-python: the Python language of c4mp as a pack (Phase 39 LP-7, b1060). It is the code of the built-in
 // handler (Project/src/languages/python/), rewritten to take the kit from the PackHost: nothing of c4mp is required at
@@ -43,6 +44,7 @@ const pack: LanguagePack = {
       outlineTypes: false,
       imports: createImports(host),
       resolver: (repoRoot, sourceFiles) => createPythonResolver(host, repoRoot, sourceFiles),
+      submodules: { names: createImportNames(host), linker: createPythonSubmodules },
       calls: createCalls(host),
     }];
   },

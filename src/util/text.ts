@@ -1,8 +1,47 @@
 /** Ordinal string comparison for sort(): by UTF-16 code unit, no locale (same result on every machine). */
 export const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** b826: the message of a caught value: an Error's message, anything else as String(value). One copy for every catch. */
-export const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+/**
+ * b1114: the reason text of a raw Node fs error, by `err.code` (the codes a user can fix: permissions, a full or
+ * read-only disk, a folder where a file is expected, too many open files). Pure (no fs import): this file is also
+ * bundled into pages. ENOENT is left out on purpose: a missing file is reported by the command that knows it.
+ */
+const FS_REASONS: Record<string, string> = {
+  EACCES: 'permission denied',
+  EPERM: 'permission denied',
+  EROFS: 'read-only file system',
+  ENOSPC: 'disk full',
+  EDQUOT: 'disk quota exceeded',
+  EISDIR: 'it is a folder',
+  ENOTDIR: 'a part of the path is not a folder',
+  EMFILE: 'too many open files',
+  ENFILE: 'too many open files',
+};
+
+/** Syscalls that only read; open/access/stat/lstat/fstat are ambiguous (named "access"); every other one writes. */
+const READ_SYSCALLS = new Set(['read', 'scandir', 'readdir', 'readlink', 'readv']);
+const AMBIGUOUS_SYSCALLS = new Set(['open', 'access', 'stat', 'lstat', 'fstat']);
+
+/**
+ * b1114: `cannot write <path>: permission denied (EACCES)` for a RAW Node fs error (has `code`, `syscall` and `path`,
+ * code in FS_REASONS), so Node's "EACCES: permission denied, mkdir '<path>'" never reaches a person. Null for any
+ * other value. An error already worded by writeError/readError has no `syscall`, so it is left as it is.
+ */
+export function rawFsErrorText(err: unknown): string | null {
+  if (!(err instanceof Error)) return null;
+  const e = err as NodeJS.ErrnoException;
+  if (typeof e.code !== 'string' || typeof e.syscall !== 'string' || typeof e.path !== 'string') return null;
+  const reason = FS_REASONS[e.code];
+  if (reason === undefined) return null;
+  const verb = READ_SYSCALLS.has(e.syscall) ? 'read' : AMBIGUOUS_SYSCALLS.has(e.syscall) ? 'access' : 'write';
+  return `cannot ${verb} ${e.path}: ${reason} (${e.code})`;
+}
+
+/**
+ * b826: the message of a caught value: an Error's message, anything else as String(value). One copy for every catch.
+ * b1114: a raw Node fs error (EACCES, EROFS, ENOSPC, EISDIR ...) becomes `cannot write <path>: permission denied (EACCES)`.
+ */
+export const errorText = (err: unknown): string => rawFsErrorText(err) ?? (err instanceof Error ? err.message : String(err));
 
 /**
  * b742: each lone `\r` (an old Mac line end: a `\r` not followed by `\n`) as `\n`. Same length, so every offset into

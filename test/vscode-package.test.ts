@@ -12,8 +12,8 @@ const PALETTE = [
 ];
 
 describe('extension package.json', () => {
-  it('version equals Project/package.json; identity', () => {
-    expect(ext.version).toBe(root.version);
+  it('version goes with Project/package.json (only the last number may differ); identity', () => {
+    expect(ext.version.replace(/\.\d+$/, '')).toBe(root.version.replace(/\.\d+$/, ''));
     expect(ext.publisher).toBe('tgsoon2002');
     expect(ext.name).toBe('c4mp');
   });

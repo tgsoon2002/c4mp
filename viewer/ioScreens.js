@@ -249,7 +249,7 @@
   function pill(dc, x, cy, text, fs, bg, fg, align) {   // filled pill with centred text; returns its screen rect
     const { ctx } = dc;
     ctx.font = `600 ${fs}px ${dc.font}`;
-    const w = ctx.measureText(text).width + fs * 1.2, h = fs * 1.55, x0 = align === 'right' ? x - w : x;
+    const w = dc.measure(text) + fs * 1.2, h = fs * 1.55, x0 = align === 'right' ? x - w : x;
     ctx.fillStyle = bg; dc.rr(x0, cy - h / 2, w, h, h / 2); ctx.fill();
     ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x0 + w / 2, cy + 0.5);
     return { x: x0, y: cy - h / 2, w, h };
@@ -347,7 +347,7 @@
     let xr = R.x + R.w - 6 * cam.s;
     if (MARK_TEXT[mark]) {
       ctx.font = `600 ${fs}px ${dc.font}`;
-      const fits = t => xr - ctx.measureText(t).width - fs * 1.2 >= x0, text = fits(MARK_TEXT[mark]) ? MARK_TEXT[mark] : MARK_SHORT[mark];
+      const fits = t => xr - dc.measure(t) - fs * 1.2 >= x0, text = fits(MARK_TEXT[mark]) ? MARK_TEXT[mark] : MARK_SHORT[mark];
       if (!fits(text)) return;
       const tone = markTone(C, mark);
       xr = pill(dc, xr, cy, text, fs, tone.bg, tone.fg, 'right').x - 4 * cam.s;
@@ -355,7 +355,7 @@
     if (sh.wire) {
       const text = sh.viewport.w + ' x ' + sh.viewport.h;
       ctx.font = `500 ${fs}px ${dc.font}`;
-      if (xr - ctx.measureText(text).width < x0) return;
+      if (xr - dc.measure(text) < x0) return;
       ctx.fillStyle = C.muted; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(text, xr, cy);
     }
   }
@@ -365,13 +365,13 @@
   function fitTitle(dc, text, weight, fs, room, minFs) {
     const { ctx } = dc, lo = Math.min(fs, minFs || Math.max(7, fs * 0.6));
     ctx.font = `${weight} ${fs}px ${dc.font}`;
-    const w = ctx.measureText(text).width;
+    const w = dc.measure(text);
     if (w <= room) return { text, fs };
     // text width is about linear in the size: start at the proportional size, step down 0.25 px for the rounding of the glyphs
     let f = Math.max(lo, Math.floor(fs * room / w * 4) / 4);
     for (;;) {
       ctx.font = `${weight} ${f}px ${dc.font}`;
-      if (ctx.measureText(text).width <= room) return { text, fs: f };
+      if (dc.measure(text) <= room) return { text, fs: f };
       if (f <= lo) return { text: dc.fit(text, room) || text, fs: f };
       f = Math.max(lo, f - 0.25);
     }
@@ -399,11 +399,11 @@
       // the viewport size and the long badge text follow only when they still fit (titleTail)
       const fs = Math.min(14, tbH * 0.5), mark = band.mark ? band.mark[e.fqn] : undefined;
       let room = R.w - 16 * s;
-      if (MARK_SHORT[mark]) { const mf = Math.min(10, tbH * 0.42); ctx.font = `600 ${mf}px ${dc.font}`; room -= ctx.measureText(MARK_SHORT[mark]).width + mf * 1.2 + 6 * s; }
+      if (MARK_SHORT[mark]) { const mf = Math.min(10, tbH * 0.42); ctx.font = `600 ${mf}px ${dc.font}`; room -= dc.measure(MARK_SHORT[mark]) + mf * 1.2 + 6 * s; }
       const t = fitTitle(dc, e.title, 700, fs, room);
       ctx.fillStyle = C.ink; ctx.font = `700 ${t.fs}px ${dc.font}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillText(t.text, R.x + 8 * s, R.y + tbH / 2);
-      titleTail(dc, band, e, sh, R, tbH, R.x + 16 * s + ctx.measureText(t.text).width);
+      titleTail(dc, band, e, sh, R, tbH, R.x + 16 * s + dc.measure(t.text));
     } else {
       // b1205: written above a small frame, centred; it may run into the gap between the columns (most of COLGAP) and shrinks
       // down to 6 px, the size from which the view draws region and control names, before it is cut
@@ -414,7 +414,7 @@
       const mark = band.mark ? band.mark[e.fqn] : undefined;
       if (MARK_SHORT[mark]) {   // b607: the badge's short mark right of the title
         const tone = markTone(C, mark);
-        pill(dc, R.x + R.w / 2 + ctx.measureText(title).width / 2 + 4, R.y - 4 - fs / 2, MARK_SHORT[mark], Math.min(10, fs), tone.bg, tone.fg, 'left');
+        pill(dc, R.x + R.w / 2 + dc.measure(title) / 2 + 4, R.y - 4 - fs / 2, MARK_SHORT[mark], Math.min(10, fs), tone.bg, tone.fg, 'left');
       }
     }
     // regions and controls

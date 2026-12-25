@@ -5,6 +5,7 @@ import { loadConfig } from '../src/config';
 import { tryResolveProject } from '../src/outputs';
 import { loadQueryContext } from '../src/query/context';
 import { computeFingerprint, isStale, staleness, withFingerprint } from '../src/scan/fingerprint';
+import { projectRepo } from './helpers/tmp';
 
 const SAMPLE = path.join(__dirname, 'fixtures', 'sample');
 
@@ -13,8 +14,7 @@ function copyOfSample(): string {
   fs.cpSync(SAMPLE, dir, { recursive: true });
   fs.mkdirSync(path.join(dir, 'skipme'));
   fs.writeFileSync(path.join(dir, 'skipme', 'x.ts'), 'export const a = 1;\n');
-  fs.mkdirSync(path.join(dir, '.c4pm'));
-  fs.writeFileSync(path.join(dir, '.c4pm', 'config.json'), JSON.stringify({ ignore: ['skipme'] }));
+  projectRepo(dir, { '.c4pm/config.json': JSON.stringify({ ignore: ['skipme'] }) }, { data: '.c4pm' });
   fs.writeFileSync(path.join(dir, 'plan.c4'), 'system a "A"\n');
   return dir;
 }

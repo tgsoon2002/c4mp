@@ -4,7 +4,7 @@ import { log } from '../../log';
 import { createOutlineBuilder } from '../treesitter';
 import type { NestedRules } from '../treesitter';
 import { stubKind } from './stubs';
-import { FUNCTION_NODES } from './calls';
+import { FUNCTION_NODES } from './scope';
 
 /** Values that make a declarator a function: `const f = () => ...`, `= function () {...}`. */
 const FUNCTION_VALUES = ['function_expression', 'function', 'arrow_function'];

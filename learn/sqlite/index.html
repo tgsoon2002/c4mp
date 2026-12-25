@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How SQLite actually works · Learn · C4MP</title>
+<meta name="description" content="SQLite keeps a whole database in one ordinary file and survives a power cut. Follow one payment through its source code, see a real crash test, and borrow four rules for your own app.">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="../../assets/favicon.ico">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How SQLite actually works">
+<meta property="og:description" content="One file, one payment and a power cut, read from its own source.">
+<meta property="og:image" content="poster.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../learn.css">
+<style>[hidden]{display:none!important}
+.layers{list-style:none;margin:14px 0 0;padding:0;counter-reset:l}
+.layers li{display:grid;grid-template-columns:120px 1fr;gap:2px 14px;padding:9px 12px;border:1px solid var(--line);border-radius:4px;background:rgba(143,217,194,.05);margin:0 0 6px;font-size:15px;line-height:1.45}
+.layers b{font-family:"Space Grotesk",system-ui,sans-serif}
+.layers span{color:var(--soft)}
+.layers code{grid-column:2;justify-self:start;color:var(--mint)}
+.layers .hot{border-color:var(--ember);background:rgba(233,139,75,.09)}
+.layers .file{border-style:dashed;background:none}
+.scroll{overflow-x:auto}
+.scroll table{border-collapse:collapse;width:100%;font-size:15px;color:var(--soft)}
+.scroll th,.scroll td{text-align:left;padding:9px 14px 9px 0;border-top:1px solid var(--line)}
+.scroll thead th{border-top:0;color:var(--mute);font-weight:600}
+.scroll td.n,.scroll th.n{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:560px){.scroll table{font-size:14px;line-height:1.4}.scroll th,.scroll td{padding-right:10px}.scroll th:last-child,.scroll td:last-child{padding-right:0}}
+.scroll .bad{color:var(--ember);font-weight:700}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+ <a class="logo" href="../../"><img src="../../assets/c4mp-logo-dark@2x.png" alt="C4MP home" width="744" height="256"></a>
+ <nav aria-label="Site"><a href="../../">Home</a><a href="../../lite/">Lite</a><a href="../" aria-current="page">Learn</a></nav>
+</div></header>
+
+<main class="wrap post" data-until="2026-12-27T20:00:00+07:00">
+ <section class="intro">
+  <div class="kicker"><i></i>Lesson 4 · Coming soon</div>
+  <h1>This lesson opens on Sunday, Dec 27.</h1>
+  <p>It goes up at 8 PM Hanoi time (1 PM UTC). Until then, there's more to read in Learn.</p>
+  <div class="btns"><a class="b b1" href="../">See the other lessons</a></div>
+ </section>
+</main>
+
+<main class="wrap post" data-release="2026-12-27T20:00:00+07:00" hidden>
+ <section class="intro">
+  <div class="kicker"><i></i>Lesson 4 · SQLite · 5 min read</div>
+  <h1>How SQLite actually works</h1>
+  <p>Mia pays Ben 30 dollars. The app takes 30 from Mia, and before Ben gets it, the power goes out. Is the money gone? We read SQLite's source code to find out, then simulated about 59,000 power cuts. You don't need to know databases for this.</p>
+ </section>
+
+ <div class="grid">
+  <section class="panel" aria-labelledby="map">
+   <h2 id="map">The map: six layers, one file</h2>
+   <p>Your SQL goes in at the top and comes out as pages in a file. The file names show where to look in the source.</p>
+   <ol class="layers">
+    <li><b>Reader</b><span>reads the words of your SQL</span><code>tokenize.c, parse.y</code></li>
+    <li><b>Planner</b><span>picks a plan and writes a small program</span><code>where.c, select.c</code></li>
+    <li><b>Engine</b><span>runs that program, step by step</span><code>vdbe.c</code></li>
+    <li><b>B-tree</b><span>finds the right row</span><code>btree.c</code></li>
+    <li class="hot"><b>Pager</b><span>looks after the pages and keeps them safe</span><code>pager.c, wal.c</code></li>
+    <li><b>System layer</b><span>talks to Windows, macOS, Linux or your phone</span><code>os_unix.c, os_win.c</code></li>
+    <li class="file"><b>bank.db</b><span>one ordinary file, cut into pages</span></li>
+   </ol>
+   <p class="note">This map is drawn by hand from SQLite's source code, not made with C4MP.</p>
+  </section>
+  <section class="panel" aria-labelledby="watch">
+   <h2 id="watch">Prefer to watch?</h2>
+   <p>The same lesson as a calm 11-minute video, with a quiz in the middle.</p>
+   <div class="btns" id="yt"><span class="b b2" aria-disabled="true">Video link coming soon</span></div>
+  </section>
+ </div>
+
+ <article class="panel prose">
+  <h2>1. A database without a server</h2>
+  <p>Most databases are servers: programs of their own that your app sends questions to. SQLite is a <b>library</b>. It lives inside your app, and all your data sits in one ordinary file. There's no server to install and nothing to log in to, so it fits almost anywhere. Its makers say it's in every smartphone.</p>
+  <p>Here's our bank, with a thousand accounts in one file. A payment is two changes, wrapped in a <b>transaction</b>. That's a promise: both changes happen, or neither does.</p>
+<pre><code>BEGIN;
+UPDATE account SET balance = balance - 30 WHERE name = 'Mia';
+UPDATE account SET balance = balance + 30 WHERE name = 'Ben';
+COMMIT;</code></pre>
+
+  <h2>2. Why that promise is hard</h2>
+  <p>SQLite cuts its file into <b>pages</b>, 4 KB each, and writes whole pages. In our bank, Mia's row is on page 3 and Ben's is on page 40. So a payment means changing two pages, and a disk can't write two places in the same instant.</p>
+  <p>There's a second trap. When a program writes to a file, the system may keep that write in memory for a while. To be sure it's really on the disk, you have to ask and wait. That's called a <b>flush</b>, and it's the slow part.</p>
+
+  <h2>3. The journey of one payment</h2>
+  <p>This is what SQLite does by default. We recorded every call it made to the system.</p>
+  <ol class="steps">
+   <li><b>Change it in memory.</b> SQLite reads the pages and changes its own copies. Nothing on the disk is different yet.</li>
+   <li><b>Save the way back.</b> It makes a second file next to the first, <code>bank.db-journal</code>, copies the <i>old</i> pages into it, and flushes. <span class="ref">syncJournal</span></li>
+   <li><b>Write the new pages.</b> Page 3 goes in, and Mia has 70. This is the dangerous moment: Mia has paid and Ben has nothing. Then page 40 goes in, and Ben has 130. <span class="ref">pager_write_pagelist</span></li>
+   <li><b>Flush the bank.</b> Now the new pages are really on the disk. <span class="ref">sqlite3PagerSync</span></li>
+   <li><b>Delete the journal.</b> This is the moment the payment counts. While the journal is there, SQLite can still go back. <span class="ref">pager_end_transaction</span></li>
+  </ol>
+  <p>We killed SQLite for real at the dangerous moment, right after Mia's page. Then we opened what was left in two ways:</p>
+  <div class="scroll"><table>
+   <thead><tr><th scope="col">What we opened</th><th scope="col" class="n">Mia</th><th scope="col" class="n">Ben</th><th scope="col" class="n">Whole bank</th></tr></thead>
+   <tbody>
+    <tr><td>A copy of the bank, without its journal</td><td class="n">70</td><td class="n">100</td><td class="n bad">99,970</td></tr>
+    <tr><td>The real bank, with its journal beside it</td><td class="n">100</td><td class="n">100</td><td class="n">100,000</td></tr>
+   </tbody>
+  </table></div>
+  <p>With the journal there, SQLite noticed it, put the old pages back and deleted it by itself. Without it, 30 dollars were missing, and SQLite's own integrity check still said "ok". The file wasn't broken. It was just wrong.</p>
+
+  <h2>4. Three ideas that hold it together</h2>
+  <ul>
+   <li><b>Save the way back first.</b> The order is the whole trick: old pages safely on the disk, then new pages into the bank, then flush. Stop at any point, and you can either go back or you're already finished. <code>src/pager.c</code></li>
+   <li><b>Or write the new page beside the old one.</b> That's the <b>write-ahead log</b>, and <code>PRAGMA journal_mode=WAL;</code> turns it on. New pages go to the end of a log file, and the last page of a payment carries a mark that says "complete". After a crash, anything without the mark is ignored. People can read while somebody writes, and a payment needs one flush instead of four. On our cloud machine that was about 14,000 payments a second instead of 2,000. <code>src/wal.c</code></li>
+   <li><b>Break it on purpose.</b> SQLite's public source has more than half a million lines of tests, and some of them pretend the power goes out, again and again.</li>
+  </ul>
+  <p>We tried the same on our bank. We cut the power at every step and let the disk lose or tear anything that wasn't flushed yet. This is a simulation built from SQLite's real disk calls.</p>
+  <div class="scroll"><table>
+   <thead><tr><th scope="col">How the payment was made</th><th scope="col" class="n">Power cuts</th><th scope="col" class="n">Money wrong</th><th scope="col" class="n">Damaged files</th></tr></thead>
+   <tbody>
+    <tr><td>Transaction, default journal</td><td class="n">16,123</td><td class="n">0</td><td class="n">0</td></tr>
+    <tr><td>Transaction, write-ahead log</td><td class="n">13,319</td><td class="n">0</td><td class="n">0</td></tr>
+    <tr><td>Two changes, no transaction</td><td class="n">24,535</td><td class="n bad">9,427</td><td class="n">0</td></tr>
+    <tr><td>Transaction, journal switched off</td><td class="n">4,907</td><td class="n bad">677</td><td class="n bad">97</td></tr>
+   </tbody>
+  </table></div>
+  <p>So SQLite keeps its promise. But you have to tell it where the promise begins and ends.</p>
+
+  <h2>5. Steal the ideas</h2>
+  <ul>
+   <li>Before you change something important, save the way back.</li>
+   <li>Put changes that belong together in one transaction.</li>
+   <li>Never delete a <code>-journal</code> or <code>-wal</code> file, and never copy the database without it. For a backup, let SQLite do it: <code>VACUUM INTO 'backup.db';</code></li>
+   <li>Break your own program on purpose, before the power does it for you.</li>
+  </ul>
+  <p>SQLite isn't for everything. Only one writer can work at a time, and the file should stay on one computer, not on a shared network drive. In the default mode, a power cut right after a payment can still undo that whole payment, though never half of it. <code>PRAGMA synchronous=EXTRA;</code> closes that gap. If many machines have to write at once, use a database server.</p>
+
+  <h2>Quick quiz</h2>
+  <p>Your app has crashed. Next to <code>bank.db</code> you find <code>bank.db-journal</code>. It looks like junk. Do you delete it, leave both files alone and open the app, or move only <code>bank.db</code> to a new computer?</p>
+  <details><summary>Show the answer</summary><p>Leave both alone and open the app. The journal holds the old pages, the only way back. SQLite finds it, repairs the bank and deletes the journal by itself.</p></details>
+
+  <h2>Your turn</h2>
+  <p>What would you keep in a database that's only one file? And which open-source project should we read next? Tell us in the video's comments.</p>
+  <p>Want to go deeper? SQLite's own pages are excellent: <a href="https://sqlite.org/atomiccommit.html" target="_blank" rel="noopener">how a payment survives a power cut</a>, <a href="https://sqlite.org/wal.html" target="_blank" rel="noopener">the write-ahead log</a> and <a href="https://sqlite.org/howtocorrupt.html" target="_blank" rel="noopener">how to break a SQLite file</a>.</p>
+  <p class="credits">SQLite source: version 3.56.0, read on Dec 24, 2026 (public domain). Test line count includes comments. Speeds were measured on one cloud machine, so yours will differ.</p>
+ </article>
+</main>
+
+<footer><div class="wrap"><span>C4MP 0.13.0</span><span><a href="../../">Home</a> · <a href="../../lite/">Lite</a> · <a href="../">Learn</a></span></div></footer>
+<script src="../release.js"></script>
+</body>
+</html>

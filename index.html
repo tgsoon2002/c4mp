@@ -140,15 +140,24 @@ pre{margin:0;background:#0b141b;border:1px solid var(--line);border-radius:6px;p
 .list{padding-left:20px;margin:12px 0 0}
 .list li{margin-bottom:8px;color:var(--soft)}
 .list li::marker{color:var(--ember)}
-.road{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}
-@media(max-width:1100px){.road{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.road{grid-template-columns:minmax(0,1fr)}}
+.road{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:22px}
+@media(max-width:900px){.road{grid-template-columns:minmax(0,1fr)}}
 .road .list li small{display:block;font-size:13px;color:var(--mute)}
 .road .panel{padding:22px}
-.road .tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:4px;margin-bottom:10px;border:1px solid var(--line);color:var(--mute)}
+.road .tag,.rel .tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:4px;margin-bottom:10px;border:1px solid var(--line);color:var(--mute)}
 .road .now .tag{border-color:var(--ember);color:var(--ember)}
-.road .list{margin-top:4px}
-.road .list li{font-size:16px}
+.road .list,.rel .list{margin-top:4px}
+.road .list li,.rel .list li{font-size:16px}
+.panel.rel{padding:0;margin-top:22px}
+.rel-scroll{max-height:560px;overflow-y:auto;padding:0 22px;scrollbar-color:rgba(143,217,194,.4) transparent}
+.rel article{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 16px;padding:20px 0}
+.rel article+article{border-top:1px solid var(--line)}
+.rel article:first-child .tag{border-color:var(--ember);color:var(--ember)}
+.rel .tag{margin:0}
+.rel .list{margin:0;overflow-wrap:anywhere}
+.rel .list li:last-child{margin-bottom:0}
+@media(max-width:700px){.rel-scroll{padding:0 16px}.rel article{grid-template-columns:minmax(0,1fr);gap:10px}}
+.rel-more{margin:16px 0 0}
 
 .links{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
 footer{position:relative;z-index:2;background:var(--deep);border-top:1px solid var(--line);padding:22px max(5vw,16px);color:var(--mute);font-size:14px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -280,15 +289,6 @@ scoop install c4mp</code></pre></div></div>
   <h2>Roadmap</h2>
   <p class="lede">What we plan next. Order and timing can change.</p>
   <div class="road">
-   <div class="panel now"><span class="tag">Done</span><h3>Released in 0.14.0</h3><ul class="list">
-    <li>Everyday code tools: find every use of a name, and rename it safely.</li>
-    <li>Rename and search also for CSS classes, ids and data- attributes.</li>
-    <li>Whole-word search and replace-text across many files.</li>
-    <li><code>c4mp update</code>: check for a new version and update.</li>
-    <li>C language: read <code>.c</code> and <code>.h</code> files, as a language add-on.</li>
-    <li>C4MP Lite: a new layout for phone and desktop, and a branch list.</li>
-    <li>Two board items with the same id after a merge are found, and one command renumbers them.</li>
-   </ul></div>
    <div class="panel now"><span class="tag">In progress</span><h3>Working on now</h3><ul class="list">
     <li>Report a bug from the app: a prefilled GitHub issue, nothing is sent by itself.<small>Built, in review.</small></li>
     <li>Shell scripts as a language pack.<small>First part built, in review.</small></li>
@@ -312,6 +312,122 @@ scoop install c4mp</code></pre></div></div>
     <li>More views.</li>
    </ul></div>
   </div>
+ </div></section>
+
+ <section class="band" id="releases"><div class="wrap">
+  <h2>Releases</h2>
+  <p class="lede">What each version added. Newest first.</p>
+  <div class="panel rel"><div class="rel-scroll" tabindex="0" role="region" aria-label="Release history">
+   <article><div><h3>0.14.0</h3><span class="tag">2026-12-26</span></div><ul class="list">
+    <li>Find every use of a name, and rename it safely.</li>
+    <li>Rename and search also work for CSS classes, ids and data- attributes.</li>
+    <li>Whole-word search and replace-text across many files.</li>
+    <li><code>c4mp update</code>: check for a new version and update.</li>
+    <li>C language: read <code>.c</code> and <code>.h</code> files, as a language add-on.</li>
+    <li>C4MP Lite: a new layout for phone and desktop, and a branch list.</li>
+    <li>Two board items with the same id after a merge are found, and one command renumbers them.</li>
+   </ul></article>
+   <article><div><h3>0.13.0</h3><span class="tag">2026-12-16</span></div><ul class="list">
+    <li>Change many plan or board items from one file, in one step.</li>
+    <li>Link suggestions for plan parts, and a check for links that may be out of date.</li>
+    <li>C++ and Swift function calls are now traced.</li>
+    <li>VS Code extension and live page: more settings and many fixes.</li>
+    <li>Faster and safer on big repos and with several commands writing at once.</li>
+   </ul></article>
+   <article><div><h3>0.12.0</h3><span class="tag">2026-12-08</span></div><ul class="list">
+    <li>Built but not published. These came out with 0.13.0.</li>
+    <li>VS Code extension: the map, your board and plan problems in the editor.</li>
+    <li>Rename a function and its calls with <code>c4mp edit rename</code>.</li>
+    <li>Language packs, with new ones for Go, Java and Ruby.</li>
+    <li>Export the map, plan or board to a file.</li>
+   </ul></article>
+   <article><div><h3>0.11.0</h3><span class="tag">2026-11-26</span></div><ul class="list">
+    <li>The product is now named C4MP (was C4PM).</li>
+    <li>The license is now Apache-2.0.</li>
+    <li><code>c4mp migrate</code> moves an old project folder to the new name.</li>
+   </ul></article>
+   <article><div><h3>0.10.1</h3><span class="tag">2026-11-25</span></div><ul class="list">
+    <li>Show the live page link again. Install now finds older copies of the program. Fixes for install.</li>
+   </ul></article>
+   <article><div><h3>0.10.0</h3><span class="tag">2026-11-25</span></div><ul class="list">
+    <li>Live map in your browser that reloads when the plan, board or code changes.</li>
+    <li>Edit the layout and the board on that page.</li>
+    <li>Download a copy of the page, with or without source code.</li>
+    <li>Read JSON, Markdown and plan files by their sections.</li>
+   </ul></article>
+   <article><div><h3>0.9.1</h3><span class="tag">2026-11-19</span></div><ul class="list">
+    <li>Downloads for macOS (Apple Silicon and Intel) and Linux, with checksums.</li>
+    <li>One-line install script.</li>
+    <li>Arrows between files inside a box on the map.</li>
+   </ul></article>
+   <article><div><h3>0.9.0</h3><span class="tag">2026-11-18</span></div><ul class="list">
+    <li>Simulations: play a flow step by step on the map, with a sequence diagram.</li>
+    <li>The system context level, with people and outside systems.</li>
+    <li>Move and resize frames on the map, and auto arrange.</li>
+    <li>Checks for code that goes against your layer order.</li>
+    <li>The map keeps your view when you reload.</li>
+   </ul></article>
+   <article><div><h3>0.8.2</h3><span class="tag">2026-11-10</span></div><ul class="list">
+    <li>Much faster queries on a repo that has not changed.</li>
+    <li>Edit a function, class or test by its name.</li>
+   </ul></article>
+   <article><div><h3>0.8.1</h3><span class="tag">2026-11-10</span></div><ul class="list">
+    <li>Fixes: people and outside systems are drawn in the right place on the map.</li>
+   </ul></article>
+   <article><div><h3>0.8.0</h3><span class="tag">2026-11-09</span></div><ul class="list">
+    <li>Storage view: your data stores, records and fields.</li>
+    <li>Wireframes for screens in the input/output view.</li>
+    <li>Git hooks use much less memory and time.</li>
+   </ul></article>
+   <article><div><h3>0.7.1</h3><span class="tag">2026-11-06</span></div><ul class="list">
+    <li>Tests are linked to the parts of the plan they test.</li>
+    <li>Move or rename a plan part and every reference to it.</li>
+    <li>Group components in layers on the map.</li>
+   </ul></article>
+   <article><div><h3>0.7.0</h3><span class="tag">2026-11-02</span></div><ul class="list">
+    <li>Commands, API routes and MCP tools in the input/output view.</li>
+    <li>Read database tables from SQL migrations.</li>
+   </ul></article>
+   <article><div><h3>0.6.0</h3><span class="tag">2026-11-01</span></div><ul class="list">
+    <li>Input/output view: screens, their parts and how you move between them.</li>
+    <li>Data stores, records and fields in the plan.</li>
+    <li>Settings popup and resizable side panels.</li>
+   </ul></article>
+   <article><div><h3>0.5.3</h3><span class="tag">2026-10-25</span></div><ul class="list">
+    <li>Install and uninstall commands. A written plan standard.</li>
+   </ul></article>
+   <article><div><h3>0.5.2</h3><span class="tag">2026-10-25</span></div><ul class="list">
+    <li>Single-file program, no Node needed.</li>
+    <li>Read Rust, C#, PHP and C++.</li>
+    <li>See what a function calls and who calls it. Text search.</li>
+    <li>Board dashboard.</li>
+   </ul></article>
+   <article><div><h3>0.5.1</h3><span class="tag">2026-10-24</span></div><ul class="list">
+    <li>Board items have a description, documents and size. New kinds: decision and question.</li>
+   </ul></article>
+   <article><div><h3>0.5.0</h3><span class="tag">2026-10-23</span></div><ul class="list">
+    <li>Tools for AI agents, over the command line and MCP.</li>
+    <li>Task boards linked to the plan, as Kanban or list.</li>
+    <li>Commands to edit the plan and the board.</li>
+   </ul></article>
+   <article><div><h3>0.4.0</h3><span class="tag">2026-10-17</span></div><ul class="list">
+    <li>Every map box shows where it comes from.</li>
+    <li>A new tree layout and a built-in guide.</li>
+   </ul></article>
+   <article><div><h3>0.3.0</h3><span class="tag">2026-10-12</span></div><ul class="list">
+    <li>Side panels: a tree with a files tab, and details for the selected box.</li>
+    <li>A layout for narrow screens.</li>
+   </ul></article>
+   <article><div><h3>0.2.0</h3><span class="tag">2026-10-11</span></div><ul class="list">
+    <li>Scan TypeScript, JavaScript and Python code, and compare two scans.</li>
+    <li>Plan files checked against the code.</li>
+    <li>A zoomable map page. History per git commit.</li>
+   </ul></article>
+   <article><div><h3>0.1.0</h3><span class="tag">2026-09-29</span></div><ul class="list">
+    <li>Start of the project. Not released.</li>
+   </ul></article>
+  </div></div>
+  <p class="rel-more"><a href="https://github.com/tgsoon2002/c4mp/blob/main/CHANGELOG.md">Full changelog</a></p>
  </div></section>
 
  <section class="band"><div class="wrap">

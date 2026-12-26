@@ -140,8 +140,10 @@ pre{margin:0;background:#0b141b;border:1px solid var(--line);border-radius:6px;p
 .list{padding-left:20px;margin:12px 0 0}
 .list li{margin-bottom:8px;color:var(--soft)}
 .list li::marker{color:var(--ember)}
-.road{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:22px}
-@media(max-width:900px){.road{grid-template-columns:minmax(0,1fr)}}
+.road{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}
+@media(max-width:1100px){.road{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.road{grid-template-columns:minmax(0,1fr)}}
+.road .list li small{display:block;font-size:13px;color:var(--mute)}
 .road .panel{padding:22px}
 .road .tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:4px;margin-bottom:10px;border:1px solid var(--line);color:var(--mute)}
 .road .now .tag{border-color:var(--ember);color:var(--ember)}
@@ -287,16 +289,19 @@ scoop install c4mp</code></pre></div></div>
     <li>C4MP Lite: a new layout for phone and desktop, and a branch list.</li>
     <li>Two board items with the same id after a merge are found, and one command renumbers them.</li>
    </ul></div>
+   <div class="panel now"><span class="tag">In progress</span><h3>Working on now</h3><ul class="list">
+    <li>Report a bug from the app: a prefilled GitHub issue, nothing is sent by itself.<small>Built, in review.</small></li>
+    <li>Shell scripts as a language pack.<small>First part built, in review.</small></li>
+    <li>Speed: faster scan and a faster map for big repos.<small>Some gains shipped; more being measured.</small></li>
+    <li>Language packs: each language as an add-on you can install.<small>Mostly done; publishing the packs is next.</small></li>
+    <li>A move command: move a file and fix imports and plan links.<small>Design written.</small></li>
+   </ul></div>
    <div class="panel"><span class="tag">Next</span><h3>Next</h3><ul class="list">
-    <li>Report a bug from the app: a prefilled GitHub issue, nothing is sent by itself.</li>
-    <li>Speed: faster scan and a faster map for big repos.</li>
-    <li>Language packs: each language as an add-on you can install.</li>
-    <li>C4MP Lite with a full code scan in the browser.</li>
     <li>The VS Code extension on Open VSX, for Cursor, Windsurf and VSCodium.</li>
-    <li>A move command: move a file and fix imports and plan links.</li>
-    <li>Language packs for Shell scripts and Terraform (HCL) files.</li>
-    <li>A Deployment view: your servers and databases, and which container runs where.</li>
+    <li>A Deployment view: your servers and databases, and which container runs where.<small>Design written.</small></li>
     <li>A Release view: past and planned releases, read from your changelog and release board.</li>
+    <li>Terraform (HCL) files as a language pack.</li>
+    <li>C4MP Lite with a full code scan in the browser.</li>
    </ul></div>
    <div class="panel"><span class="tag">Later</span><h3>Later</h3><ul class="list">
     <li>A hosted version for teams.</li>

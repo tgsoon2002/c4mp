@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C4MP docs: install, first map, AI agents and FAQ</title>
+<meta name="description" content="How to install C4MP, draw the first map of your code, check it against your plan, run the board and connect your AI agent. With a FAQ.">
+<link rel="canonical" href="https://tgsoon2002.github.io/c4mp/docs/">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="../assets/favicon.ico">
+<meta property="og:type" content="article">
+<meta property="og:title" content="C4MP docs">
+<meta property="og:description" content="Install C4MP, draw your first map, and connect your AI agent. With a FAQ.">
+<meta property="og:image" content="https://tgsoon2002.github.io/c4mp/assets/social-preview.png">
+<meta property="og:url" content="https://tgsoon2002.github.io/c4mp/docs/">
+<meta property="og:site_name" content="C4MP">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"C4MP docs","description":"How to install C4MP, draw the first map of your code, check it against your plan, run the board and connect your AI agent. With a FAQ.","url":"https://tgsoon2002.github.io/c4mp/docs/","mainEntityOfPage":"https://tgsoon2002.github.io/c4mp/docs/","image":"https://tgsoon2002.github.io/c4mp/assets/social-preview.png","inLanguage":"en","datePublished":"2026-12-27","dateModified":"2026-12-27","author":{"@type":"Organization","name":"C4MP","url":"https://github.com/tgsoon2002/c4mp"},"publisher":{"@type":"Organization","name":"C4MP","url":"https://tgsoon2002.github.io/c4mp/"}},{"@type":"FAQPage","url":"https://tgsoon2002.github.io/c4mp/docs/#faq","mainEntity":[{"@type":"Question","name":"What is C4MP?","acceptedAnswer":{"@type":"Answer","text":"C4MP is a free, open-source tool that draws a C4 architecture map of your code. It keeps your plan, your code and your task board in one place and checks them against each other, so you and your AI agents work from the same map."}},{"@type":"Question","name":"What does the name C4MP stand for?","acceptedAnswer":{"@type":"Answer","text":"The 4 is the four zoom levels of the C4 model: system, containers, components and code. C, M and P are Crew, Map and Plan. You can read it as “camp”: your crew, your map and your plan in one camp."}},{"@type":"Question","name":"Is C4MP the same as C4PM?","acceptedAnswer":{"@type":"Answer","text":"Yes. C4PM is the old name. The old command c4pm still works, and c4mp migrate moves an old .c4pm folder to .c4mp."}},{"@type":"Question","name":"Is C4MP free?","acceptedAnswer":{"@type":"Answer","text":"Yes. C4MP is free and open source under the Apache License 2.0. The name and the logo are trademarks, so a fork needs its own name."}},{"@type":"Question","name":"Does C4MP upload my code?","acceptedAnswer":{"@type":"Answer","text":"No. C4MP reads your code on your computer and serves the map at 127.0.0.1, an address only your own computer can open. It goes online for two things: to look for or download a new C4MP version, and to download a language pack you add from npm. Neither sends your code. The version check runs at most once a day, when you run c4mp --version in a terminal, and C4MP_NO_UPDATE_CHECK=1 turns it off. If you connect an AI agent, that agent follows its own rules about the code it reads."}},{"@type":"Question","name":"Does C4MP change my source code?","acceptedAnswer":{"@type":"Answer","text":"Only when you ask it to. By itself it writes in two folders, .c4mp/ and C4MP/. Your source changes only through the c4mp edit commands."}},{"@type":"Question","name":"Which AI agents work with C4MP?","acceptedAnswer":{"@type":"Answer","text":"Any agent that can use an MCP server, such as Claude Code, Codex, Cursor, Windsurf, GitHub Copilot, Gemini CLI and Cline. You can use C4MP without an AI agent too."}},{"@type":"Question","name":"Which programming languages does C4MP read?","acceptedAnswer":{"@type":"Answer","text":"TypeScript, JavaScript, Python, Rust, C#, PHP, C++ and Swift are built in. Go, Java, Ruby and C need a language pack, which you build from the C4MP repository for now."}},{"@type":"Question","name":"Can I look at a map without installing anything?","acceptedAnswer":{"@type":"Answer","text":"Yes. Open the live demo, or type a GitHub repository that has a .c4mp folder into C4MP Lite. Both run in your browser."}},{"@type":"Question","name":"Do I need to know the C4 model first?","acceptedAnswer":{"@type":"Answer","text":"No. Think of a street map with four zoom levels. The first level shows the whole system and the last one shows single functions. c4mp plan generate makes a first draft from your folders, and you improve it from there."}},{"@type":"Question","name":"What is the difference between C4MP and a diagram tool?","acceptedAnswer":{"@type":"Answer","text":"A drawing tool shows what someone drew. C4MP reads the code itself, then compares it with the plan you wrote. When the two stop matching, c4mp check tells you where."}},{"@type":"Question","name":"How do I update or remove C4MP?","acceptedAnswer":{"@type":"Answer","text":"Run c4mp update, or brew upgrade c4mp or scoop update c4mp if you installed it that way. To remove a copy from the install script, run c4mp uninstall. With Homebrew or Scoop, use their own uninstall command."}}]}]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../learn/learn.css">
+<style>
+html{scroll-padding-top:80px}
+.toc{margin:0 0 20px}
+.toc h2{font-size:18px;margin:0 0 8px}
+.toc ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 18px}
+.toc a{display:block;padding:7px 0}
+.prose h3{font-size:19px;margin:24px 0 4px}
+.prose h2{border-top:1px solid var(--line);padding-top:26px}
+.prose h2:first-child{border-top:0;padding-top:0}
+.prose dt{margin-top:12px}
+.prose dd{margin:2px 0 0;color:var(--soft);max-width:72ch}
+.prose dt code{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+ <a class="logo" href="../"><img src="../assets/c4mp-logo-dark@2x.png" alt="C4MP home" width="744" height="256"></a>
+ <nav aria-label="Site"><a href="../">Home</a><a href="./" aria-current="page">Docs</a><a href="../lite/">Lite</a><a href="../learn/">Learn</a></nav>
+</div></header>
+
+<main class="wrap post">
+ <section class="intro">
+  <div class="kicker"><i></i>Docs · C4MP 0.14.0</div>
+  <h1>C4MP docs</h1>
+  <p>C4MP is a free, open-source C4 architecture map of your code. It keeps the plan, the code and the task board in one place and checks them against each other, for you and your AI agents. This page takes you from install to your first check, then answers common questions.</p>
+ </section>
+
+ <nav class="panel toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#install">Install</a></li><li><a href="#first-map">Draw your first map</a></li><li><a href="#plan-and-check">Write a plan and check it</a></li><li><a href="#board">Use the board</a></li><li><a href="#ai-agents">Connect your AI agent</a></li><li><a href="#everyday-commands">Everyday commands</a></li><li><a href="#languages">Languages</a></li><li><a href="#vs-code">VS Code</a></li><li><a href="#lite">C4MP Lite</a></li><li><a href="#files">Files C4MP makes</a></li><li><a href="#faq">FAQ</a></li><li><a href="#help">Get help</a></li></ul></nav>
+
+ <article class="panel prose">
+  <h2 id="install">Install</h2>
+  <p>Pick one. You get the command <code>c4mp</code>. These downloads don't need Node.</p>
+  <h3>macOS or Linux with Homebrew</h3>
+<pre><code>brew install tgsoon2002/c4mp/c4mp</code></pre>
+  <h3>macOS or Linux with the install script</h3>
+<pre><code>curl -fsSL https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.sh | sh</code></pre>
+  <p>It works on Apple and Intel Macs, and on 64-bit Intel or AMD Linux.</p>
+  <h3>Windows with PowerShell</h3>
+<pre><code>irm https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.ps1 | iex</code></pre>
+  <h3>Windows with Scoop</h3>
+<pre><code>scoop bucket add c4mp https://github.com/tgsoon2002/scoop-c4mp
+scoop install c4mp</code></pre>
+  <p>Then open a new terminal and run <code>c4mp --version</code>. If you see a version number, you're ready.</p>
+
+  <h2 id="first-map">Draw your first map</h2>
+  <p>Go to the folder of any project and run two commands.</p>
+<pre><code>c4mp init
+c4mp serve</code></pre>
+  <p><code>c4mp init</code> makes a small <code>.c4mp</code> folder for the settings and the plan. <code>c4mp serve</code> reads your code and opens the map in your browser. The map updates by itself when your code, plan or board changes. Press Ctrl+C in the terminal to stop it.</p>
+  <p>On the map, scroll to zoom, drag to move, and double-click a box to go inside it. You go from the whole system down to single functions.</p>
+  <p>If you lose the link, <code>c4mp serve --link</code> prints it again.</p>
+
+  <h2 id="plan-and-check">Write a plan and check it</h2>
+  <p>The plan says how the system should look. It's a set of plain text files, ending in <code>.c4</code>, that live next to your code in git. Let C4MP write the first draft:</p>
+<pre><code>c4mp plan generate</code></pre>
+  <p>Read the draft and fix the names and descriptions. Then ask C4MP to compare the plan with the real code:</p>
+<pre><code>c4mp check</code></pre>
+  <p>The check lists the places where the two don't match, for example:</p>
+  <ul>
+   <li>a part marked done that has no code</li>
+   <li>code that nobody planned</li>
+   <li>a function marked done that is still an empty stub</li>
+   <li>a call that goes the wrong way through your layers</li>
+  </ul>
+  <p>This is how you see <b>drift</b>, the slow change that makes the code different from what the team agreed. Run the check after each piece of work, or in your build.</p>
+  <p>The full plan format is built in: <code>c4mp guide c4</code>.</p>
+
+  <h2 id="board">Use the board</h2>
+  <p>The board holds tasks, features, issues, bugs, decisions and questions. Each item can point to the part of the map it belongs to, so you see where the work lands. You can view it as a timeline, a kanban board, a list or a dashboard.</p>
+<pre><code>c4mp board list
+c4mp board show b12</code></pre>
+  <p>The board is one file in your repository, so it moves with your branches and your reviews. More: <code>c4mp guide board</code>.</p>
+
+  <h2 id="ai-agents">Connect your AI agent</h2>
+  <p>C4MP has an MCP server. MCP is a common way to give an AI agent new tools. Add this to the MCP settings of your agent:</p>
+<pre><code>{
+  "mcpServers": {
+    "c4mp": {
+      "command": "c4mp",
+      "args": ["mcp", "--repo", "."]
+    }
+  }
+}</code></pre>
+  <p>Your agent can now find code, follow calls, read the plan and run the check. These tools only read, except two that save simulations, and those write only when the agent confirms the change.</p>
+  <p>You can also give the agent the C4MP rules as a file. The first line makes a skill for Claude Code. The second makes an <code>AGENTS.md</code> for other agents.</p>
+<pre><code>c4mp guide ai --skill --out .claude/skills/c4mp/SKILL.md
+c4mp guide ai --skill --format agents --out AGENTS.md</code></pre>
+  <p>If you already have an <code>AGENTS.md</code>, leave out <code>--out</code> and copy the text in yourself. C4MP won't replace a file that is different.</p>
+
+  <h2 id="everyday-commands">Everyday commands</h2>
+  <dl>
+   <dt><code>c4mp find login</code></dt><dd>Find functions, classes and files by name.</dd>
+   <dt><code>c4mp search "some text"</code></dt><dd>Find a text inside your files.</dd>
+   <dt><code>c4mp show src/login.ts#checkUser</code></dt><dd>Print one function.</dd>
+   <dt><code>c4mp outline src/login.ts</code></dt><dd>List what is in a file.</dd>
+   <dt><code>c4mp callers checkUser</code></dt><dd>Show who calls a function.</dd>
+   <dt><code>c4mp refs checkUser</code></dt><dd>Show every place a name is used.</dd>
+   <dt><code>c4mp edit rename src/login.ts#checkUser verifyUser</code></dt><dd>Show what a rename would change. Add <code>--yes</code> to do it.</dd>
+   <dt><code>c4mp check</code></dt><dd>Compare the plan with the code.</dd>
+  </dl>
+  <p>For everything else, run <code>c4mp --help</code> or read the <a href="https://github.com/tgsoon2002/c4mp/blob/main/guide/ai.md">full command guide</a>.</p>
+
+  <h2 id="languages">Languages</h2>
+  <p>TypeScript and JavaScript are read by default. Python, Rust, C#, PHP, C++ and Swift are built in too, and you name the ones you use:</p>
+<pre><code>c4mp serve --lang typescript,python</code></pre>
+  <p>To set it once for the whole project, list them under <code>languages</code> in <code>.c4mp/config.json</code>.</p>
+  <p>Go, Java, Ruby and C need a language pack. The packs aren't on npm yet, so for now you <a href="https://github.com/tgsoon2002/c4mp#languages">build them from the repository</a>. A pack is code that runs on your computer, so add only packs you trust.</p>
+
+  <h2 id="vs-code">VS Code</h2>
+  <p>The extension puts the map, the board and the check results inside VS Code. Install the <code>c4mp</code> program first, version 0.12.0 or newer. Then search for <b>C4MP</b> in the Extensions view, or run:</p>
+<pre><code>code --install-extension tgsoon2002.c4mp</code></pre>
+  <p>It's on the <a href="https://marketplace.visualstudio.com/items?itemName=tgsoon2002.c4mp">Visual Studio Marketplace</a>.</p>
+
+  <h2 id="lite">C4MP Lite</h2>
+  <p><a href="../lite/">C4MP Lite</a> shows the plan and the board of a GitHub repository in your browser, on a phone too. Type <code>owner/repo</code> and press Open. The repository needs a <code>.c4mp</code> folder.</p>
+  <p>Lite only reads, and it doesn't scan code, so the function level is missing. Public repositories need no sign-in. For a private one you make a read-only GitHub token. Lite keeps it in your browser and sends it only to GitHub. <b>Forget token</b> removes it.</p>
+
+  <h2 id="files">Files C4MP makes</h2>
+  <ul>
+   <li><b>Commit these:</b> the plan, the board, the simulations and the settings, all inside <code>.c4mp/</code>. They are your work.</li>
+   <li><b>Safe to make again:</b> the <code>data/</code> and <code>history/</code> folders inside <code>.c4mp/</code>, and the map page in <code>C4MP/</code>.</li>
+  </ul>
+  <p>To send someone a copy of the map without your source code in it, run <code>c4mp view --no-source --out map.html</code>.</p>
+
+  <h2 id="faq">FAQ</h2>
+  <h3 id="what-is-c4mp">What is C4MP?</h3>
+  <p>C4MP is a free, open-source tool that draws a C4 architecture map of your code. It keeps your plan, your code and your task board in one place and checks them against each other, so you and your AI agents work from the same map.</p>
+  <h3 id="what-does-the-name-c4mp-stand-for">What does the name C4MP stand for?</h3>
+  <p>The 4 is the four zoom levels of the C4 model: system, containers, components and code. C, M and P are Crew, Map and Plan. You can read it as “camp”: your crew, your map and your plan in one camp.</p>
+  <h3 id="is-c4mp-the-same-as-c4pm">Is C4MP the same as C4PM?</h3>
+  <p>Yes. C4PM is the old name. The old command <code>c4pm</code> still works, and <code>c4mp migrate</code> moves an old <code>.c4pm</code> folder to <code>.c4mp</code>.</p>
+  <h3 id="is-c4mp-free">Is C4MP free?</h3>
+  <p>Yes. C4MP is free and open source under the Apache License 2.0. The name and the logo are trademarks, so a fork needs its own name.</p>
+  <h3 id="does-c4mp-upload-my-code">Does C4MP upload my code?</h3>
+  <p>No. C4MP reads your code on your computer and serves the map at <code>127.0.0.1</code>, an address only your own computer can open. It goes online for two things: to look for or download a new C4MP version, and to download a language pack you add from npm. Neither sends your code. The version check runs at most once a day, when you run <code>c4mp --version</code> in a terminal, and <code>C4MP_NO_UPDATE_CHECK=1</code> turns it off. If you connect an AI agent, that agent follows its own rules about the code it reads.</p>
+  <h3 id="does-c4mp-change-my-source-code">Does C4MP change my source code?</h3>
+  <p>Only when you ask it to. By itself it writes in two folders, <code>.c4mp/</code> and <code>C4MP/</code>. Your source changes only through the <code>c4mp edit</code> commands.</p>
+  <h3 id="which-ai-agents-work-with-c4mp">Which AI agents work with C4MP?</h3>
+  <p>Any agent that can use an MCP server, such as Claude Code, Codex, Cursor, Windsurf, GitHub Copilot, Gemini CLI and Cline. You can use C4MP without an AI agent too.</p>
+  <h3 id="which-programming-languages-does-c4mp-read">Which programming languages does C4MP read?</h3>
+  <p>TypeScript, JavaScript, Python, Rust, C#, PHP, C++ and Swift are built in. Go, Java, Ruby and C need a language pack, which you build from the C4MP repository for now.</p>
+  <h3 id="can-i-look-at-a-map-without-installing-anything">Can I look at a map without installing anything?</h3>
+  <p>Yes. Open the <a href="../demo/">live demo</a>, or type a GitHub repository that has a <code>.c4mp</code> folder into <a href="../lite/">C4MP Lite</a>. Both run in your browser.</p>
+  <h3 id="do-i-need-to-know-the-c4-model-first">Do I need to know the C4 model first?</h3>
+  <p>No. Think of a street map with four zoom levels. The first level shows the whole system and the last one shows single functions. <code>c4mp plan generate</code> makes a first draft from your folders, and you improve it from there.</p>
+  <h3 id="what-is-the-difference-between-c4mp-and-a-diagram-tool">What is the difference between C4MP and a diagram tool?</h3>
+  <p>A drawing tool shows what someone drew. C4MP reads the code itself, then compares it with the plan you wrote. When the two stop matching, <code>c4mp check</code> tells you where.</p>
+  <h3 id="how-do-i-update-or-remove-c4mp">How do I update or remove C4MP?</h3>
+  <p>Run <code>c4mp update</code>, or <code>brew upgrade c4mp</code> or <code>scoop update c4mp</code> if you installed it that way. To remove a copy from the install script, run <code>c4mp uninstall</code>. With Homebrew or Scoop, use their own uninstall command.</p>
+
+  <h2 id="help">Get help</h2>
+  <ul>
+   <li><b>A question or a bug:</b> <a href="https://github.com/tgsoon2002/c4mp/issues">open an issue on GitHub</a>.</li>
+   <li><b>A security problem:</b> report it privately, as the <a href="https://github.com/tgsoon2002/c4mp/blob/main/SECURITY.md">security policy</a> says.</li>
+   <li><b>What changed in each version:</b> the <a href="https://github.com/tgsoon2002/c4mp/blob/main/CHANGELOG.md">changelog</a>.</li>
+   <li><b>The source code:</b> <a href="https://github.com/tgsoon2002/c4mp">tgsoon2002/c4mp on GitHub</a>.</li>
+  </ul>
+  <p class="credits">Written for C4MP 0.14.0. Last updated Dec 27, 2026.</p>
+ </article>
+</main>
+
+<footer><div class="wrap"><span>C4MP 0.14.0</span><span><a href="../">Home</a> · <a href="./">Docs</a> · <a href="../lite/">Lite</a> · <a href="../learn/">Learn</a></span></div></footer>
+</body>
+</html>

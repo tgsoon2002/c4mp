@@ -1,7 +1,7 @@
 {
   "name": "c4mp",
-  "displayName": "C4MP",
-  "description": "C4MP plan, board and code map inside VS Code.",
+  "displayName": "C4MP: C4 Architecture Map and Task Board",
+  "description": "A C4 architecture map of your code, with your plan and task board, inside VS Code. See where the code drifts from the plan, and share the same map with your AI agent.",
   "publisher": "tgsoon2002",
   "version": "0.14.0",
   "license": "Apache-2.0",

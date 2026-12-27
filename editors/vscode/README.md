@@ -1,6 +1,8 @@
 # C4MP for VS Code
 
-Shows your C4MP plan, board and code map inside VS Code. It runs the `c4mp` program you already have installed.
+C4MP is a free, open-source C4 architecture map of your code. This extension shows the map, your plan and your task board inside VS Code, and marks where the code drifts from the plan. It runs the `c4mp` program you already have installed.
+
+[Website](https://tgsoon2002.github.io/c4mp/) · [Live demo](https://tgsoon2002.github.io/c4mp/demo/) · [Source on GitHub](https://github.com/tgsoon2002/c4mp)
 
 Version 0.14.0. License: Apache-2.0.
 

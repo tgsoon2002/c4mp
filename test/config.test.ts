@@ -373,6 +373,44 @@ describe('config', () => {
     });
   });
 
+  describe('releases key (b1373)', () => {
+    const writeFile = (releases: unknown) => fs.writeFileSync(path.join(tempDir, CONFIG_FILE), JSON.stringify({ releases }));
+    const target = { id: 'tap', kind: 'homebrew-tap', where: 'me/tap' };
+
+    it('is absent by default', () => {
+      expect('releases' in loadConfig(tempDir)).toBe(false);
+    });
+
+    it.each([
+      [{}],
+      [{ notes: null }],
+      [{ notes: 'Project/CHANGELOG.md', board: 'releases', tagPattern: 'v{version}', url: 'https://github.com/me/repo/releases/tag/{tag}',
+        targets: [target, { id: 'npm', kind: 'npm', where: '@me/pkg', label: 'npm' }] }],
+    ])('loads %j as written', (releases) => {
+      writeFile(releases);
+      expect(loadConfig(tempDir).releases).toEqual(releases);
+    });
+
+    it.each([
+      [true, 'releases must be an object with keys notes, board, tagPattern, url, targets, got true'],
+      [{ note: 'x' }, 'releases: unknown key "note" (valid: notes, board, tagPattern, url, targets)'],
+      [{ notes: 5 }, 'releases.notes must be a path inside the repo or null, got 5'],
+      [{ notes: '/etc/passwd' }, 'releases.notes must be a path inside the repo or null, got "/etc/passwd"'],
+      [{ notes: '../secret.md' }, 'releases.notes must be a path inside the repo or null, got "../secret.md"'],
+      [{ board: '' }, 'releases.board must be a non-empty string, got ""'],
+      [{ tagPattern: 'v1' }, 'releases.tagPattern must be a string holding {version}, got "v1"'],
+      [{ url: 'javascript:alert(1)' }, 'releases.url must be an http(s) address, got "javascript:alert(1)"'],
+      [{ targets: {} }, 'releases.targets must be an array, got {}'],
+      [{ targets: [{ id: 'a', kind: 'npm' }] }, 'releases.targets[0] must have non-empty strings id, kind and where (label optional)'],
+      [{ targets: [{ ...target, label: 1 }] }, 'releases.targets[0] must have non-empty strings id, kind and where (label optional)'],
+      [{ targets: [{ ...target, id: 'a b' }] }, 'releases.targets[0].id must have no space or "#", got "a b"'],
+      [{ targets: [target, target] }, 'releases.targets[1].id "tap" is used twice'],
+    ])('rejects releases %j naming the file', (releases, message) => {
+      writeFile(releases);
+      expect(() => loadConfig(tempDir)).toThrow(`.c4mprc.json: ${message}`);
+    });
+  });
+
   describe('bad values are refused naming the key (b540 stress inputs)', () => {
     const useInput = (text: string) => fs.writeFileSync(path.join(tempDir, CONFIG_FILE), text);
 
@@ -453,7 +491,7 @@ describe('config', () => {
         loadConfig(tempDir);
         expect(printed()).toBe(
           'warning: .c4mprc.json: unknown key "langauges" ignored, did you mean "languages"? ' +
-          '(valid: languages, ignore, store, sprint, failOn, architectureDir, viewOnCommit, fileOnlyExtensions, tests, layers, linkDrift)\n',
+          '(valid: languages, ignore, store, sprint, failOn, architectureDir, viewOnCommit, fileOnlyExtensions, tests, layers, linkDrift, releases)\n',
         );
       });
 

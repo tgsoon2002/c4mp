@@ -179,6 +179,7 @@
       title.appendChild(ver);
     }
     pop.appendChild(title);
+    if (window.C4PM_REPORT) window.C4PM_REPORT.addReportRow(pop);
     const segs = {};
     Object.keys(S.DEF).forEach(key => {
       const d = S.DEF[key];

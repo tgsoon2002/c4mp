@@ -34,6 +34,7 @@ export const SERVE_ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/export', needsToken: true, bodyLimit: 1 * KB, contentType: 'application/json', answer: 'json', navigation: false },
   { method: 'POST', path: '/api/layout', needsToken: true, bodyLimit: 2048 * KB, contentType: 'application/json', answer: 'json', navigation: false },
     { method: 'POST', path: '/api/board', needsToken: true, bodyLimit: 256 * KB, contentType: 'application/json', answer: 'json', navigation: false },
+    { method: 'POST', path: '/api/release-mark', needsToken: true, bodyLimit: 4 * KB, contentType: 'application/json', answer: 'json', navigation: false },
     { method: 'PUT', path: '/api/settings', needsToken: true, bodyLimit: 16 * KB, contentType: 'application/json', answer: 'json', navigation: false },
     { method: 'POST', path: '/api/shutdown', needsToken: true, bodyLimit: 0, contentType: null, answer: 'json', navigation: false },
   ];

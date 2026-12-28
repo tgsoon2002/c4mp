@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { createLiveModel, type LiveBuildReport, type LiveModelOptions, type PageBuild } from '../src/page/liveModel';
+import { marksStamp } from '../src/release/readLocal';
+import { createLiveModel,type LiveBuildReport, type LiveModelOptions, type PageBuild } from '../src/page/liveModel';
 import { pageData } from '../src/page/html';
 import { textStamp } from '../src/util/stamp';
 import { boardFileFor } from '../src/board/load';
@@ -26,7 +27,7 @@ const tmpDir = (prefix: string): string => {
 
 /** A fake page build: the model is `{ v }`, the plan text and the board text are given. */
 const fakeBuild = (v: string, plan = 'plan', board: string | null = 'board'): PageBuild =>
-  ({ model: { v } as unknown as ViewModel, inputs: { planTexts: new Map([['p.c4', plan]]), boardText: board } });
+  ({ model: { v } as unknown as ViewModel, inputs: { planTexts: new Map([['p.c4', plan]]), boardText: board, marksText: null } });
 
 /** The injected seams: `next` is what the next build gives (a function may throw), `fp` the fingerprint. */
 function harness(extra: Partial<LiveModelOptions> = {}) {
@@ -62,7 +63,7 @@ describe('createLiveModel (unit, fake timers)', () => {
     expect(s).toEqual({
       generation: 1,
       dataJson: JSON.stringify(pageData(fakeBuild('one').model)),
-      stamps: { plan: textStamp([['p.c4', 'plan']]), board: textStamp([['board', 'board']]) },
+      stamps: { plan: textStamp([['p.c4', 'plan']]), board: textStamp([['board', 'board']]), marks: marksStamp(null) },
       building: false,
       error: null,
     });
@@ -106,7 +107,7 @@ describe('createLiveModel (unit, fake timers)', () => {
     change(['board.json']);
     jest.runOnlyPendingTimers();
     expect(live.current().generation).toBe(2);
-    expect(live.current().stamps).toEqual({ plan: before.plan, board: textStamp([['board', 'board  ']]) });
+    expect(live.current().stamps).toEqual({ plan: before.plan, board: textStamp([['board', 'board  ']]), marks: before.marks });
     live.stop();
   });
 

@@ -6,6 +6,19 @@ Newest version first. Dates are release dates (YYYY-MM-DD).
 Versions 0.1.0 to 0.8.1 were written down afterwards (2026-11-10) from the roadmap, the git history and the board.
 They list the main points of each version, not every change.
 
+## 0.15.0 (2026-12-27)
+
+### Added
+- Release view (b1373: b1413, b1400-b1412): what was released, what is planned and what is ready on the current branch but not released. `c4mp release list` and `release show <version|next|b<id>>` (`--json`), `release mark <release> <item|target:<id>> <in|skip|clear>` (dry run unless `--yes`; one line in `plan/release-marks.txt`), MCP tool `release_list`, and a **Releases** tab in the board drawer of `serve`, `view`, C4MP Lite (read on the first open, at most 3 GitHub requests) and VS Code; `serve` marks items in or skip from the page. Reads the release notes file (Keep a Changelog headings and variants), the `releases` board, git tags and the branch; config key `releases` (`notes`, `board`, `tagPattern`, `url`, `targets`). See `c4mp guide ai`, "Releases".
+- Bug reports (Phase 33, b770-b777): `c4mp bug-report [--out <file>] [--json] [--issue]` prints a report the person reads before sharing (c4mp version, Node, OS, the last internal error with a redacted stack, config key names, repo counts; no source text, no paths outside the repo, no env values; tokens, emails and URL passwords it recognises are removed. The error message and stack can still name a file of the repo, and a secret written inside an error message is not always caught, so read the report before you share it) and saves it as `reports/<date>-<n>.md` in the project data folder; `--issue` adds a prefilled GitHub issue link that the person opens (c4mp sends nothing, opens nothing). An internal error now ends with `c4mp <version>: internal error: ...` and is kept in `data/last-error.json`. The map page shows `c4mp <version>` in settings and a Report a problem row (text first, Copy, Download .txt, no network). MCP gets the read-only tool `bug_report`, and MCP failures start with `c4mp <version>:` / carry `version`. New "Reporting a problem" in `c4mp guide ai` and "If something goes wrong" in the README.
+- Shell language pack `@c4mp/lang-shell`, part 1 (`packs/shell`, not on npm yet: `c4mp languages add path:<folder>`) (b1370): `.sh` and `.bash` files with the real bash grammar (tree-sitter-bash). `outline` lists functions (with those nested inside them) and top-level variables; `source x` and `. x` lines are imports, resolved to a file of the repo when the path is literal or built from the script's own folder, and left unresolved when it is computed. Not read yet: calls between functions (`calls`, `callers`), scripts without the `.sh`/`.bash` extension, `.zsh`, `.ksh`, `.bats`.
+
+### Changed
+- C4MP Lite saves no tokens (b1336): a pasted token lives in the page's memory for the visit only; a token an older Lite kept in the browser is deleted on first load. Paste one or more tokens (each shows its GitHub login), pick a repo from the merged list of what they reach (newest push first), filter it as you type, or search GitHub with Enter or "Search GitHub"; a repo without a plan says "no plan here". While a token is held the page does not reload by itself: a newer commit is offered by a button. A view in its own window holds no token.
+
+### Fixed
+- C4MP Lite: a plan kept on the device that was read with a token is shown only after GitHub confirms the current token can read the repo (one request). Before, anyone on the same computer who typed any well-formed token saw the kept copy of a private repo (b1336, b1331).
+
 ## 0.14.0 (2026-12-26)
 
 ### Docs

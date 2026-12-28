@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { buildTools } from '../src/mcp/tools';
+import { ISSUES_URL } from '../src/constants';
 import { requireProject } from '../src/outputs';
 import { boardFileFor } from '../src/board/load';
 import { loadQueryContext } from '../src/query/context';
@@ -32,10 +33,10 @@ function cliJson(args: string[], repo: string): string {
 }
 
 describe('tool registry', () => {
-  it('lists find, search, show, plan_show, outline, deps, calls, callers, refs, view_path, check, status, plan_suggest_links, sim_list, sim_show, sim_apply, sim_remove with the required properties', () => {
+  it('lists find, search, show, plan_show, outline, deps, calls, callers, refs, view_path, bug_report, check, status, plan_suggest_links, sim_list, sim_show, sim_apply, sim_remove with the required properties', () => {
     const tools = buildTools(fixture('sample'), {});
     expect(tools.map((t) => t.name)).toEqual([
-      'find', 'search', 'show', 'plan_show', 'outline', 'deps', 'calls', 'callers', 'refs', 'view_path', 'check', 'status', 'plan_suggest_links',
+      'find', 'search', 'show', 'plan_show', 'outline', 'deps', 'calls', 'callers', 'refs', 'view_path', 'bug_report', 'check', 'status', 'release_list', 'plan_suggest_links',
       'sim_list', 'sim_show', 'sim_apply', 'sim_remove',
     ]);
     const schema = (n: string): any => tools.find((t) => t.name === n)!.inputSchema;
@@ -507,10 +508,19 @@ describe('QueryError mapping', () => {
     const r = await call(tools, 'deps', { id: 'nope' });
     expect(r.isError).toBe(true);
     const body = JSON.parse(r.content[0].text);
-    expect(Object.keys(body)).toEqual(['error']);
+    expect(Object.keys(body)).toEqual(['error', 'version']);   // b775
     expect(body.error.code).toBe('not-found');
     expect(typeof body.error.message).toBe('string');
     expect(Array.isArray(body.error.candidates)).toBe(true);
+  }, 120000);
+
+  // b775: the version rides next to `error`; errorJson itself (the CLI's --json contract) is unchanged
+  it('a tool failure carries the version next to error', async () => {
+    const r = await call(tools, 'show', { target: 'no/such/file.ts' });
+    expect(r.isError).toBe(true);
+    const body = JSON.parse(r.content[0].text);
+    expect(Object.keys(body)).toEqual(['error', 'version']);
+    expect(body.version).toMatch(/^\d+\.\d+\.\d+/);
   }, 120000);
 
   it.each([
@@ -530,6 +540,7 @@ describe('QueryError mapping', () => {
     expect(bad.isError).toBe(true);
     expect(JSON.parse(bad.content[0].text)).toEqual({
       error: { code: 'invalid', message: 'ext must be an array of extensions, e.g. [".ts"]' },
+      version: expect.stringMatching(/^\d+\.\d+\.\d+/),   // b775
     });
     const all = await call(tools, 'search', { query: 'name' });
     expect(JSON.parse(all.content[0].text).results.some((h: { file: string }) => h.file.endsWith('.json'))).toBe(true);
@@ -552,5 +563,22 @@ describe('QueryError mapping', () => {
     const r = await call(tools, 'show', { target: '../x' });
     expect(r.isError).toBe(true);
     expect(JSON.parse(r.content[0].text).error.code).toBe('out-of-repo');
+  }, 120000);
+});
+
+// b775 (Phase 33): the read-only bug_report tool.
+describe('bug_report', () => {
+  it('answers {report, markdown, issueUrl, note}; no path of the repo; sends and writes nothing', async () => {
+    const repo = copyFixture('sample');
+    const before = listing(repo);
+    const r = await call(buildTools(repo, {}), 'bug_report', {});
+    expect(r.isError).toBeUndefined();
+    const body = JSON.parse(r.content[0].text);
+    expect(Object.keys(body)).toEqual(['report', 'markdown', 'issueUrl', 'note']);
+    expect(body.report.version).toBe(JSON.parse(fs.readFileSync(path.join(fixture('..'), '..', 'package.json'), 'utf8')).version);
+    expect(body.markdown.startsWith('# c4mp bug report')).toBe(true);
+    expect(body.issueUrl.url.startsWith(ISSUES_URL)).toBe(true);
+    expect(r.content[0].text).not.toContain(repo);
+    expect(listing(repo)).toEqual(before);
   }, 120000);
 });

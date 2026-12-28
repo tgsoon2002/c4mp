@@ -179,7 +179,7 @@ describe('c4mp serve --stop (b1038)', () => {
 
 describe('POST /api/shutdown (b1038)', () => {
   function live(): LiveModel {
-    const s: LiveState = { generation: 1, dataJson: '{}', stamps: { plan: 'a', board: 'b' }, building: false, error: null };
+    const s: LiveState = { generation: 1, dataJson: '{}', stamps: { plan: 'a', board: 'b', marks: 'c' }, building: false, error: null };
     return { current: () => s, waitFor: async () => s, stop() {} };
   }
 

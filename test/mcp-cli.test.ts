@@ -38,9 +38,11 @@ describe('c4mp mcp', () => {
     ['show', { target: 'api/src/routes/orders.ts', max_lines: 3 }],
     ['deps', { id: 'api' }],
     ['view_path', {}],
+    ['bug_report', {}],
     ['check', {}],
     ['status', {}],
     ['sim_list', {}],
+    ['release_list', {}],
   ];
   const input =
     req(1, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '1' } }) +
@@ -55,7 +57,7 @@ describe('c4mp mcp', () => {
     const r = await runMcp(['--repo', repo], input, env);
     expect(r.code).toBe(0);
     const msgs = r.stdoutLines.map((l) => JSON.parse(l)); // throws if any stdout line is not JSON
-    expect(msgs.map((m) => m.id)).toEqual([1, 2, 10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(msgs.map((m) => m.id)).toEqual([1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
     expect(msgs[0].result.serverInfo.name).toBe('c4mp');   // b948: the server announces CMD_NAME
     const listed = msgs[1].result.tools.map((t: { name: string }) => t.name);
     expect(listed).toEqual(buildTools(repo, {}).map((t) => t.name));   // the whole registry (plan_show too: T26-11)

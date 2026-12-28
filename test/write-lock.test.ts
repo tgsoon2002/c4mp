@@ -173,6 +173,7 @@ describe('commandWritesProject', () => {
     expect(commandWritesProject(parsed('generate', ['--view <v>', '--yes'], ['--view', 'storage', '--yes']))).toBe(true);
     expect(commandWritesProject(parsed('apply-layout', ['--dry-run'], []))).toBe(true);
     expect(commandWritesProject(parsed('apply-layout', ['--dry-run'], ['--dry-run']))).toBe(false);
+    expect(commandWritesProject(parsed('mark', ['--yes'], ['--yes']))).toBe(false);   // release mark locks in setReleaseMark
   });
 });
 

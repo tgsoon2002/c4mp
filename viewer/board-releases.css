@@ -1,0 +1,248 @@
+/* board-releases.css: the Releases view of the board drawer (b1373 R8). Scoped under .brl. Shared classes from style.css:
+   .ui-card (release box), .ui-pill (status, mark, target chips), .ui-link (ids), .ui-label (section heads), .ui-sel,
+   .st-dot; .bd-kind from board-panel.css. One scroll area; long words wrap, only code blocks scroll sideways. */
+.brl {
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 8px 14px 16px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.brl-strip {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.brl-strip code {
+  color: var(--ink);
+}
+
+.brl-problems {
+  margin-bottom: 8px;
+  color: var(--danger);
+}
+
+.brl-problems .ui-link {
+  color: var(--danger);
+}
+
+.brl-problems ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.brl .brl-rel {
+  margin-bottom: 8px;
+}
+
+.brl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 4px 10px;
+}
+
+.brl-toggle,
+.brl-item-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.brl-toggle,
+button.brl-item-main {
+  cursor: pointer;
+}
+
+.brl-toggle {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+}
+
+.brl-arrow {
+  width: 10px;
+  color: var(--muted);
+}
+
+.brl-name {
+  min-width: 0;
+  max-width: calc(100% - 20px);   /* a long title wraps beside the arrow, not under it */
+  font-size: 13.5px;
+}
+
+.brl-date,
+.brl-count,
+.brl-note {
+  color: var(--muted);
+}
+
+.brl-status,
+.brl-st {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.brl-status,
+.brl-mark,
+.brl-chip {
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.brl-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.brl a {
+  color: var(--accent);
+}
+
+.brl-body {
+  border-top: 1px solid var(--line);
+  padding: 6px 12px 10px;
+  background: var(--panel);
+  border-radius: 0 0 8px 8px;
+}
+
+.brl-h {
+  margin: 8px 0 4px;
+}
+
+.brl-p {
+  margin: 4px 0;
+}
+
+.brl-li {
+  position: relative;
+  margin: 3px 0;
+  padding-left: 14px;
+}
+
+.brl-li::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
+  color: var(--muted);
+}
+
+.brl-li.brl-d1 { margin-left: 16px; }
+.brl-li.brl-d2 { margin-left: 32px; }
+.brl-li.brl-d3 { margin-left: 48px; }
+
+.brl code {
+  font-size: 11.5px;
+  background: var(--panel2);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+
+.brl-code {
+  margin: 4px 0;
+  padding: 6px 8px;
+  background: var(--panel2);
+  border-radius: 6px;
+  font-size: 11.5px;
+  overflow-x: auto;
+}
+
+.brl-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.brl-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brl-item-main {
+  flex: 1 1 240px;
+}
+
+/* a skipped row is greyed; its toggle stays clear, so it reads as something to click */
+.brl-item.skip .brl-item-main,
+.brl-item.skip .brl-st,
+.brl-item.skip .brl-note,
+.brl-item.skip .brl-mark,
+.brl-chip.skip {
+  opacity: 0.55;
+}
+
+.brl-chip.skip {
+  text-decoration: line-through;
+}
+
+.brl-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.brl .brl-mark-btn {
+  min-width: 40px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.brl .brl-mark-btn:disabled {
+  cursor: wait;
+}
+
+.brl-mark-error {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  color: var(--danger);
+  background: var(--panel);
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+}
+
+.brl-item-main .bd-kind,
+.brl-id {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.brl-id {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.brl-title {
+  min-width: 0;
+}
+
+.brl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 11.5px;
+}

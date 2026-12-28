@@ -2,7 +2,7 @@
 
 Shows your C4MP plan, board and code map inside VS Code. It runs the `c4mp` program you already have installed.
 
-Version 0.14.0. License: Apache-2.0.
+Version 0.15.0. License: Apache-2.0.
 
 ## Install
 
@@ -70,7 +70,6 @@ The map shows a static snapshot until a live serve runs (banner: "Serve is stopp
 - A serve started in a terminal without `--embed vscode` is not adopted: the map stays static. Start it with `c4mp serve --embed vscode`, or from the extension.
 - Remote workspaces (SSH, containers, WSL) are not checked yet.
 - The extension stops only a serve it started itself. Stop any other one in its terminal (Ctrl+C) or with `c4mp serve --stop`.
-- Not on Open VSX yet.
 
 ## Troubleshooting
 

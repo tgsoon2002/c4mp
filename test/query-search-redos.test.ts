@@ -171,7 +171,7 @@ describe('regex budget (MCP)', () => {
     expect(ping.at).toBeLessThan(search.at); // answered while the regex was still running
     expect(list.at).toBeLessThan(search.at);
     expect(search.msg.result.isError).toBe(true);
-    expect(JSON.parse(search.msg.result.content[0].text)).toEqual({ error: { code: 'invalid', message: 'regex took too long (over 1500 ms); simplify it' } });
+    expect(JSON.parse(search.msg.result.content[0].text)).toEqual({ error: { code: 'invalid', message: 'regex took too long (over 1500 ms); simplify it' }, version: expect.any(String) });   // b775
     expect(search.at).toBeGreaterThanOrEqual(1500);
 
     // after the bad regex: a normal regex search is answered with its hits

@@ -2,7 +2,7 @@
 // Loaded FIRST (src/page/html.ts VIEWER_SCRIPTS): settings.js and the panel scripts read window.C4PM_HOST.
 // kind 'vscode-frame' (live serve, ?host=vscode, framed), 'vscode-static' (webview: acquireVsCodeApi exists), 'browser' (otherwise).
 // The postMessage target '*' is deliberate: the receiver is the extension's wrapper and checks event.source; the page cannot know
-// the webview origin. Nothing secret is sent (a path inside the repo and a number). Who may send to the page: fromHost.
+// the webview origin. Nothing secret is sent (a path inside the repo and a number, or a link to open). Who may send to the page: fromHost.
 (function () {
   'use strict';
 
@@ -33,6 +33,14 @@
     if (typeof file !== 'string' || !file) return false;
     if (typeof line !== 'number' || !Number.isInteger(line) || line < 1) return false;
     return post({ c4mp: 'open', file, line });
+  }
+
+  // R10 (b1409): a release or target link. In VS Code the extension opens it (it takes https only); a browser opens a new tab.
+  function openUrl(url) {
+    if (typeof url !== 'string' || !url) return false;
+    if (found.kind !== 'browser') return post({ c4mp: 'openUrl', url });
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return true;
   }
 
   function on(type, fn) {
@@ -108,6 +116,6 @@
     });
   }
 
-  window.C4PM_HOST = { kind: found.kind, canOpenWindows: found.canOpenWindows, openSource, post, on };
+  window.C4PM_HOST = { kind: found.kind, canOpenWindows: found.canOpenWindows, openSource, openUrl, post, on };
   if (found.kind !== 'browser') wireInbound();   // E9 S4: here / reveal / setting in, ready out
 })();

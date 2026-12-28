@@ -14,7 +14,7 @@ import { defaultRepoRoot, isSameOrInside, newProjectBesideOthers, repoDefault } 
 import type { NewProjectBesideOthers } from '../scan/project';
 import type { Candidate, CmdError, Opts, WriteReport } from '../services/planState';
 import type { BoardItem, C4pmConfig, PlanFinding, RenameSite, ViewName } from '../types';
-import { CMD_NAME, ISSUES_URL, LEGACY_CMD_NAME, TOOL_VERSION, VIEW_NAMES } from '../constants';
+import { CMD_NAME, LEGACY_CMD_NAME, TOOL_VERSION, VIEW_NAMES } from '../constants';
 import { noteOnce, readEnv } from '../env';
 import { recordLastError, redactText } from '../services/bugReport';
 import { failureCode, guardedWriteJson, thrownOutcome } from '../query/guardedWrite';
@@ -274,9 +274,12 @@ function repoFromArgv(argv: readonly string[]): string | null {
   return null;
 }
 
+/** b1398: the longest internal-error message printed (the full text stays in the last-error record). */
+const MAX_INTERNAL_MESSAGE = 300;
+
 /**
  * b771 (Phase 33): an error no command caught. Prints on stderr one line `c4mp <version>: internal error: <first line of
- * the message>` and one line asking for a report (the stack only when C4MP_DEBUG / C4PM_DEBUG is set), records it with
+ * the message>` and one line `please report it: run c4mp bug-report` (b773; the stack only when C4MP_DEBUG / C4PM_DEBUG is set), records it with
  * recordLastError, and returns the exit code 1 (the caller sets process.exitCode; never process.exit). Message and stack
  * pass through redactText (privacy rule: no paths outside the repo, no tokens). Sends nothing anywhere.
  */
@@ -285,8 +288,8 @@ export function reportInternalError(err: unknown, argv: readonly string[]): numb
   const roots = { repo };
   const version = TOOL_VERSION.split('@')[1];
   recordLastError(repo, err, argv);
-  console.error(`${CMD_NAME} ${version}: internal error: ${redactText(errorText(err).split('\n')[0], roots)}`);
-  console.error(`please report it: ${ISSUES_URL} (version ${version})`);
+  console.error(`${CMD_NAME} ${version}: internal error: ${redactText(errorText(err).split('\n')[0], roots).slice(0, MAX_INTERNAL_MESSAGE)}`);
+  console.error(`please report it: run ${CMD_NAME} bug-report (version ${version})`);
   if (readEnv('DEBUG') && err instanceof Error && err.stack) console.error(redactText(err.stack, roots));
   return 1;
 }
@@ -326,7 +329,7 @@ export function commandPath(cmd: Command): string {
  */
 const COMMANDS_WITHOUT_CODE = new Set([
   'board', 'sim', 'plan tree', 'plan ids', 'plan remove', 'plan apply-layout', 'snapshots', 'diff', 'guide',
-  'config init', 'init', 'install', 'uninstall', 'update', 'migrate', 'uninstall-hooks',
+  'config init', 'init', 'install', 'uninstall', 'update', 'migrate', 'uninstall-hooks', 'bug-report', 'release',
 ]);
 
 /** b1094: true when the command reads code and so needs the project's languages (packs included) prepared. */

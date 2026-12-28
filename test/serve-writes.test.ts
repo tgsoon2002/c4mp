@@ -21,7 +21,7 @@ const OUTSIDE_PLAN = [
 
 /** A live model that always shows one state (the write routes do not read it). */
 function stateLive(): LiveModel {
-  const s: LiveState = { generation: 1, dataJson: '{"v":"one"}', stamps: { plan: 'a', board: 'b' }, building: false, error: null };
+  const s: LiveState = { generation: 1, dataJson: '{"v":"one"}', stamps: { plan: 'a', board: 'b', marks: 'c' }, building: false, error: null };
   return { current: () => s, waitFor: async () => s, stop() {} };
 }
 
@@ -51,7 +51,7 @@ const tmp = (p: string): string => fs.realpathSync(fs.mkdtempSync(path.join(os.t
 
 describe('c4pm serve write routes (SV18)', () => {
   it('enumerate: every write route has a case below', () => {
-    expect(SERVE_ROUTES.filter((r) => r.method !== 'GET' && r.path !== '/api/shutdown').map((r) => r.path)).toEqual(['/api/export', '/api/layout', '/api/board', '/api/settings']);
+    expect(SERVE_ROUTES.filter((r) => r.method !== 'GET' && r.path !== '/api/shutdown').map((r) => r.path)).toEqual(['/api/export', '/api/layout', '/api/board', '/api/release-mark', '/api/settings']);   // release-mark: serve-release-mark.test.ts
   });
 
   describe('api/layout', () => {
@@ -225,6 +225,7 @@ describe('c4pm serve write routes (SV18)', () => {
   it.each([
     ['POST', '/api/layout', { expect: 'x', layout: LAYOUT }],
     ['POST', '/api/board', { expect: 'x', ops: [{ op: 'set', id: 'b5', fields: { status: 'done' } }] }],
+    ['POST', '/api/release-mark', { expect: 'x', release: 'next', item: 'b5', mark: 'skip' }],
     ['PUT', '/api/settings', { settings: { theme: 'dark' } }],
   ])('%s %s without the token is 401, without Origin 403; nothing written', async (method, p, body) => {
     const repo = makeBoardRepo('c4pm-sw-t-');

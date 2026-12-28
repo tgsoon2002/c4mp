@@ -19,7 +19,7 @@ function liveOnTmp(): LiveModel {
   tmps.push(dir);
   return createLiveModel(dir, {}, {
     debounceMs: 10,
-    build: () => ({ model: { v: 'one' } as unknown as ViewModel, inputs: { planTexts: new Map([['p.c4', 'plan']]), boardText: 'board' } }),
+    build: () => ({ model: { v: 'one' } as unknown as ViewModel, inputs: { planTexts: new Map([['p.c4', 'plan']]), boardText: 'board', marksText: null } }),
     fingerprint: () => 'fp',
     watch: () => () => {},
   });
@@ -27,7 +27,7 @@ function liveOnTmp(): LiveModel {
 
 /** A live model that always shows `state` (building / error windows are not reachable with the timer-driven model). */
 function stateLive(state: Partial<LiveState>): LiveModel {
-  const s: LiveState = { generation: 1, dataJson: '{"v":"one"}', stamps: { plan: 'a', board: 'b' }, building: false, error: null, ...state };
+  const s: LiveState = { generation: 1, dataJson: '{"v":"one"}', stamps: { plan: 'a', board: 'b', marks: 'c' }, building: false, error: null, ...state };
   return { current: () => s, waitFor: async () => s, stop() {} };
 }
 

@@ -64,6 +64,7 @@ import { CommandRefused, addViewOption, checkRepoOption, commandPath, commandRea
 import { isViewGenerate, runGenerateView } from '../src/cli/generateView';
 import { commandWritesProject, holdCommandWriteLock, releaseCommandWriteLock } from '../src/cli/writeLockCmd';
 import { registerInstallCommands } from '../src/cli/installCmd';
+import { registerBugReportCommand } from '../src/cli/bugReportCmd';
 import { realUpdateEnv, registerUpdateCommand } from '../src/cli/updateCmd';
 import { versionLine } from '../src/selfUpdate';
 import { registerLanguagesCommand } from '../src/cli/languagesCmd';
@@ -72,6 +73,7 @@ import { registerAckCommands } from '../src/cli/ackCmd';
 import { ensureLanguagesReady, prepareProjectLanguages } from '../src/services/languageCheck';
 import { registerServeCommand } from '../src/cli/serveCmd';
 import { registerExportCommand } from '../src/cli/exportCmd';
+import { registerReleaseCommands } from '../src/cli/releaseCmd';
 import { openInBrowser } from '../src/cli/openBrowser';
 import { writeAtomic } from '../src/util/fsAtomic';
 import { clearMe, gitUserName, resolveMe, saveMe } from '../src/util/me';
@@ -1203,12 +1205,15 @@ registerPlanCommand(program, { name: 'show', args: '[target]', old: 'element', o
   ));
 registerInstallCommands(program);
 registerUpdateCommand(program);
+registerBugReportCommand(program);   // Phase 33 b773 (+ b776 --issue)
 registerLanguagesCommand(program);
 registerMigrateCommand(program);
 // Phase 30 SV7 (b794): c4mp serve (src/cli/serveCmd.ts).
 registerServeCommand(program, { buildCliConfig });
 // Phase 17 N5: c4mp export <map|plan|board> --out <file> (src/cli/exportCmd.ts).
 registerExportCommand(program, { buildCliConfig });
+// b1373: c4mp release list|show (src/cli/releaseCmd.ts).
+registerReleaseCommands(program, { buildCliConfig });
 
 addExamples(guideCmd, ['c4mp guide', 'c4mp guide c4 > c4-guide.md', 'c4mp guide ai --skill --out ~/.claude/skills/c4mp/SKILL.md', 'c4mp guide ai --skill --format agents']);
 registerPlanCommand(program, { name: 'ids' }, cmd => addExamples(buildIds(cmd), [

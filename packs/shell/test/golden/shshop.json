@@ -1,0 +1,215 @@
+{
+  "files": [
+    {
+      "elements": [
+        {
+          "endLine": 15,
+          "kind": "function",
+          "lineCount": 7,
+          "name": "cart_total",
+          "startLine": 9
+        },
+        {
+          "endLine": 24,
+          "kind": "function",
+          "lineCount": 8,
+          "name": "checkout",
+          "startLine": 17
+        },
+        {
+          "endLine": 32,
+          "kind": "function",
+          "lineCount": 7,
+          "name": "main",
+          "startLine": 26
+        }
+      ],
+      "file": "bin/shop.sh",
+      "handler": "shell",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 3,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/util.sh"
+          },
+          "spec": "$(dirname \"$0\")/../lib/util.sh"
+        },
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/net.sh"
+          },
+          "spec": "$(dirname \"$0\")/../lib/net.sh"
+        }
+      ],
+      "lineCount": 34,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 6,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "log::info",
+          "startLine": 4
+        },
+        {
+          "endLine": 10,
+          "kind": "function",
+          "lineCount": 3,
+          "name": "log::warn",
+          "startLine": 8
+        }
+      ],
+      "file": "lib/log.bash",
+      "handler": "shell",
+      "imports": [],
+      "lineCount": 10,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 8,
+          "kind": "function",
+          "lineCount": 5,
+          "name": "fetch_rate",
+          "startLine": 4
+        }
+      ],
+      "file": "lib/net.sh",
+      "handler": "shell",
+      "imports": [],
+      "lineCount": 8,
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 10,
+          "kind": "function",
+          "lineCount": 4,
+          "name": "die",
+          "startLine": 7
+        },
+        {
+          "endLine": 18,
+          "kind": "function",
+          "lineCount": 6,
+          "name": "trim",
+          "startLine": 13
+        }
+      ],
+      "file": "lib/util.sh",
+      "handler": "shell",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 2,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/log.bash"
+          },
+          "spec": "${BASH_SOURCE%/*}/log.bash"
+        },
+        {
+          "kind": "import",
+          "line": 4,
+          "resolved": {
+            "status": "unresolved"
+          },
+          "spec": "$(dirname \"$0\")/log.bash"
+        }
+      ],
+      "lineCount": 18,
+      "nested": [
+        {
+          "endLine": 15,
+          "kind": "function",
+          "lineCount": 1,
+          "name": "trim.strip_spaces",
+          "outer": "trim",
+          "parent": "trim",
+          "startLine": 15
+        }
+      ],
+      "parseError": false
+    },
+    {
+      "elements": [
+        {
+          "endLine": 23,
+          "kind": "function",
+          "lineCount": 9,
+          "name": "upload",
+          "startLine": 15
+        }
+      ],
+      "file": "scripts/deploy.sh",
+      "handler": "shell",
+      "imports": [
+        {
+          "kind": "import",
+          "line": 8,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/util.sh"
+          },
+          "spec": "$SCRIPT_DIR/../lib/util.sh"
+        },
+        {
+          "kind": "import",
+          "line": 9,
+          "resolved": {
+            "status": "unresolved"
+          },
+          "spec": "$SCRIPT_DIR/../lib/common"
+        },
+        {
+          "kind": "import",
+          "line": 10,
+          "resolved": {
+            "status": "internal",
+            "target": "lib/log.bash"
+          },
+          "spec": "lib/log.bash"
+        },
+        {
+          "kind": "import",
+          "line": 11,
+          "resolved": {
+            "pkg": "system",
+            "status": "external"
+          },
+          "spec": "/etc/os-release"
+        },
+        {
+          "kind": "import",
+          "line": 12,
+          "resolved": {
+            "status": "unresolved"
+          },
+          "spec": "$PLUGIN/x.sh"
+        },
+        {
+          "kind": "import",
+          "line": 13,
+          "resolved": {
+            "status": "unresolved"
+          },
+          "spec": "$SCRIPT_DIR/../lib/missing.sh"
+        }
+      ],
+      "lineCount": 30,
+      "parseError": false
+    }
+  ],
+  "languages": [
+    "shell"
+  ]
+}

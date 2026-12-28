@@ -101,6 +101,29 @@ describe('E9 S1: C4PM_HOST', () => {
     expect(s.posted).toEqual([]);
   });
 
+  it.each([
+    ['live page', { search: '?host=vscode', framed: true }],
+    ['snapshot', { vsApi: true }],
+  ])('openUrl, %s: posts the address to the extension and opens no window', (_n, opts) => {
+    const s = setup(opts);
+    const opened: unknown[] = [];
+    (s.h.sandbox as any).open = (...a: unknown[]) => { opened.push(a); return null; };
+    expect(s.host.openUrl('https://example.com/a')).toBe(true);
+    expect([...s.posted.map(p => p[0]), ...s.apiPosted]).toEqual([{ c4mp: 'openUrl', url: 'https://example.com/a' }]);
+    expect(opened).toEqual([]);
+  });
+
+  it('openUrl in a browser: a new tab with no opener; an empty or non-string address does nothing', () => {
+    const s = setup();
+    const opened: unknown[] = [];
+    (s.h.sandbox as any).open = (...a: unknown[]) => { opened.push(a); return null; };
+    expect(s.host.openUrl('')).toBe(false);
+    expect(s.host.openUrl(5 as any)).toBe(false);
+    expect(s.host.openUrl('https://example.com/a')).toBe(true);
+    expect(opened).toEqual([['https://example.com/a', '_blank', 'noopener,noreferrer']]);
+    expect(s.posted).toEqual([]);
+  });
+
   it('inbound: only messages from window.parent with a string data.c4mp reach on() handlers', () => {
     const s = setup({ search: '?host=vscode', framed: true });
     const got: Msg[] = [];

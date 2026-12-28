@@ -47,6 +47,8 @@ import type { Readable, Writable } from 'stream';
 import { isObj } from '../util/obj';
 import { RPC_CODES, RpcError, classifyMessage, guardStdout, rpcError, rpcResult, scanTopLevelId, type RpcId } from '../util/jsonRpc';
 import { errorText } from '../util/text';
+import { TOOL_VERSION } from '../constants';
+import { redactText } from '../services/bugReport';
 
 export const MODERN_VERSIONS = ['2026-07-28'];
 export const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18']; // newest first
@@ -62,6 +64,14 @@ const E_UNSUPPORTED_VERSION = -32022; // MCP only; the JSON-RPC codes are RPC_CO
 export interface ToolCall {
   /** Aborts when the client sends notifications/cancelled for this request; the answer is then not sent. */
   signal: AbortSignal;
+}
+
+/**
+ * b775 (Phase 33): the text of a tool call that threw something unexpected: `c4mp <version>: <message>`. The message
+ * passes through redactText (no paths outside the repo, no tokens); the stack is never in the reply (it goes to the log).
+ */
+export function mcpFailureText(err: unknown): string {
+  return `c4mp ${TOOL_VERSION.split('@')[1]}: ${redactText(errorText(err), {})}`;
 }
 
 export interface ToolDef {
@@ -140,9 +150,8 @@ export function createMcpServer(opts: McpServerOptions): McpServer {
         try {
           return done(toolResult(await tool.handler(args, { signal })));
         } catch (e) {
-          const text = errorText(e);
-          log(`[mcp] tool ${name} failed: ${e instanceof Error && e.stack ? e.stack : text}`);
-          return done({ content: [{ type: 'text', text }], isError: true });
+          log(`[mcp] tool ${name} failed: ${e instanceof Error && e.stack ? e.stack : errorText(e)}`);
+          return done({ content: [{ type: 'text', text: mcpFailureText(e) }], isError: true });
         }
       }
       default:

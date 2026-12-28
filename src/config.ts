@@ -1,12 +1,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { C4pmConfig, FailOn, LayersConfig, LinkDriftConfig, TestsConfig } from './types';
+import type { C4pmConfig, FailOn, LayersConfig, LinkDriftConfig, ReleasesConfig, TestsConfig } from './types';
 import { CONFIG_FILE, LEGACY_CONFIG_FILE, FAIL_ON_LEVELS } from './constants';
 import { isLanguageEntryForm, LANGUAGE_ENTRY_FORMS, languageIdsOf } from './languages/registry';
 import { knownLanguageIds } from './languages/builtin';
 import { log } from './log';
 import { readEnv, readEnvNamed, noteOnce } from './env';
 import { didYouMean } from './util/text';
+import { validateReleases } from './util/releasesConfig';
 
 export const DEFAULT_CONFIG: C4pmConfig = {
   languages: ['typescript'],
@@ -289,6 +290,10 @@ function validateConfig(partial: Partial<C4pmConfig>, source: string): string[] 
     errors.push(...validateLinkDrift(partial.linkDrift, source));
   }
 
+  if (partial.releases !== undefined) {
+    errors.push(...validateReleases(partial.releases, source));
+  }
+
   if (partial.failOn !== undefined) {
     if (!FAIL_ON_LEVELS.includes(partial.failOn)) {
       errors.push(`${source}: failOn must be 'critical', 'warning', or 'none', got "${partial.failOn}"`);
@@ -325,7 +330,7 @@ export function loadConfig(
   const tag = 'config';
   const validKeys = new Set([
     'languages', 'ignore', 'store', 'sprint', 'failOn', 'architectureDir', 'viewOnCommit',
-    'fileOnlyExtensions', 'tests', 'layers', 'linkDrift',
+    'fileOnlyExtensions', 'tests', 'layers', 'linkDrift', 'releases',
   ]);
 
   // Load file layers, highest priority first: configPath (new), then legacy <repoRoot>/.c4pmrc.json
@@ -472,6 +477,12 @@ export function loadConfig(
   if (fileConfig.linkDrift) {
     merged.linkDrift = fileConfig.linkDrift as LinkDriftConfig;
     sources.linkDrift = fileSource.linkDrift;
+  }
+
+  // b1373: file only (no env, no flag)
+  if (fileConfig.releases) {
+    merged.releases = fileConfig.releases as ReleasesConfig;
+    sources.releases = fileSource.releases;
   }
 
   // Apply env config (overrides file)

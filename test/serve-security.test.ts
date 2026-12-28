@@ -23,7 +23,7 @@ function fakeLive(): { live: LiveModel; change: (v: string) => void } {
   let v = 'one';
   let fp = 0;
   let onChange: ((files: string[]) => void) | null = null;
-  const build = (): PageBuild => ({ model: { v } as unknown as ViewModel, inputs: { planTexts: new Map([['p.c4', `plan ${v}`]]), boardText: 'board' } });
+  const build = (): PageBuild => ({ model: { v } as unknown as ViewModel, inputs: { planTexts: new Map([['p.c4', `plan ${v}`]]), boardText: 'board', marksText: null } });
   const live = createLiveModel(dir, {}, {
     debounceMs: 10,
     build,

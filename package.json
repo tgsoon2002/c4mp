@@ -1,6 +1,6 @@
 {
   "name": "c4mp",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "license": "Apache-2.0",
   "description": "Architecture-first project tool: zoomable C4 map, task boards, simulations",
   "bugs": {

@@ -46,3 +46,13 @@ describe('issueUrl (b776)', () => {
     expect(issueUrl(report, { baseUrl: 'https://example.test/r/issues' }).url.startsWith('https://example.test/r/issues/new?title=')).toBe(true);
   });
 });
+
+describe('issueUrl with half an emoji (QA)', () => {
+  it('a cut inside an emoji never throws (title at 80 chars, body truncation)', () => {
+    expect(() => issueUrl({ ...report, message: `${'a'.repeat(74)}😀` })).not.toThrow();
+    const r = issueUrl({ ...report, message: '😀'.repeat(3000) });
+    expect(r.truncated).toBe(true);
+    expect(r.url.length).toBeLessThanOrEqual(6000);
+    expect(() => decodeURIComponent(r.url)).not.toThrow();
+  });
+});

@@ -21,13 +21,16 @@
   const KEY_H = 'c4mp.boardH';
   const MIN_H = 120;
   const MAX_FRAC = LITE ? 0.9 : 0.78;   // b1315: lite only: the drawer may take most of the map's column (the .c4mp-lite max-height follows)
-  const VIEW_ORDER = ['timeline', 'kanban', 'list', 'dashboard'];
-  const VIEW_LABEL = { timeline: 'Timeline', kanban: 'Kanban', list: 'List', dashboard: 'Dashboard' };
+  const VIEW_ORDER = ['timeline', 'kanban', 'list', 'dashboard', 'releases'];
+  const VIEW_LABEL = { timeline: 'Timeline', kanban: 'Kanban', list: 'List', dashboard: 'Dashboard', releases: 'Releases' };
+  // b1373: read here, board-releases.js registers its view after this file. b1408: Lite has a reader instead of the data.
+  const HAS_RELEASES = !!(window.C4PM_DATA.releases || window.C4MP_RELEASES_LOAD);
   const VIEW_HINT = {
     timeline: 'bar = start → due · diamond = one day · dashed = planned · red edge = overdue · arrow = depends on · click a phase name to collapse it',
     kanban: 'click a column head to collapse it' + (window.C4PM_DATA.noCode ? '' : ' · drag a card to another group · drag a head to reorder'),   // b1265: read-only
     list: 'click a row to light up its c-items · double-click to zoom the map to them',
     dashboard: 'counts per status, kind and owner',
+    releases: 'click a release to open it · click an item or a board id to select it',
   };
 
   const el = (tag, cls, text) => {
@@ -39,6 +42,7 @@
 
   // ---- the bar (built once; the tabs are rebuilt on every render because views register after this file loads) ----
   const title = el('strong', null, 'Board');
+  title.hidden = !B.hasBoard;   // without a board the Releases tab is the only name the bar needs
   const select = el('select', 'ui-ctl');
   select.setAttribute('aria-label', 'Board');
   // The picker is built again on every render: "Show archived" (b1315) adds or takes away the boards marked archived.
@@ -104,10 +108,11 @@
   function syncStrip() {
     const open = B.isOpen();
     const e = B.entry();
-    stripText.textContent = 'Tasks' + (e ? ' · ' + e.name : '');
+    stripText.textContent = B.hasBoard ? 'Tasks' + (e ? ' · ' + e.name : '') : 'Releases';
     edge.setAttribute('aria-expanded', open ? 'true' : 'false');
-    edge.setAttribute('aria-label', open ? 'Tasks: drag down or press to close' : 'Tasks: drag up or press to open');
-    drawer.hidden = !e;
+    const what = B.hasBoard ? 'Tasks' : 'Releases';
+    edge.setAttribute('aria-label', what + (open ? ': drag down or press to close' : ': drag up or press to open'));
+    drawer.hidden = !e && !HAS_RELEASES;
     drawer.classList.toggle('bd-strip', !open);
   }
   // One gesture on the strip. Closed: a tap, or a drag up of 24 px or more, opens it. Open: a tap closes it, and a drag down that
@@ -224,7 +229,7 @@
   }
 
   function viewNames() {
-    const reg = Object.keys(B.views);
+    const reg = Object.keys(B.views).filter(B.usable);
     return VIEW_ORDER.filter(v => reg.indexOf(v) >= 0).concat(reg.filter(v => VIEW_ORDER.indexOf(v) < 0));
   }
 
@@ -262,7 +267,9 @@
   function syncTab() {
     if (!tabBtn) return;
     const shown = B.isOpen() && !minimized;
-    const label = shown ? 'Minimize the board (it stays as a bar)' : B.isOpen() ? 'Restore the board' : 'Open the board under the map (Timeline, Kanban, List)';
+    const what = B.hasBoard ? 'the board' : 'the releases';
+    const label = shown ? 'Minimize ' + what + ' (it stays as a bar)' : B.isOpen() ? 'Restore ' + what
+      : 'Open ' + what + ' under the map' + (B.hasBoard ? ' (Timeline, Kanban, List)' : '');
     tabBtn.textContent = shown ? '▼' : '▲';
     tabBtn.title = label;
     tabBtn.setAttribute('aria-label', label);
@@ -285,6 +292,9 @@
     select.value = B.boardId() || '';
     archivedCheck.checked = B.showArchived();
     const cur = B.view();
+    // b1373: the release list is of the repo, not of one board: the board picker means nothing there
+    select.hidden = cur === 'releases';
+    archivedBox.hidden = !LITE || !B.hasArchived() || cur === 'releases';
     tabs.textContent = '';
     if (LITE) buildViewMenu(cur);
     else viewNames().forEach(name => {

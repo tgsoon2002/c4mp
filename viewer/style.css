@@ -527,6 +527,51 @@ input {
   -webkit-user-select: text;
 }
 
+/* P33 (b774): Report a problem row in the settings popup. */
+.set-report {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.set-report button {
+  align-self: flex-start;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.set-report-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.set-report-box[hidden] {
+  display: none;
+}
+
+.set-report textarea {
+  width: 100%;
+  min-height: 120px;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 6px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .set-row {
   display: flex;
   flex-direction: column;

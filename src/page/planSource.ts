@@ -1,5 +1,6 @@
 import { C4_EXTENSION, DATA_DIR, LEGACY_DATA_DIR } from '../constants';
 import { log } from '../log';
+import { RELEASE_MARKS_FILE } from '../release/marks';
 import { isObj } from '../util/obj';
 
 // Web tier 1 (A1, b1262): the folder rules of a project's data folder, on file texts instead of a disk. Pure: it runs in a
@@ -17,6 +18,8 @@ export interface PlanSource {
   boardText: string | null;
   simTexts: Map<string, string>;
   ioTexts: Map<string, string>;
+  /** plan/release-marks.txt (b1373), or null without one. */
+  releaseMarksText: string | null;
   /** What could not be read or chosen, one line each; never thrown. */
   problems: string[];
 }
@@ -31,7 +34,8 @@ const HIDDEN = /(?:^|\/)\.[^/]*$/;   // .gitignore, .DS_Store
  */
 export function readPlanSource(texts: ReadonlyMap<string, string>, projectId?: string): PlanSource {
   const out: PlanSource = {
-    dataDir: null, projectIds: [], projectId: null, planTexts: new Map(), boardText: null, simTexts: new Map(), ioTexts: new Map(), problems: [],
+    dataDir: null, projectIds: [], projectId: null, planTexts: new Map(), boardText: null, simTexts: new Map(), ioTexts: new Map(),
+    releaseMarksText: null, problems: [],
   };
   const paths = [...texts.keys()].sort();
   const holds = (dir: string): boolean => paths.some((p) => p.startsWith(`${dir}/`));
@@ -73,6 +77,7 @@ function sortProjectTexts(out: PlanSource, texts: ReadonlyMap<string, string>, p
     const rel = p.slice(root.length);
     const text = texts.get(p) as string;
     if (rel === 'board/board.json') out.boardText = text;
+    else if (rel === `plan/${RELEASE_MARKS_FILE}`) out.releaseMarksText = text;
     else if (rel.startsWith('plan/') && rel.endsWith(C4_EXTENSION)) out.planTexts.set(p, text);
     else if (/^plan\/io\/[^/]+\.(?:html|css)$/.test(rel)) out.ioTexts.set(p, text);
     else if (/^sim\/[^/]+\.json$/.test(rel)) out.simTexts.set(p, text);

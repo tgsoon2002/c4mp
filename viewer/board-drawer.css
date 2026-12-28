@@ -76,6 +76,8 @@
 
 #board-drawer-bar .bd-seg {
   display: inline-flex;
+  flex-wrap: wrap;   /* five tabs: in a narrow drawer they take a second line instead of being cut off */
+  max-width: 100%;
 }
 
 #board-drawer-bar .bd-seg button {

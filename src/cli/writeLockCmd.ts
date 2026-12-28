@@ -15,8 +15,9 @@ import { acquireProjectWriteLock, releaseAllWriteLocks } from '../util/writeLock
  */
 export function commandWritesProject(action: Command): boolean {
   const opts = action.opts() as Record<string, unknown>;
-  if (opts.yes === true) return true;
   const name = action.name();
+  if (name === 'mark') return false;   // `release mark`: setReleaseMark takes the lock itself, once it knows there is a project
+  if (opts.yes === true) return true;
   if (name === 'generate' || name === 'generate-c4') return !isViewGenerate(opts);
   if (name === 'apply-layout') return opts.dryRun !== true;
   return false;

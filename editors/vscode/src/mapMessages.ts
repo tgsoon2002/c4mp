@@ -6,9 +6,10 @@ export type PageMessage =
   | { c4mp: 'open'; file: string; line: number }
   | { c4mp: 'ready' }
   | { c4mp: 'banner'; action: 'startServe' | 'rebuild' | 'useStatic' }
-  | { c4mp: 'revealFailed'; id: string };
+  | { c4mp: 'revealFailed'; id: string }
+  | { c4mp: 'openUrl'; url: string };
 
-/** Only the four page-to-extension shapes are accepted; extra keys are dropped. Anything else is null. */
+/** Only the five page-to-extension shapes are accepted; extra keys are dropped. Anything else is null. */
 export function parsePageMessage(raw: unknown): PageMessage | null {
   if (!raw || typeof raw !== 'object') return null;
   const m = raw as Record<string, unknown>;
@@ -21,6 +22,13 @@ export function parsePageMessage(raw: unknown): PageMessage | null {
       return m.action === 'startServe' || m.action === 'rebuild' || m.action === 'useStatic' ?{ c4mp: 'banner', action: m.action } : null;
     case 'revealFailed':
       return typeof m.id === 'string' ? { c4mp: 'revealFailed', id: m.id } : null;
+    case 'openUrl': {
+      // https only: the page draws release notes from a repo, so nothing else may reach openExternal. new URL throws on a non-address.
+      if (typeof m.url !== 'string') return null;
+      let url: URL;
+      try { url = new URL(m.url); } catch { return null; }
+      return url.protocol === 'https:' ? { c4mp: 'openUrl', url: url.href } : null;
+    }
     default:
       return null;
   }

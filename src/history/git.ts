@@ -317,6 +317,83 @@ export function commitsSince(parents: Map<string, string[]>, since: string): Set
 }
 
 /**
+ * b1373: every tag that names a commit (light or annotated), with that commit and its committer date (ISO). A tag on a
+ * tree or a blob is left out (logged). git failing throws.
+ */
+export function gitTags(repo: string): { name: string; commit: string; date: string }[] {
+  // For an annotated tag the %(*...) fields are the tagged object; for a light one they are empty.
+  const format = ['%(refname:lstrip=2)', '%(objecttype)', '%(objectname)', '%(committerdate:iso-strict)',
+    '%(*objecttype)', '%(*objectname)', '%(*committerdate:iso-strict)'].join('%1f');
+  const tags: { name: string; commit: string; date: string }[] = [];
+  for (const row of gitOut(['-C', repo, 'for-each-ref', `--format=${format}`, 'refs/tags']).split('\n')) {
+    if (!row) continue;
+    const [name, type, sha, date, peeledType, peeledSha, peeledDate] = row.split('\x1f');
+    if (type === 'commit') tags.push({ name, commit: sha, date });
+    else if (peeledType === 'commit') tags.push({ name, commit: peeledSha, date: peeledDate });
+    else log('git', 'gitTags: tag names no commit, left out', { repo, name });
+  }
+  log('git', 'gitTags', { repo, tags: tags.length });
+  return tags;
+}
+
+/**
+ * b1373: the newest tag matching `glob` that HEAD contains (`git describe --tags --abbrev=0 --match`), or null when HEAD
+ * contains none. Other git failures throw.
+ */
+export function nearestTag(repo: string, glob: string): string | null {
+  // LC_ALL=C: "no tag here" is told apart from a failure by git's message.
+  const run = spawnSync(gitBin(), ['-C', repo, 'describe', '--tags', '--abbrev=0', `--match=${glob}`, 'HEAD'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, LC_ALL: 'C' }
+  });
+  if (run.error) throw run.error;
+  if (run.status === 0) {
+    const tag = run.stdout.trim();
+    log('git', 'nearestTag', { repo, glob, tag });
+    return tag;
+  }
+  if (/No names found|No tags can describe|No annotated tags can describe/.test(run.stderr)) {
+    log('git', 'nearestTag', { repo, glob, tag: null });
+    return null;
+  }
+  throw new Error(`git describe failed in ${repo}: ${run.stderr.trim()}`);
+}
+
+/**
+ * b1373: the newest commit that added `line` to `file` (path relative to `repo`), by git's pickaxe (`log -S`, which also
+ * matches a commit that removed it: pass a line the file holds now). null when no commit holds it. git failing throws.
+ */
+export function commitAddingLine(repo: string, file: string, line: string): string | null {
+  const commit = gitOut(['-C', repo, 'log', '-1', '--format=%H', `-S${line}`, '--', file]).trim() || null;
+  log('git', 'commitAddingLine', { repo, file, commit });
+  return commit;
+}
+
+/**
+ * b1373: the commits of HEAD after a cut (`from` = a commit or tag, `since` = a date), merges left out, newest first, at
+ * most `max`; `left` counts the ones beyond the cap. `depth` is not read for these (0): it costs one git call a commit.
+ * git failing (an unknown `from` too) throws.
+ */
+export function commitsInRange(repo: string, opts: { from?: string; since?: string; max: number }): { commits: CommitInfo[]; left: number } {
+  const range = [
+    '--no-merges',
+    ...(opts.since ? [`--since=${opts.since}`] : []),
+    '--end-of-options',
+    opts.from ? `${opts.from}..HEAD` : 'HEAD',
+    '--'
+  ];
+  const rows = gitOut(['-C', repo, 'log', LOG_FORMAT, `--max-count=${opts.max + 1}`, ...range]).split('\n').filter(Boolean);
+  const commits = rows.slice(0, opts.max).map((row) => {
+    const [commit, date, ...subject] = row.split('\x1f');
+    return { commit, date, subject: subject.join('\x1f'), depth: 0 };
+  });
+  const left = rows.length > opts.max ? Number(gitOut(['-C', repo, 'rev-list', '--count', ...range]).trim()) - commits.length : 0;
+  log('git', 'commitsInRange', { repo, from: opts.from, since: opts.since, commits: commits.length, left });
+  return { commits, left };
+}
+
+/**
  * b333: the changes to lines `start..end` (1-based, of the HEAD version) of `file` in `since..HEAD`, merges left out:
  * `git log -L start,end:file`, which follows that range back through the history, and the + and - lines of its patches.
  * git failing throws.

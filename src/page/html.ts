@@ -25,6 +25,8 @@ import { legacyStoreDir } from '../util/userFiles';
 import { TOOL_VERSION } from '../constants';
 import { embeddedAssetDir, findAssetDir } from '../assets';
 import { packPageData, shouldPackPage } from './packData';
+import { buildReleases, ReleaseInput } from '../release/model';
+import { readLocalReleaseInput } from '../release/readLocal';
 import { keysOfHit, pageData, withRenderedContainerCount } from './pageParts';
 
 // b1262 (web tier 1, A1): moved to pageParts.ts, shared with planPage.ts; the callers keep importing them from here.
@@ -61,13 +63,14 @@ export const VIEWER_SCRIPTS = [
   // IO view renderer: the wireframe measurer first (W10, b306: ioView.layout calls it, W11), then the two family modules,
   // then the core (its layout() runs at load and needs them).
   // Phase 17 E9 S1: host.js before settings.js (settings.js reads C4PM_HOST).
-  'host.js', 'settings.js', 'mode.js', 'state.js', 'edit.js', 'camera.js', 'render.js', 'ioWireframe.js', 'ioScreens.js', 'ioBoxes.js', 'ioView.js', 'storageView.js', 'controls.js', 'map.js', 'openView.js', 'link.js',
+  // Phase 33 (b774): report.js right after host.js so the error ring starts early; before settings.js.
+  'host.js', 'report.js', 'settings.js', 'mode.js', 'state.js', 'edit.js', 'camera.js', 'render.js', 'ioWireframe.js', 'ioScreens.js', 'ioBoxes.js', 'ioView.js', 'storageView.js', 'controls.js', 'map.js', 'openView.js', 'link.js',
   ...PANEL_SCRIPTS, 'tree.js',
   // Phase 25 (UI13, b763): the shared height drag of the drawers under the map, before board-drawer.js and sim-sequence.js.
   'drawer-resize.js',
   // P16-B18: board scripts, after tree.js (they need window.C4PM_MAP and run their listeners after the panel's).
   'board.js', 'board-map.js', 'board-drawer.js', 'board-panel.js', 'board-list.js', 'board-kanban.js',
-  'board-timeline-math.js', 'board-timeline.js', 'board-dashboard.js', 'board-search.js',
+  'board-timeline-math.js', 'board-timeline.js', 'board-dashboard.js', 'board-releases.js', 'board-search.js',
   // Phase 25 (b853 S2): the pure flow steps per depth (C4PM_SIMFLOW), just before the core that reads it.
   'sim-flow.js',
   // Phase 25 (UI3, b753): the simulation core (C4PM_SIM), after the board (Esc reads C4PM_BOARD); the other sim-*.js files follow it.
@@ -105,7 +108,7 @@ export const PRELUDE_SCRIPTS = ['store.js', 'brand.js'];
 
 // P16-B18: board styles, appended after style.css into the same /*C4PM_STYLE*/ slot.
 const VIEWER_STYLES = [
-  'board-drawer.css', 'board-panel.css', 'board-list.css', 'board-kanban.css', 'board-timeline.css', 'board-dashboard.css',
+  'board-drawer.css', 'board-panel.css', 'board-list.css', 'board-kanban.css', 'board-timeline.css', 'board-dashboard.css', 'board-releases.css',
   // Phase 25 (UI4, b754): every simulation class (the sim-*.js scripts add theirs to this one sheet)
   'sim.css',
   // P2: the panel sheet goes last: panel.js used to append it at runtime, after every other sheet.
@@ -257,9 +260,15 @@ export interface BuildViewOptions {
   sprint?: string | null;
 }
 
+/** b1405 (b1373): the release view of the page. model.releases stays absent when the repo has none. */
+export function attachReleases(model: ViewModel, input: ReleaseInput): ViewModel {
+  const releases = buildReleases(input);
+  return releases ? { ...model, releases } : model;
+}
+
 /**
  * Build a complete view model, laid out, ready for the page (SV4, b791: buildView renders it; c4pm serve sends pageData of it).
- * Also returns the inputs the "changed since read" stamps are made from: the plan texts and the board file text.
+ * Also returns the inputs the "changed since read" stamps are made from: the plan texts, the board and the marks file text.
  * Orchestrates the full pipeline:
  *   1. Project & scan: openProject, findPlan, scanWithPlan (write:false, quiet:true, the calls of the test files; every
  *      call when an s-item has a function -> function step pair, T8)
@@ -270,10 +279,10 @@ export interface BuildViewOptions {
  *   5. if .c4 files exist: applyFindings
  *   6. the IO-view tree (buildNavView) and, with a store in the plan, the storage-view tree (buildStorageView)
  *   7. if the project has s-items: buildViewSims (model.sims, refs resolved by the engine's resolveSimTarget; UI2)
- *   8. if the repo has a board: attachBoard
+ *   8. if the repo has a board: attachBoard; then attachReleases (notes, releases board, git; b1405)
  *   9. layoutView
  */
-export function buildPageModel(opts: BuildViewOptions): { model: ViewModel; inputs: { planTexts: Map<string, string>; boardText: string | null } } {
+export function buildPageModel(opts: BuildViewOptions): { model: ViewModel; inputs: { planTexts: Map<string, string>; boardText: string | null; marksText: string | null } } {
   // b506 (rows G1, G2): Project & scan opens the project, reads the plan and scans once, as the Query layer does.
   // Errors (config, plan, scan) reach the caller unchanged.
   const { config, project } = openProject(opts.repo, opts.config);
@@ -387,11 +396,14 @@ export function buildPageModel(opts: BuildViewOptions): { model: ViewModel; inpu
   // P16-B18: the board (if the repo has a board file). One entry point, shared with `c4pm check`. After
   // applyFindings (the links read node.findings), before layoutView.
   if (collected.boardData) model = attachBoard(model, collected.boardData, collected.board);
+  // b1405: release notes, releases board, tags and branch work (model.releases); absent when the repo has none
+  const releaseInput = readLocalReleaseInput(opts.repo, config, project, collected.boardData ?? null);
+  model = attachReleases(model, releaseInput);
 
   // Layout the view
   model = layoutView(model);
 
-  return { model, inputs: { planTexts, boardText } };
+  return { model, inputs: { planTexts, boardText, marksText: releaseInput.marksText } };
 }
 
 /** SV4 (b791): the board file text; a missing file is null, an unreadable one is null and logged (loadBoard reports it). */

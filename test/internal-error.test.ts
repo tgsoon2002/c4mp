@@ -2,7 +2,6 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { reportInternalError } from '../src/cli/common';
-import { ISSUES_URL } from '../src/constants';
 import { resetLogCache } from '../src/log';
 import { readLastError } from '../src/services/bugReport';
 import { resolvePaths } from '../src/paths';
@@ -36,7 +35,12 @@ describe('reportInternalError (b771)', () => {
     const lines = printed();
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^c4mp \d+\.\d+\.\d+: internal error: boom$/);
-    expect(lines[1]).toMatch(new RegExp(`^please report it: ${ISSUES_URL.replace(/[.]/g, '\\.')} \\(version \\d+\\.\\d+\\.\\d+\\)$`));
+    expect(lines[1]).toMatch(/^please report it: run c4mp bug-report \(version \d+\.\d+\.\d+\)$/);
+  });
+
+  it('a message over 300 characters is cut in the printed line (b1398)', () => {
+    reportInternalError(new Error('x'.repeat(1000)), argv());
+    expect(printed()[0]).toBe(`${printed()[0].split(': internal error: ')[0]}: internal error: ${'x'.repeat(300)}`);
   });
 
   it.each(['C4MP_DEBUG', 'C4PM_DEBUG'])('%s=* adds the stack', (name) => {

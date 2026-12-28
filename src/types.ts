@@ -518,6 +518,16 @@ export interface C4pmConfig {
   tests?: TestsConfig;          // Phase 26: test files and test runs; undefined = DEFAULT_TEST_GLOBS (importer/testMatch.ts) + every language's testFiles, no ignoreReach, no command
   layers?: LayersConfig;        // b466: layer direction rules in `c4pm check`; undefined = layer-skip off
   linkDrift?: LinkDriftConfig;  // b333: threshold of the opt-in rule link-drift (`check --link-drift`); undefined = LINK_DRIFT_LINES
+  releases?: ReleasesConfig;    // b1373: the release view; undefined = the defaults named on each key
+}
+
+/** Config key `releases` (b1373, spec 2.2 and 2.5). File only (no env, no flag). */
+export interface ReleasesConfig {
+  notes?: string | null;   // release notes file, relative to the folder that holds .c4mp; null = off; absent = the first of CHANGELOG.md, CHANGES.md, HISTORY.md, RELEASES.md
+  board?: string;          // the board of the releases; default 'releases'
+  tagPattern?: string;     // git tag of a version; default 'v{version}'
+  url?: string;            // release page, '{tag}' replaced
+  targets?: ReleaseTarget[];   // where every release publishes to
 }
 
 /** Config key `layers` (b466). */
@@ -888,6 +898,7 @@ export interface ViewModel {
   kindWords?: KindWords;   // b142: set when the page is rendered (html.ts), not by buildViewModel
   wireframeRules?: WireframeRules;   // W6 (b302): set by renderViewHtml (W10) like kindWords, not by buildViewModel
   board?: ViewBoard;             // P16-B17: absent when the repo has no board file
+  releases?: ViewReleases;       // b1373: absent when there is no notes file, releases board or tag
   tests?: ViewTestTable;         // Phase 26 (T26-10): attached test cases, when the page was built with tests (view/viewTests.ts); absent otherwise
   sims?: ViewSim[];              // Phase 25 (S4): resolved s-items, absent when the repo has none (view/simModel.ts buildViewSims)
   noCode?: true;                 // b1262 (web tier 1): the page was made from the plan texts alone, no code was read (page/planPage.ts); absent on every scanned page
@@ -1086,4 +1097,50 @@ export interface GraphEdge {
 export interface Graph {
   nodes: GraphNode[];
   edges: GraphEdge[];
+}
+
+// ---------- Phase 21: release view (b1373) ----------
+// Document/Roadmap/Phase21/RELEASE_VIEW_SPEC.md sections 2.1 and 2.5.
+
+/** One '### <heading>' block of a release's notes. heading '' = lines above the first '###'. lines = as written. */
+export interface ReleaseNoteSection { heading: string; lines: string[] }
+/** The include / skip mark of an item or a target (plan/release-marks.txt, spec 2.4); no mark = 'in'. */
+export type ReleaseMark = 'in' | 'skip';
+export type ReleaseStatus = 'past' | 'next' | 'planned';
+/** kind: github-release, repo, homebrew-tap, scoop-bucket, npm, vscode-marketplace, open-vsx, pages, docker, other. where: owner/repo, a package name or a URL. */
+export interface ReleaseTarget { id: string; kind: string; where: string; label?: string; url?: string }   // url: the page it names, set by buildReleases
+export interface ReleaseItemView {
+  ref: string;                     // 'b1336' or 'commit:1a2b3c4d'
+  kind: 'board' | 'commit';
+  title: string;                   // board title, or commit subject
+  status?: string;                 // board status
+  from: ('notes' | 'board' | 'branch')[];   // why it is listed: named in the notes, in the releases-board item, done on the branch
+  plannedIn?: string;              // id of a not-done releases-board item that also lists it
+  mark?: ReleaseMark;              // next and planned releases, never past; absent = default (in)
+  commits?: string[];              // short shas of branch commits that name this item
+  pendingMark?: ReleaseMark;       // a mentioned item only: the stored mark, which takes effect once the item is done
+}
+export interface ViewRelease {
+  key: string;                     // version, 'next', or 'board:<id>' for a planned release without a version
+  version: string | null;
+  title: string;                   // '0.14.0', 'Next', or the board title
+  status: ReleaseStatus;
+  date: string | null;             // notes date (past), due date (planned), null (next)
+  boardItem?: string;              // releases-board item id
+  tag?: { name: string; commit: string };
+  url?: string;                    // release page, from config releases.url or the GitHub remote (Lite)
+  sections: ReleaseNoteSection[];
+  items: ReleaseItemView[];
+  mentioned?: ReleaseItemView[];   // next only: items not done that only commits name; no mark, not counted in in/skip
+  targets: ReleaseTarget[];        // config targets minus the ones marked skip for this release
+  skippedTargets?: ReleaseTarget[]; // the ones marked skip; absent = none (the serve page offers them back)
+}
+/** What the viewer receives as `ViewModel.releases` (spec 2.1). */
+export interface ViewReleases {
+  branch: string | null;           // null = detached or no git
+  notesFile: string | null;        // repo-relative path read, null = none found
+  cut: { kind: 'tag' | 'notes-commit' | 'date' | 'none'; ref: string | null; date: string | null };   // where "not released" starts (2.3)
+  releases: ViewRelease[];         // next, then planned by due date, then past newest first
+  commitsLeft: number;             // branch commits not shown (cap 500)
+  problems: string[];              // one line each
 }

@@ -99,3 +99,16 @@ describe('recordLastError / readLastError (b772)', () => {
     expect(readLastError(repo)?.message).toBe('personal');
   });
 });
+
+describe('redactText gaps closed by QA', () => {
+  const clean = (s: string): string => redactText(s, { repo: '/tmp/r', home: '/Users/me' });
+  it('emails, url credentials, file urls and more token shapes', () => {
+    expect(clean('mail someone@example.com')).toBe('mail <email>');
+    expect(clean('DB postgres://u:pw@host/db')).toBe('DB postgres://<redacted>@host/db');
+    expect(clean('open file:///opt/private/a.txt')).toBe('open <path>');
+    for (const t of ['AKIAIOSFODNN7EXAMPLE', `npm_${'b'.repeat(36)}`, 'xoxb-1234567890-abcdef', 'eyJhbGciOiJIUzI1.eyJzdWIiOiIxIn0.abc', `gho_${'c'.repeat(30)}`]) {
+      expect(clean(`x ${t} y`)).toBe('x <redacted> y');
+    }
+    expect(clean('PASSWORD: hunter2 ok')).toBe('<redacted> ok');
+  });
+});

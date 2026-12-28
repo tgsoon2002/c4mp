@@ -3,11 +3,13 @@
 // Loaded after tree.js: it needs window.C4PM_MAP, and its map listener runs after the panel's (load order).
 (function () {
   'use strict';
-  // No board or no map: the page is exactly as before (this keeps every existing viewer test unchanged).
-  if (!window.C4PM_MAP || !window.C4PM_DATA || !window.C4PM_DATA.board) return;
+  // No map, or no board, release data (b1373) or release reader (b1408, Lite): the page is exactly as before (this keeps
+  // every existing viewer test unchanged).
+  if (!window.C4PM_MAP || !window.C4PM_DATA || !(window.C4PM_DATA.board || window.C4PM_DATA.releases || window.C4MP_RELEASES_LOAD)) return;
 
   const MAP = window.C4PM_MAP;
-  const data = window.C4PM_DATA.board;   // ViewBoard (PHASE_16_TASKS.md section 3b)
+  const hasBoard = !!window.C4PM_DATA.board;
+  const data = window.C4PM_DATA.board || { boards: [] };   // ViewBoard (PHASE_16_TASKS.md section 3b)
   const KEY_VIEW = 'c4mp.boardView';
   const KEY_BOARD = 'c4mp.boardId';
   const KEY_ARCHIVED = 'c4mp.boardArchived';
@@ -84,16 +86,17 @@
   }
 
   // ---- views ----
+  // A registered view this page can show: without a board only the Releases view has something to draw.
+  const usable = v => !!views[v] && (hasBoard || v === 'releases');
   function view() {
-    if (curView && views[curView]) return curView;
+    if (curView && usable(curView)) return curView;
     const stored = readStore(KEY_VIEW);
-    if (stored && views[stored]) return stored;
-    if (views.timeline) return 'timeline';
-    const keys = Object.keys(views);
-    return keys.length ? keys[0] : null;
+    if (stored && usable(stored)) return stored;
+    if (usable('timeline')) return 'timeline';
+    return Object.keys(views).find(usable) || null;
   }
   function setView(v) {
-    if (typeof v !== 'string' || !views[v]) return false;
+    if (typeof v !== 'string' || !usable(v)) return false;
     const changed = v !== view();
     curView = v;
     writeStore(KEY_VIEW, v);
@@ -240,7 +243,7 @@
   const isOverdue = it => !!it && !!it.due && it.due < today() && FINISHED.indexOf(it.status) < 0;
 
   window.C4PM_BOARD = {
-    data, boards, boardId, entry, setBoard, view, setView, views,
+    data, boards, boardId, entry, setBoard, view, setView, views, usable, hasBoard,
     hasArchived: () => (data.boards || []).some(b => b.archived), showArchived: () => showArchived, setShowArchived,
     open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open,
     item, entryOf, children, dependents, select, selectedId, litNodeIds, secondTap,

@@ -36,6 +36,7 @@
     "src/page": "L3",
     "src/plan": "L1",
     "src/query": "L3",
+    "src/release": "L2",
     "src/remote": "L1",
     "src/report": "L3",
     "src/scan": "L3",

@@ -18,6 +18,17 @@ describe('parsePageMessage', () => {
       expect(parsePageMessage(bad)).toBeNull();
     }
   });
+  it('openUrl accepts an https address, as the URL parser reads it, and drops extra keys', () => {
+    const url = 'https://github.com/o/r/releases/tag/v1.0.0';
+    expect(parsePageMessage({ c4mp: 'openUrl', url, x: 1 })).toEqual({ c4mp: 'openUrl', url });
+    expect(parsePageMessage({ c4mp: 'openUrl', url: 'HTTPS://Example.com' })).toEqual({ c4mp: 'openUrl', url: 'https://example.com/' });
+  });
+  it.each([
+    'http://example.com/', 'javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,x', 'vscode://file/a', 'command:workbench.action.quit',
+    '//example.com/a', 'example.com', 'https://', '', 5, null, undefined, ['https://example.com/'],
+  ])('openUrl refuses %p', (url) => {
+    expect(parsePageMessage({ c4mp: 'openUrl', url })).toBeNull();
+  });
 });
 
 describe('hereFor: a file named ..x', () => {

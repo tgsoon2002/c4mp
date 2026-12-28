@@ -1,6 +1,7 @@
 import { openProject } from '../scan/project';
 import { createWatchedJob, type FingerprintFn, type WatchFn, type WatchedRun } from '../scan/watchedJob';
 import { textStamp } from '../util/stamp';
+import { marksStamp } from '../release/readLocal';
 import { log } from '../log';
 import type { C4pmConfig } from '../types';
 import { buildPageModel, pageData, type BuildViewOptions } from './html';
@@ -45,8 +46,8 @@ export interface LiveState {
   generation: number;
   /** JSON.stringify(pageData(model)) of the last good build: the `data` of api/boot, sent as it is. */
   dataJson: string;
-  /** textStamp of the plan texts and of the board text the data was built from (SV10, SV11: "changed since loaded"). */
-  stamps: { plan: string; board: string };
+  /** textStamp of the plan texts, the board text and the release marks the data was built from (SV10, SV11, b1411: "changed since loaded"). */
+  stamps: { plan: string; board: string; marks: string };
   /** True from a change until its rebuild ends. */
   building: boolean;
   /** The message of the last build when it failed; null after a good one. The data is then the last good data. */
@@ -69,7 +70,11 @@ export interface LiveModel {
 function builtState(built: PageBuild): Pick<LiveState, 'dataJson' | 'stamps'> {
   return {
     dataJson: JSON.stringify(pageData(built.model)),
-    stamps: { plan: textStamp(built.inputs.planTexts), board: textStamp([['board', built.inputs.boardText]]) },
+    stamps: {
+      plan: textStamp(built.inputs.planTexts),
+      board: textStamp([['board', built.inputs.boardText]]),
+      marks: marksStamp(built.inputs.marksText),
+    },
   };
 }
 
@@ -122,7 +127,8 @@ export function createLiveModel(repoRoot: string, cli: Partial<C4pmConfig>, opts
       outcome = 'skipped';
     } else {
       const next = r.value;
-      const same = next.dataJson === state.dataJson && next.stamps.plan === state.stamps.plan && next.stamps.board === state.stamps.board;
+      const same = next.dataJson === state.dataJson && next.stamps.plan === state.stamps.plan && next.stamps.board === state.stamps.board
+        && next.stamps.marks === state.stamps.marks;
       outcome = same ? 'same' : 'new';
       patch = same ? { error: null } : { ...next, generation: state.generation + 1, error: null };
     }

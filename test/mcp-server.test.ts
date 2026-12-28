@@ -96,7 +96,7 @@ describe('MCP core over a real process', () => {
     expect(m[4].result.tools.map((t: any) => t.name)).toEqual(['echo', 'boom']);
     expect(m[4].result.tools[0]).toEqual(expect.objectContaining({ description: expect.any(String), inputSchema: expect.any(Object) }));
     expect(m[5].result).toEqual({ content: [{ type: 'text', text: 'hi' }] });
-    expect(m[6].result).toEqual({ content: [{ type: 'text', text: 'kaboom' }], isError: true });
+    expect(m[6].result).toEqual({ content: [{ type: 'text', text: expect.stringMatching(/^c4mp \d+\.\d+\.\d+: kaboom$/) }], isError: true });   // b775: the version leads
     expect(m[7].error.code).toBe(-32602);
     expect(m[7].error.message).toMatch(/Unknown tool: nope/);
     expect(m[8].error.code).toBe(-32602);

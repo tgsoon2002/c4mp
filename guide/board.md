@@ -469,3 +469,9 @@ same three lists as `board show --with-tests` (to run, with the run command and 
 the c-items the item links. The List and Kanban views show a small size chip next to
 the title, `decision` items have a teal `D` chip and `question` items a magenta `Q` chip, and the search box also
 finds words in a description.
+
+## The Releases tab
+
+After Timeline, Kanban, List and Dashboard the drawer has a **Releases** tab: the next, planned and past releases of the
+repo, read from the release notes file, the releases board, git tags and the current branch. See `c4mp guide ai`,
+section "Releases".

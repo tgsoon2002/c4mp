@@ -172,6 +172,24 @@ value is used. `element` was not verified with the config alone.
 | `c4mp languages check [--repo <p>] [--offline] [--json]` | **Verify every language pack end to end**: configured or locked, per pack: in the cache, integrity equal to the lock, manifest valid for this c4mp, grammar sha256 (manifest and lock), it loads (its code runs, as in a scan), the ids it declares equal the lock's, its smoke snippets parse. A pack missing from the cache is downloaded as a scan would (integrity-verified); `--offline` (or `C4MP_OFFLINE=1`) uses only the cache. Prints `PASS <pack> <version> (<source>; <ids>)` or `FAIL ...` with one line per problem, then `ALL PASS` or `N pack(s) FAILED`; exit 1 on any problem. `--json`: one object `{ok, command, repo, offline, packs[{pack, version, source, entry, languages, configured, ok, status, problems[]}]}`. |
 | `c4mp install [--dir <folder>] [--yes] [--no-path]` / `c4mp uninstall [--dir <folder>] [--yes]` | **Install the binary.** Only from the single-file binary (from source use `npm link`). Copies the running binary to `~/.local/bin/c4mp` (Windows: `%LOCALAPPDATA%\Programs\c4mp\c4mp.exe`), prints the plan as `would ...` lines and asks once `[y/N]`; without a terminal it refuses unless `--yes`. An existing different version is shown old and new before it is replaced; the same version changes nothing. If the folder is not on PATH it adds a marked block (`# >>> c4mp >>>` ... `# <<< c4mp <<<`) to `~/.zshrc` / `~/.bashrc` (Windows: the user PATH through PowerShell); `--no-path` skips that. Never uses sudo; for `/usr/local/bin` run `sudo cp` yourself. `uninstall` removes only that binary and that block (`src/selfInstall.ts`). |
 | `c4mp update [--yes] [--check]` | **Update the binary to the newest release.** Only from the single-file binary (from source use `git pull` / `npm update`). Makes one anonymous GET to the public releases page on GitHub (`api.github.com`, user agent `c4mp/<version>`; nothing about you, your repo or your machine is sent), shows `c4mp <old> -> <new>` and the first lines of the release notes, asks once `[y/N]` (without a terminal it prints `run: c4mp update --yes` and stops), downloads the file for this platform and `SHA256SUMS`, checks the hash (a mismatch installs nothing, exit 1), then runs the new binary's own `install --yes --old backup --dir <this folder>`: the old copy is kept as `c4mp-<version>` and the `c4pm` alias is refreshed. `--check` only says whether a newer version exists. A copy installed by brew, scoop or npm prints its own update command (`brew upgrade c4mp`, `scoop update c4mp`, `npm update -g c4mp`). Windows: prints the file to download and `scoop update c4mp` (a running `.exe` cannot replace itself). Offline: says so, exit 0. **`c4mp --version`** adds a second line `c4mp <new> is out (you have <old>): run c4mp update` when a newer release exists; it looks at most once per 24 h (answer cached in `~/.c4mp/update-check.json`) and only in a terminal, from the single-file binary, never with `--json`, with `CI` set, with `C4MP_NO_UPDATE_CHECK=1`, with the setting `updateCheck=off` in `~/.c4mp/settings.json`, or with `C4MP_USER_DIR=off`; offline it prints nothing. Test hooks (not in `--help`): `C4MP_UPDATE_API` replaces the latest-release URL, `C4MP_UPDATE_BASE` replaces `https://github.com/tgsoon2002/c4mp-releases/releases/download` (`src/selfUpdate.ts`). |
+| `c4mp release list` / `c4mp release show <version\|next>` `[--repo <p>] [--json]` | **The releases of the repo**, past, next and planned, from the release notes file, the releases board, git tags and this branch; `show` gives the notes, items and marks of one. Read-only. |
+| `c4mp release mark <release> <item> <in\|skip\|clear>` `[--repo <p>] [--yes] [--json]` | **Keep an item in, or leave it out of, a release that is not out yet** (`<release>`: `next` or a version; `<item>`: `b<id>`, `commit:<sha>` or `target:<id>` of config `releases.targets`; no mark = in; `clear` removes the mark). Changes only that line of `plan/release-marks.txt`, keeping other lines and `# note`s. Dry run unless `--yes`. `in`/`skip` refuse a past release and an item the release does not list; `clear` removes a mark line that is there, even of a released or unknown release. Refuses a repo without `.c4mp` (`c4mp init` first). When the file is new it prints the `.gitattributes` line (`merge=union`); c4mp never writes `.gitattributes`. |
+| `c4mp bug-report [--repo <p>] [--out <file>] [--json] [--issue]` | **Print a report the person can read and share.** Markdown on stdout first, then saved as `.c4mp/projects/<id>/data/reports/<date>-<n>.md` (git-ignored; best effort, one note on stderr if it cannot be saved, exit 0). It holds: c4mp version, Node, OS, the last internal error (message with a redacted stack, from `data/last-error.json`), the names of the config keys (never their values) and counts about the repo. It holds no source text, plan or board text, or environment values, and no element names or file lists; the error message and stack are cleaned (paths outside the repo, tokens, emails), but the message can still name a file of the repo, so the person must read it first. `--out <file>` also writes it there (refused when the file exists: `error: invalid: <file> exists`), `--json` prints it as JSON, `--issue` adds a prefilled `https://github.com/tgsoon2002/c4mp/issues/new?...` link (with `--json`: `issue:{url,truncated}`). The person opens that link; c4mp sends nothing and never opens a browser. Show the person the whole text before anything is shared. See "Reporting a problem" below. |
+
+### Reporting a problem
+
+When a command ends with `c4mp <version>: internal error: ...` (and `please report it: run c4mp bug-report`), c4mp itself failed; the
+person's repo is not at fault. c4mp keeps the last such error in `data/last-error.json` (project data folder; no project: the personal
+folder). Privacy rule, short: a report holds no source text, no plan or board text, no paths outside the repo
+and no environment values; tokens, emails and URL passwords it recognises are removed. The error message and stack can name a
+repo file, and a secret inside an error message is not always caught: the person reads it before sharing. c4mp sends nothing. Rules for you:
+
+1. Run `c4mp bug-report` (add `--issue` for the link). `C4MP_DEBUG=*` (or `--debug`) makes a failing command print its stack; the report never
+   needs it.
+2. SHOW the person the whole text, unchanged. Do not summarise it.
+3. Ask them before they share it anywhere. Give them the `--issue` link; they open it and press Submit themselves.
+4. Never paste a report into an issue, a chat or a pull request yourself, never send it, never open the link.
+5. A refusal that is not `internal error` (`not-found`, `invalid`, ...) is an answer about the request, not a bug: do not report it.
 
 ### Languages and language packs
 
@@ -509,13 +527,17 @@ text `{"error":{"code":"not-found","message":"...","candidates":[...]}}` (`candi
 | `callers` | `function` | as `c4mp callers --json` |
 | `refs` | `function`, [`kind`] | as `c4mp refs --json` (`kind`: `definition`, `import`, `call`, `use`, `type` or `export`); `function` may be `.class`, `#id` or `[data-name]` (sites then have `via`, the target `type`) |
 | `view_path` | none | `{"path":".../C4MP/<id>/c4mpView.html","exists":false}`; `modified` (ISO time) is added when the file exists; `path` is null when there is no anchor. Does not write the page: run `c4mp view`. |
+| `bug_report` | none | `{"report":{...},"markdown":"# c4mp bug report ...","issueUrl":{"url","truncated"},"note"}`; as `c4mp bug-report --json --issue`, read-only: writes nothing, sends nothing, opens nothing. SHOW the person the whole `markdown` and ask before they share it; the person opens `issueUrl.url` ("Reporting a problem", section 4). |
 | `check` | [`min_severity`], [`sprint`], [`group`], [`include_acknowledged`], [`all`], [`link_drift`] | the findings array of `c4mp check --format json` (section 7), acknowledged findings marked `"acknowledged": true`; `{"plan":false,"findings":[]}` when the repo has no `.c4` files. `include_acknowledged: false` leaves out the acknowledged findings, `all: false` the info findings (as the text check does without `--all`); both default `true`, so the plain call stays the raw array. `group: true` (default `false`) answers `{rows, hidden, acknowledged, staleAcks}` instead: `rows` puts the `file#name` findings of one severity + rule + file on one row (`{severity, rule, key, ids, count, message, findings}`, as the text check groups them), `hidden` counts the info left out per rule, `acknowledged` the acknowledged findings left out, `staleAcks` the ack entries that match nothing. `link_drift: true` (default `false`) also runs the git rule `link-drift`, as `check --link-drift` (section 7): its findings join the array, and its ack entries are counted (acknowledged or stale) instead of not checked; with `group: true` the object adds `linkDrift` `{checked, note, ms, findings}` (`note` says why it did not run: no git, a shallow clone). A non-boolean value is `invalid`. |
+| `release_list` | [`release`] | as `c4mp release list --json`; with `release` (a version, `next` or a releases-board item id) as `c4mp release show <release> --json`; read-only |
 | `status` | none | `{"snapshot":{"name","containers","components","files","codeElements","componentEdges","unresolvedImports"},"history":{"count","latest","anchored"},"plan":{"files","critical","warning","info"},"config":{"languages","ignore"}}`; `plan` is null with no `.c4` files |
 | `plan_suggest_links` | [`element`], [`top`], [`min_score`], [`ops`] | as `c4mp plan suggest [element] --json`: `{minScore, suggestions: [{id, kind, title, candidates: [{path, score, reasons}]}]}` for the unlinked plan elements, or for `element` alone (any kind, linked or not); `top` candidates each (default 3), `min_score` (0 to 1, default 0) leaves out weaker ones. `ops: true` answers instead the `plan apply` ops file of the best candidate per element, as `--ops` (`{"schemaVersion":1,"ops":[{"op":"link","target","path"}]}`); accept it with `c4mp plan apply` after review. Read-only, over the same scan as the query tools. An unknown element is the CLI's refusal `{"ok":false,"command":"suggest","error":{"code":"not-found",...}}` with `isError: true`; a bad `top`, `min_score` or `ops` is `invalid`. No `.c4` files: `{"suggestions":[],"note":...}` (`{"schemaVersion":1,"ops":[]}` with `ops`). |
 | `sim_list` | [`kind`] | as `c4mp sim list --json`: `{sims, issues, notes}` ("Simulations (s-items)" below). An unknown `kind` is the CLI's refusal `{"ok":false,"command":"sim list","error":{"code":"invalid","message":"..."}}` with `isError: true`. |
 | `sim_show` | `id` | as `c4mp sim show <id> --json`: one s-item with every ref resolved. An unknown id is the CLI's refusal `{"ok":false,"command":"sim show","error":{"code":"not-found",...}}`, a file that does not parse `invalid` with a `hint` (its problems), each with `isError: true`. |
 | `sim_apply` | `spec`, [`yes`], [`owner`] | as `c4mp sim apply <file> [--owner NAME] [--yes] --json`, `spec` = the file's content (`{"sims": [ ... ]}`, "Simulations (s-items)" below): `{ok, command, dryRun, written, file, changes, minted?, error}`. Refs are stored as uids; a code `path#name` not in the plan yet is first added to it (a done function under the component that owns its file, owner from `owner` or that component) in the same write, so it writes `.c4mp/projects/<id>/sim/` and, then, the plan `.c4` files; dry run unless `yes` is `true` (default `false`). A refusal (a bad entry, a ref nothing names, the file changed meanwhile) is the same object with `ok: false`, `error: {code, message, reasons}` and `isError: true`; nothing is written. |
 | `sim_remove` | `id`, [`yes`] | as `c4mp sim remove <id> [--yes] --json`. Writes only `.c4mp/projects/<id>/sim/`; dry run unless `yes` is `true`. Refused (`isError: true`, the journey stages in `reasons`) while a journey stage names the flow; an unknown id is `not-found`. |
+
+A tool failure also carries `"version":"<c4mp version>"` next to `error`; an unexpected failure (not a tool's own refusal) is the text `c4mp <version>: <redacted message>`, no stack. The `sim_*` refusals are the CLI's own `{"ok":false,...}` and carry no version.
 
 The query tools, `check`, `status` and `plan_suggest_links` share one scan and rescan the code when files changed, also the files only a storage
 reader reads (`.sql`); an edit of `.c4` plan files only reads the plan again (no code scan). `check` and `status` read the
@@ -1000,6 +1022,117 @@ warnings the file already had never block. `plan tree <level> <target> --boards`
 break a feature down with one `board add --from-file`, see it with `board tree <id> -r --format text`, find the work
 touching a component with `board for <component>`, then `board set <id> --status in-progress --yes` while you work and
 `board set <id> --status done --yes` at the end. `c4mp check` afterwards shows no new `board-*` finding.
+
+### Releases
+
+The release view answers: what was released, what is planned, and what is ready now but not released. It is the
+**Releases** tab of the board drawer in `c4mp serve`, `c4mp view`, C4MP Lite and the VS Code extension, and the commands
+`c4mp release list` and `c4mp release show <version|next|b<id>>` (`--json` on both; MCP `release_list`). A repo with
+release notes and no board still gets the tab. A repo with no notes file, no releases board item and no version tag has
+no releases: the tab is left out and `release list` says so.
+
+```bash
+c4mp release list                  # next, then planned (by due date), then past (newest first)
+c4mp release show next             # notes, items and marks of what comes next
+c4mp release show 1.2.0            # one release ("v1.2.0" works too)
+c4mp release mark next b12 skip    # dry run; add --yes to write
+```
+
+**The three kinds of release**
+
+- **past**: a version section of the release notes file, a `done` item of the releases board, or a version git tag
+  (a tag alone gives a release with no notes).
+- **planned**: an item of the releases board that is not `done`. Its version is the first version number in its title
+  (`Release 1.3.0`); without one it is listed as `board:<id>`. Its date is the item's `due`, its items are the item's
+  `dependsOn` and children.
+- **next**: the `Unreleased` section of the notes, plus the work that is ready on the current branch.
+
+**The release notes file.** The first that exists of `CHANGELOG.md`, `CHANGES.md`, `HISTORY.md`, `RELEASES.md`, first in
+the folder that holds `.c4mp`, then in the `--repo` folder; or the file config `releases.notes` names. Each release is a
+level-2 heading: `## [1.2.0] - 2026-12-26` (Keep a Changelog), `## 1.2.0 (2026-12-26)`, `## v1.2.0`,
+`## Version 1.2.0`, and `## Unreleased` or `## [Unreleased]`. `###` headings are kept as written. A level-2 heading with
+no version is skipped and reported as a problem. Link lines (`[1.2.0]: https://...`) give the release its page.
+Board ids in the text (`b12`, ranges `b770-b777`) link the item to that release; an id named in a released section
+counts as released.
+
+**Config** (`.c4mp/config.json`, key `releases`; every key is optional; C4MP Lite reads this file only)
+
+```json
+{
+  "releases": {
+    "notes": "docs/CHANGELOG.md",
+    "board": "releases",
+    "tagPattern": "v{version}",
+    "url": "https://github.com/<owner>/<repo>/releases/tag/{tag}",
+    "targets": [
+      { "id": "downloads", "kind": "github-release", "where": "<owner>/<repo>" },
+      { "id": "tap", "kind": "homebrew-tap", "where": "<owner>/<tap-repo>", "label": "Homebrew" }
+    ]
+  }
+}
+```
+
+| Key | Meaning | Default |
+|---|---|---|
+| `notes` | The release notes file, a path inside the repo, relative to the folder that holds `.c4mp`; `null` = none | the names above |
+| `board` | The board whose items are releases | `releases` |
+| `tagPattern` | The git tag of a version; must hold `{version}` | `v{version}`, also `{version}` |
+| `url` | The release page, an http(s) address; `{tag}` is replaced | the link line of the notes; in Lite else the GitHub page of the tag |
+| `targets` | Where every release is published: `id` (no space or `#`), `kind`, `where` (`owner/repo`, a package name or a URL), optional `label`. Names and links only: c4mp checks and publishes nothing | none |
+
+**Where "not released" starts** (the cut), the first that works:
+
+1. the newest version tag the current branch contains;
+2. else the commit that added the heading of the newest released version to the notes file;
+3. else the date of the last release: commits after that day (approximate);
+4. else there is no past release: every done item counts and no commits are listed.
+
+C4MP Lite has no git log: it uses the tag, else the date.
+
+**What counts in next**
+
+- Items named in `Unreleased`, whatever their status.
+- Done items (`task`, `feature`, `issue`, `bug`) that are not released and were closed on or after the cut date.
+- The commits after the cut (merge commits left out). A commit that names `b<id>` is folded into that item; any other
+  commit is an item of its own (`commit:<sha>`). At most 500 are read; the rest are counted as not listed.
+- An item that is not done and that only commits name is **not** part of the release. It is listed apart, as
+  "mentioned by commits, not done", and not counted.
+
+The view is of the branch you are on: after you merge into a release branch, it shows what both sides did.
+
+**Marks (in or skip).** An item with no mark is `in`. A `skip` item stays listed, greyed, and is not counted. The marks
+are lines of `.c4mp/projects/<id>/plan/release-marks.txt`, in git, so each branch carries its own:
+
+```
+next b12 in
+next b14 skip # waits for the token spec
+next commit:1a2b3c4d skip
+1.3.0 target:tap skip
+```
+
+`c4mp release mark <release> <item> <in|skip|clear>` changes one line (dry run unless `--yes`). `<release>` is `next` or
+a version that is not out; `<item>` is as `release show` prints it (`b<id>`, `commit:<sha>`) or `target:<id>`. To merge
+the marks of two branches without conflicts, add this line to `.gitattributes` (c4mp never writes that file):
+
+```
+.c4mp/projects/*/plan/release-marks.txt merge=union
+```
+
+The page served by `c4mp serve` can mark items too. `c4mp view` pages and C4MP Lite only read.
+
+**For an agent.** MCP `release_list` answers like `release list --json`; with `release` (a version, `next` or a
+releases-board item id) like `release show --json`. It writes nothing. Read the `problems` lines: they name headings,
+marks and files that could not be used.
+
+**Known limits**
+
+- A notes file that was renamed: without tags, the rename commit becomes the cut (the file's history is not followed).
+- Without tags, an edited version heading moves the cut to the commit that edited it.
+- A done item closed late (marked done after it shipped) shows in `next`; name it in the released section of the notes.
+- C4MP Lite lists at most 250 commits after a tag, or the newest 100 after a date. A new tag with no new commit is seen
+  at the next commit.
+- `c4mp serve` does not watch git refs: a new tag or a checkout that changes no file shows at the next rebuild.
+- In the VS Code extension only `https` links open; an `http` link in a release note does nothing there.
 
 ### Simulations (s-items)
 
@@ -2029,6 +2162,8 @@ route or tool) and Storage view (when the plan has a store; see "Storage kinds" 
 
 With s-items the page also has a Simulations list, a path strip, present mode and a sequence drawer: section 4,
 "Simulations (s-items)", "In the page".
+
+The settings popup shows `c4mp <version>` at the top right and a **Report a problem** row: the text (version, browser, mode, counts, the last page errors without paths or stacks) is shown first, with Copy and Download .txt. The page sends nothing and has no network call; the text ends with `c4mp bug-report --issue`, the command that makes the GitHub link. See "Reporting a problem" in section 4.
 
 ## 9. Not available yet (do not rely on these)
 

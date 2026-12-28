@@ -194,6 +194,9 @@ export function openMapPanel(context: vscode.ExtensionContext, deps: MapDeps): M
       case 'revealFailed':
         vscode.window.setStatusBarMessage('C4MP: that item is not on the current map view', 4000);
         return;
+      case 'openUrl':
+        await vscode.env.openExternal(vscode.Uri.parse(msg.url));
+        return;
     }
   }
 

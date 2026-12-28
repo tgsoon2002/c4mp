@@ -2,6 +2,7 @@ import type { LiveModel } from '../page/liveModel';
 import type { PageExport } from '../page/viewExport';
 import type { LayoutFile } from '../c4/applyLayout';
 import { applyLayoutService, checkLayout } from '../services/planFileEdits';
+import { setReleaseMark, type ReleaseMarkRequest } from '../services/releaseMarks';
 import { runBoardOps, BOARD_PAGE_FIELDS } from '../services/boardEdit';
 import type { BoardPageOp } from '../services/boardEdit';
 import { cleanSettings, readUserSettings, writeUserJson } from '../util/userFiles';
@@ -13,8 +14,8 @@ import { errorText } from '../util/text';
 
 /**
  * Phase 30 SV6 (b793): the API routes of `c4pm serve`. The server has checked the request (checkRequest) and read the
- * body (readJsonBody) before a handler runs. SV18: the write routes (api/layout, api/board, api/settings) each call one
- * guarded service; the page never passes a path, `force` or a field outside the page's list.
+ * body (readJsonBody) before a handler runs. SV18: the write routes (api/layout, api/board, api/settings, and b1411
+ * api/release-mark) each call one guarded service; the page never passes a path, `force` or a field outside the page's list.
  */
 
 export interface ApiContext {
@@ -175,6 +176,17 @@ function settingsBody(body: unknown): unknown {
   return b.settings;
 }
 
+/** `{expect, release, item, mark}` of api/release-mark: exactly these four keys (no path, no force). setReleaseMark checks the values. */
+function releaseMarkBody(body: unknown): { expect: string; req: ReleaseMarkRequest } {
+  const usage = 'api/release-mark takes {"expect": "<stamp>", "release": "<release>", "item": "<item>", "mark": "in|skip|clear"} only';
+  const b = exactObject(body, ['expect', 'release', 'item', 'mark']);
+  const short = (v: unknown): v is string => nonEmpty(v) && v.length <= 200;
+  if (!b || !short(b.expect) || !short(b.release) || !short(b.item) || (b.mark !== 'in' && b.mark !== 'skip' && b.mark !== 'clear')) {
+    throw new RequestRefused(400, usage);
+  }
+  return { expect: b.expect, req: { release: b.release, item: b.item, mark: b.mark } };
+}
+
 /**
  * The API handlers by route ('api/boot', ...):
  * - api/boot: `{ data, generation, stamps, settings, error }` of the current state; `data` is the live model's dataJson as
@@ -187,7 +199,9 @@ function settingsBody(body: unknown): unknown {
  * - api/layout {expect, layout}: applyLayoutService (never force): 200 written, 409 changed since `expect`, 422 refused, 400 bad body.
  * - api/board {expect, ops}: runBoardOps in order, stopping at the first refusal: 200, 409 changed, 422 stopped (stoppedAt), 400.
  * - api/settings {settings}: cleanSettings, then the personal file (0600): 200, 400, 409 file turned off, 500 write error.
- * - api/layout and api/board answer 501 without ctx.repo, api/settings without ctx.settingsFile.
+ * - api/release-mark {expect, release, item, mark} (b1411): setReleaseMark: 200 (with the new marks stamp), 409 the marks
+ *   file changed since `expect`, 422 refused, 400 bad body.
+ * - api/layout, api/board and api/release-mark answer 501 without ctx.repo, api/settings without ctx.settingsFile.
  */
 export function createApiHandlers(ctx: ApiContext): Record<string, ApiHandler> {
   return {
@@ -241,6 +255,20 @@ export function createApiHandlers(ctx: ApiContext): Record<string, ApiHandler> {
         return { status: r.ok ? 200 : r.error?.code === 'changed' ? 409 : 422, json: JSON.stringify(r) };
       } catch (err) {
         return refusal(500, `board save failed: ${errorText(err)}`);
+      } finally {
+        release();
+      }
+    },
+    'api/release-mark': async (req) => {
+      if (!ctx.repo) return notBuilt('api/release-mark', 'b1411')(req);
+      const { expect, req: mark } = releaseMarkBody(req.body);
+      const release = await serveWriteLock(ctx.repo.root);
+      if (typeof release !== 'function') return release;
+      try {
+        const r = setReleaseMark(ctx.repo.root, mark, { yes: true, expectStamp: expect, cli: ctx.repo.cli });
+        return { status: r.ok ? 200 : r.error?.code === 'changed' ? 409 : 422, json: JSON.stringify(r) };
+      } catch (err) {
+        return refusal(500, `release mark failed: ${errorText(err)}`);
       } finally {
         release();
       }

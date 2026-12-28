@@ -34,6 +34,13 @@ describe('P14-G1 viewer script order', () => {
     expect((html.match(/<script>/g) ?? []).length).toBe(2);
   });
 
+  // P33 (b774): report.js sits after host.js and before settings.js so the error ring starts early.
+  it('host.js, report.js, settings.js come in that order', () => {
+    const order = ['window.C4PM_HOST = {', 'window.C4PM_REPORT = {', 'window.C4PM_SETTINGS = {'].map(s => html.indexOf(s));
+    order.forEach(i => expect(i).toBeGreaterThanOrEqual(0));
+    for (let i = 1; i < order.length; i++) expect(order[i]).toBeGreaterThan(order[i - 1]);
+  });
+
   // P20-T11 (b232): every script reads window.C4PM_SETTINGS, so the settings module is the first one.
   it('settings.js comes first', () => {
     const s = html.indexOf('window.C4PM_SETTINGS = {');

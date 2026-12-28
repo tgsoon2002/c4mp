@@ -42,6 +42,11 @@ interface Collected {
 }
 
 const WITH_EXAMPLES = [
+  'bug-report',
+  'release',
+  'release list',
+  'release show',
+  'release mark',
   'view',
   'serve',
   'diff',
@@ -149,6 +154,7 @@ describe('c4mp --help is the documentation', () => {
       expect(c!.text).toContain('Examples:');
       expect(c!.text).toContain(`c4mp ${name}`);
     }
+    expect(all.find(c => c.name === 'bug-report')!.text).toContain('c4mp bug-report --issue');
     const snapshot = all.find(c => c.name === 'snapshot')!;
     expect(snapshot.text).toContain('typescript, python');
   });

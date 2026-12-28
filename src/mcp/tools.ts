@@ -21,7 +21,8 @@
 import type { C4pmConfig, Severity } from '../types';
 import { viewPageInfo } from '../scan/project';
 import { planNoScan } from '../scan/planScan';
-import { CMD_NAME, DATA_DIR, LEGACY_DATA_DIR, MIN_SEVERITIES } from '../constants';
+import { CMD_NAME, DATA_DIR, LEGACY_DATA_DIR, MIN_SEVERITIES, TOOL_VERSION } from '../constants';
+import { buildBugReport, issueUrl, readLastError, renderBugReportMarkdown } from '../services/bugReport';
 import { loadQueryContext } from '../query/context';
 import type { QueryContext } from '../query/context';
 import { staleness, withFingerprint } from '../scan/fingerprint';
@@ -39,6 +40,7 @@ import { formatJson, errorJson } from '../query/format';
 import { checkView, runCheck } from '../query/check';
 import { runStatus } from '../query/status';
 import { listSims, showSim, simReadError, simWriteJson } from '../query/sim';
+import { listReleases, NO_RELEASES, showRelease } from '../query/release';
 import { thrownOutcome } from '../query/guardedWrite';
 import { applySimFile, removeSim } from '../services/simEdit';
 import { DEFAULT_SUGGEST_TOP, planSuggestService } from '../services/planSuggest';
@@ -293,9 +295,12 @@ class ToolError extends Error {
  */
 function reply(run: () => object | Promise<object>): ToolReply | Promise<ToolReply> {
   const fail = (err: unknown): ToolReply => {
+    // b775: the version is a sibling key at the MCP layer only (errorJson is the CLI's --json error contract, unchanged)
+    // A ToolError body (the sim tools' refusals) stays byte-equal to the CLI's --json text: that parity is pinned by tests.
     if (err instanceof ToolError) return { content: [{ type: 'text', text: formatJson(err.body) }], isError: true };
     if (!(err instanceof QueryError)) throw err;
-    return { content: [{ type: 'text', text: JSON.stringify(errorJson(err)) }], isError: true };
+    const version = TOOL_VERSION.split('@')[1];
+    return { content: [{ type: 'text', text: JSON.stringify({ ...errorJson(err), version }) }], isError: true };
   };
   const ok = (value: object): ToolReply => ({ content: [{ type: 'text', text: formatJson(value) }] });
   try {
@@ -408,6 +413,28 @@ const REPO_TOOLS: RepoTool[] = [
       'and the effective config (languages, ignore).',
     inputSchema: { type: 'object', properties: {} },
     run: (repoRoot, cli, _a, session) => runStatus(repoRoot, cli, { session: session() }),
+  },
+  {
+    name: 'release_list',
+    description:
+      'The releases of the repo (release notes file, releases board, git tags, this branch), as `' + CMD_NAME +
+      ' release list --json`: next, planned and past releases with their items and marks. With `release` (a version, ' +
+      '"next" or a releases-board item id): that one with branch, cut and problems, as `' + CMD_NAME + ' release show --json`. ' +
+      'Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: { release: { type: 'string', description: 'A version, "next" or a releases-board item id; default: the list' } },
+    },
+    run: (repoRoot, cli, a) => {
+      if (a.release === undefined) {
+        return { ok: true, command: 'release list', ...(listReleases(repoRoot, cli) ?? { releases: [], note: NO_RELEASES }) };
+      }
+      const release = showRelease(repoRoot, cli, stringArg(a, 'release'));
+      if ('code' in release) {
+        throw new ToolError({ ok: false, command: 'release show', error: { code: release.code, message: release.message } });
+      }
+      return { ok: true, command: 'release show', ...release };
+    },
   },
   {
     name: 'plan_suggest_links',
@@ -535,6 +562,29 @@ function viewPathTool(repoRoot: string): ToolDef {
 }
 
 /**
+ * `bug_report` (b775): the same report as `c4mp bug-report --json` plus its Markdown and the prefilled issue link.
+ * Read-only: writes nothing, sends nothing, opens nothing; the agent shows the text to the person, who opens the link.
+ */
+function bugReportTool(repoRoot: string): ToolDef {
+  return {
+    name: 'bug_report',
+    description:
+      'Read-only; sends nothing and writes nothing. Returns {report, markdown, issueUrl, note}: the bug report of this c4mp ' +
+      '(version, node, os, the last internal error, config key names, repo counts; no source text, no file or element names) ' +
+      'as an object and as Markdown, and a prefilled GitHub new-issue link {url, truncated}. SHOW the person the whole markdown ' +
+      'and ask before they share it; the person opens the link, you do not.',
+    inputSchema: { type: 'object', properties: {} },
+    handler: () => {
+      const report = buildBugReport(repoRoot, { lastError: readLastError(repoRoot) });
+      const link = issueUrl({ ...report, message: report.lastError?.message, argv: report.lastError?.argv });
+      const body = { report, markdown: renderBugReportMarkdown(report), issueUrl: link,
+        note: 'c4mp sent nothing; show the text to the person; they open the link' };
+      return { content: [{ type: 'text', text: formatJson(body) }] };
+    },
+  };
+}
+
+/**
  * Tools for one repo. The context is built on the first call and rebuilt when the fingerprint says the tree changed.
  * Callers (T7c) pass the same `cli` overrides as the CLI's buildCliConfig, and may pass a context they already built
  * (with its fingerprint, see withFingerprint) so the first call does not scan again.
@@ -573,5 +623,5 @@ export function buildTools(repoRoot: string, cli: Partial<C4pmConfig>, initial?:
     handler: (args: Args) => reply(() => t.run(repoRoot, cli, args, session)),
   }));
 
-  return [...queryTools, viewPathTool(repoRoot), ...repoTools];
+  return [...queryTools, viewPathTool(repoRoot), bugReportTool(repoRoot), ...repoTools];
 }

@@ -1,6 +1,6 @@
-import path from 'path';
 import { buildView, renderViewHtml } from '../../src/page/html';
 import type { ViewBoard, ViewBoardEntry, ViewBoardItem, ViewBoardLink, ViewModel, ViewNode } from '../../src/types';
+import { fixtureOutsideRepo } from './fixtures';
 import { runViewerScripts } from './viewer-harness';
 import type { HarnessResult } from './viewer-harness';
 
@@ -50,7 +50,8 @@ export interface BoardPage { h: HarnessResult; model: ViewModel; html: string; s
 
 /** Page for the sample-v2 map. `board` false = no ViewModel.board at all (the page must be unchanged). */
 export function boardPage(opts: { board?: boolean | ((m: ViewModel) => ViewBoard); extraIds?: string[]; uids?: boolean; prelude?: string } = {}): BoardPage {
-  const built = buildView({ repo: path.join(__dirname, '..', 'fixtures/sample-v2') });
+  // outside any repo: inside the public repo the root CHANGELOG.md would give the page release data
+  const built = buildView({ repo: fixtureOutsideRepo('sample-v2') });
   const model = built.model;
   if (opts.uids !== false) walk(model.root, n => { if (n.kind === 'component') n.uid = 'uid-' + n.id; });
   if (opts.board !== false) model.board = typeof opts.board === 'function' ? opts.board(model) : sampleBoard(model);

@@ -1,7 +1,10 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { watchRepo } from '../src/watch';
+import { EventEmitter } from 'events';
+import { watchRepo, watchRoots } from '../src/watch';
+import type { InputRoot, WatchFn } from '../src/watch';
+import { writeAtomic } from '../src/util/fsAtomic';
 import { startProjectWatch, startWatch } from '../src/scan/watchSession';
 import { openProject } from '../src/scan/project';
 import { tryResolveProject } from '../src/outputs';
@@ -256,4 +259,78 @@ describe('watch on the real fs.watch (b1214)', () => {
     expect([...new Set(callbacks.flat())]).toEqual(['src/a.ts']);
     expect(fallbacks.length).toBeLessThanOrEqual(1);
   }, 10000);
+});
+
+// CI 0.15.0 (ubuntu): Node's recursive fs.watch is native on macOS and Windows only. On Linux it watches each file's
+// inode, so a file replaced by rename (writeAtomic: board, plan, release marks) was seen once and never again: serve
+// stopped rebuilding. Where it is not native, a recursive root is watched folder by folder (WatchTuning.nativeRecursive).
+describe('a recursive root watched folder by folder (nativeRecursive false)', () => {
+  let tmp: string;
+  beforeEach(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c4mp-folderwatch-'))); });
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const write = (rel: string, text = 'x'): string => {
+    const file = path.join(tmp, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    return file;
+  };
+  const MARKS = '.c4mp/projects/p/plan/release-marks.txt';
+  const roots = (): InputRoot[] => [
+    { dir: tmp, extensions: ['.ts'], recursive: true },
+    { dir: path.dirname(path.join(tmp, MARKS)), extensions: ['.txt'], recursive: false, files: ['release-marks.txt'] },
+  ];
+
+  it('one watcher per folder, none recursive; a folder made later gets one and its files are reported; a gone one is closed', async () => {
+    for (const f of ['src/a.ts', 'src/deep/b.ts', 'node_modules/m/i.ts', '.git/HEAD', MARKS]) write(f);
+    const open = new Map<string, (event: string, name: string | null) => void>();
+    const calls: { dir: string; recursive: boolean }[] = [];
+    const watch: WatchFn = (dir, o, listener) => {
+      calls.push({ dir, recursive: o.recursive });
+      open.set(dir, listener);
+      return Object.assign(new EventEmitter(), { close: () => { open.delete(dir); } }) as unknown as fs.FSWatcher;
+    };
+    const seen: string[][] = [];
+    const stop = watchRoots(roots(), { repoRoot: tmp, debounceMs: 20, ignore: [], onChange: f => seen.push(f), watch, nativeRecursive: false });
+    try {
+      const rel = (d: string): string => path.relative(tmp, d).split(path.sep).join('/');
+      expect(calls.every(c => !c.recursive)).toBe(true);
+      expect([...open.keys()].map(rel).sort()).toEqual(['', '.c4mp/projects/p/plan', 'src', 'src/deep']);
+
+      write('src/new/c.ts');
+      open.get(path.join(tmp, 'src'))!('rename', 'new');
+      fs.rmSync(path.join(tmp, 'src/deep'), { recursive: true });
+      open.get(path.join(tmp, 'src'))!('rename', 'deep');
+      open.get(path.dirname(path.join(tmp, MARKS)))!('rename', 'release-marks.txt');
+      await sleep(100);
+      expect([...open.keys()].map(rel).sort()).toEqual(['', '.c4mp/projects/p/plan', 'src', 'src/new']);
+      expect(seen).toEqual([[MARKS, 'src/new/c.ts']]);
+    } finally {
+      stop();
+    }
+    expect(open.size).toBe(0);
+  });
+
+  // The real fs.watch, folder by folder (on Linux the default): every replacement by rename is seen, in a sub-folder of
+  // the recursive root and in a listed-file root inside a dot folder. Where fs.watch is refused the polling fallback sees them.
+  it('real fs.watch: a file replaced by rename three times is reported three times', async () => {
+    const files = [write('src/deep/b.ts'), write(MARKS)];
+    const seen: string[][] = [];
+    const stop = watchRoots(roots(), {
+      repoRoot: tmp, debounceMs: 30, ignore: [], onChange: f => seen.push(f), nativeRecursive: false, poll: { minMs: 50, maxMs: 100 },
+    });
+    try {
+      await sleep(300);
+      seen.length = 0;   // late events of the setup writes
+      const since = (from: number): string[] => [...new Set(seen.slice(from).flat())].sort();
+      for (let round = 1; round <= 3; round++) {
+        const from = seen.length;
+        for (const f of files) writeAtomic(f, `round ${round}`);
+        for (let t = 0; t < 60 && since(from).length < 2; t++) await sleep(50);
+        expect([round, since(from)]).toEqual([round, [MARKS, 'src/deep/b.ts']]);
+        await sleep(100);   // late events of this round stay in this round
+      }
+    } finally {
+      stop();
+    }
+  }, 15000);
 });

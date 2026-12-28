@@ -88,8 +88,7 @@ export function inputRootFiles(root: InputRoot, filter: InputFilter): string[] {
     for (const e of entries) {
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) {
-        // b1113 (polling walks this often): a dot or IGNORE_DIRS folder holds no input (inputDropReason drops its files)
-        if (root.recursive && !e.name.startsWith('.') && !IGNORE_DIRS.includes(e.name) && !isInSkippedSystemFolder(abs, filter.repoRoot)) walk(abs);
+        if (root.recursive && walksInto(e.name, abs, filter)) walk(abs);
       } else if (e.isFile() && inputDropReason(root, abs, filter) === null) {
         out.push(abs);
       }
@@ -97,6 +96,40 @@ export function inputRootFiles(root: InputRoot, filter: InputFilter): string[] {
   };
   walk(root.dir);
   return out.sort();
+}
+
+/**
+ * Whether the walk of a recursive root goes into folder `abs` (named `name`). b1113 (polling walks this often): a dot
+ * or IGNORE_DIRS folder holds no input (inputDropReason drops its files), nor a system folder (b1351).
+ */
+function walksInto(name: string, abs: string, filter: InputFilter): boolean {
+  return !name.startsWith('.') && !IGNORE_DIRS.includes(name) && !isInSkippedSystemFolder(abs, filter.repoRoot);
+}
+
+/**
+ * The folders of `root` the input walk goes into: root.dir first, then (recursive only) every folder below it that
+ * walksInto allows. A missing folder gives none. watchRoots watches each one on its own where fs.watch is not
+ * natively recursive (WatchTuning.nativeRecursive).
+ */
+export function inputRootFolders(root: InputRoot, filter: InputFilter): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT' || (err as NodeJS.ErrnoException).code === 'ENOTDIR') return;
+      throw err;
+    }
+    out.push(dir);
+    if (!root.recursive) return;
+    for (const e of entries) {
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory() && walksInto(e.name, abs, filter)) walk(abs);
+    }
+  };
+  walk(root.dir);
+  return out;
 }
 
 /** b1113: fs.watch, or a stand-in with the same call (tests inject one that fails). */
@@ -116,7 +149,17 @@ export interface WatchTuning {
   onFallback?: (err: unknown, poll: { minMs: number; maxMs: number }) => void;
   /** Called at each poll with the interval that came before it (debug and tests). */
   onPoll?: (delayMs: number) => void;
+  /**
+   * false: a recursive root is watched folder by folder (one non-recursive watcher each, new folders added as they
+   * appear). Node's recursive fs.watch is native on macOS and Windows only; on Linux it watches each file's inode, so a
+   * file replaced by rename (writeAtomic) is seen once and its later changes never. Default: NATIVE_RECURSIVE_WATCH with
+   * the real fs.watch, true with an injected `watch`.
+   */
+  nativeRecursive?: boolean;
 }
+
+/** fs.watch(dir, { recursive: true }) is the OS's own on these platforms (see WatchTuning.nativeRecursive). */
+export const NATIVE_RECURSIVE_WATCH = process.platform === 'darwin' || process.platform === 'win32';
 
 /** b1214: the polling intervals of a tuning (DEFAULT_POLL unless set), at least 1 ms, the cap not below the first. */
 export function pollIntervals(poll?: { minMs: number; maxMs: number }): { minMs: number; maxMs: number } {
@@ -178,8 +221,10 @@ export function watchRepo(
  * folder, such as `.c4pm/projects/x/board`, is seen through the repo's watcher or its own). An event counts when a
  * root accepts it (inputDropReason: the dot, IGNORE_DIRS and export rules apply below that root only). A root folder
  * that does not exist yet is waited for: its nearest existing parent is watched (not recursive) until it appears, then
- * the folder gets its watcher and the files already in it are reported. Files are reported repo-relative inside the
- * repo, else absolute; debounced, sorted. Returns the stop function.
+ * the folder gets its watcher and the files already in it are reported. Where recursive fs.watch is not native
+ * (Linux: WatchTuning.nativeRecursive), a recursive root is watched folder by folder, so a file replaced by rename is
+ * seen every time. Files are reported repo-relative inside the repo, else absolute; debounced, sorted. Returns the stop
+ * function.
  */
 export function watchRoots(
   roots: InputRoot[],
@@ -187,6 +232,7 @@ export function watchRoots(
 ): () => void {
   const { debounceMs, onChange } = opts;
   const watchFn: WatchFn = opts.watch ?? ((dir, o, listener) => fs.watch(dir, o, listener));
+  const native = opts.nativeRecursive ?? (opts.watch ? true : NATIVE_RECURSIVE_WATCH);
   const poll = pollIntervals(opts.poll);
   const filter = inputFilter(opts.repoRoot, opts);
   const repoRoot = filter.repoRoot;
@@ -240,6 +286,23 @@ export function watchRoots(
     accept(abs, eventType);
     // a waited-for folder (or a parent of it) may have appeared: arm again
     if (waiting.some(r => r.dir === abs || r.dir.startsWith(abs + path.sep) || abs.startsWith(r.dir + path.sep))) arm();
+    else if (!native) folderEvent(abs);
+  };
+  // Folder by folder (not native): a folder that appeared in a watched one gets its watcher, and the files already in it
+  // (made before the watcher was up) are reported; a watched folder that went has its watcher closed.
+  const folderEvent = (abs: string): void => {
+    let isDir = false;
+    try { isDir = fs.statSync(abs).isDirectory(); } catch { /* gone */ }
+    const watched = watchers.has(`false:${abs}`);
+    if (isDir === watched) return;
+    if (isDir && (!walksInto(path.basename(abs), abs, filter) || !roots.some(r => r.recursive && abs.startsWith(r.dir + path.sep)))) return;
+    arm();
+    if (!isDir) return;
+    for (const dir of inputRootFolders({ dir: abs, extensions: [], recursive: true }, filter)) {
+      let names: fs.Dirent[] = [];
+      try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { /* gone meanwhile */ }
+      for (const e of names) if (e.isFile()) accept(path.join(dir, e.name), 'rename');
+    }
   };
   const nearestExisting = (dir: string): string => {
     let d = dir;
@@ -298,8 +361,11 @@ export function watchRoots(
     for (const r of roots) {
       const exists = fs.existsSync(r.dir);
       if (!exists) nowWaiting.push(r);
-      const entry = exists ? { dir: r.dir, recursive: r.recursive } : { dir: nearestExisting(r.dir), recursive: false };
-      wanted.set(`${entry.recursive}:${entry.dir}`, entry);
+      // not native: a recursive root is each of its folders, not recursive
+      const entries = !exists ? [{ dir: nearestExisting(r.dir), recursive: false }]
+        : r.recursive && !native ? inputRootFolders(r, filter).map(dir => ({ dir, recursive: false }))
+          : [{ dir: r.dir, recursive: r.recursive }];
+      for (const entry of entries) wanted.set(`${entry.recursive}:${entry.dir}`, entry);
     }
     const all = [...wanted.values()];
     const covered = (e: { dir: string; recursive: boolean }): boolean => all.some(o => o !== e && o.recursive &&
@@ -318,6 +384,8 @@ export function watchRoots(
       try {
         w = watchFn(e.dir, { recursive: e.recursive }, (eventType, filename) => onEvent(e.dir, eventType, filename));
       } catch (err) {
+        // folder by folder: a sub-folder removed since the walk is no input (its parent's watcher reports it)
+        if (!native && !fs.existsSync(e.dir)) continue;
         if (!armed) throw err;   // at the start the caller hears it; later (inside an event) polling takes over
         startPolling(e.dir, err);
         return;

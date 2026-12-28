@@ -1,5 +1,5 @@
-import path from 'path';
 import { buildView } from '../src/page/html';
+import { fixtureOutsideRepo } from './helpers/fixtures';
 import { loadViewer, runViewerScripts } from './helpers/viewer-harness';
 import { BOARD_EXTRA_IDS, sampleBoard } from './helpers/viewer-board-fixture';
 
@@ -13,12 +13,13 @@ function fakeLive(checks: Check[]) {
 }
 
 function samplePage(globals?: Record<string, unknown>) {
-  const html = buildView({ repo: path.join(__dirname, 'fixtures/sample') }).html;
+  // outside any repo: inside the public repo the root CHANGELOG.md would add the Releases view and its checks
+  const html = buildView({ repo: fixtureOutsideRepo('sample') }).html;
   return runViewerScripts(html, globals ? { globals } : {});
 }
 
 function boardPageWith(globals: Record<string, unknown>) {
-  const { model } = buildView({ repo: path.join(__dirname, 'fixtures/sample-v2') });
+  const { model } = buildView({ repo: fixtureOutsideRepo('sample-v2') });
   model.board = sampleBoard(model);
   return loadViewer(model, { extraIds: BOARD_EXTRA_IDS, globals });
 }

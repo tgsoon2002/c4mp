@@ -6,6 +6,11 @@ Newest version first. Dates are release dates (YYYY-MM-DD).
 Versions 0.1.0 to 0.8.1 were written down afterwards (2026-11-10) from the roadmap, the git history and the board.
 They list the main points of each version, not every change.
 
+## Unreleased
+
+### Fixed
+- Linux: `serve`, `watch` and the language server saw a file that c4mp writes by replacing it (board, plan, release marks) only the first time; later changes did not rebuild the page. Node's recursive file watch is native only on macOS and Windows; on Linux c4mp now watches each folder on its own.
+
 ## 0.15.0 (2026-12-27)
 
 ### Added

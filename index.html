@@ -277,15 +277,14 @@ scoop install c4mp</code></pre></div></div>
    <div class="code" style="margin-top:12px"><pre><code>code --install-extension tgsoon2002.c4mp</code></pre></div>
   </div>
   <div class="panel">
-   <h2>What is new in 0.14.0</h2>
-   <p class="note" style="margin-top:0">Since 0.13.0:</p>
+   <h2>What is new in 0.15.0</h2>
+   <p class="note" style="margin-top:0">Since 0.14.0:</p>
    <ul class="list">
-    <li>Find every use of a name, and rename it safely, also CSS classes, ids and data- attributes.</li>
-    <li>Whole-word search and replace-text across many files.</li>
-    <li><code>c4mp update</code> replaces the program with the newest release, from 0.14.0 on.</li>
-    <li>C language: read <code>.c</code> and <code>.h</code> files, as a language add-on.</li>
-    <li>C4MP Lite: a new layout for phone and desktop, a branch list, and it opens at once from a copy kept on your device.</li>
-    <li>One command renumbers a task id that a merge left twice.</li>
+    <li>Releases view: what was released, what is planned, and what is ready but not released yet.</li>
+    <li><code>c4mp bug-report</code> makes a report that you read before you share it. C4MP sends nothing.</li>
+    <li>Shell scripts, part 1: functions, top-level variables and <code>source</code> imports, as a language add-on.</li>
+    <li>C4MP Lite saves no tokens, and you can pick a repo from one list.</li>
+    <li>C4MP Lite fix: a saved copy of a private repo now shows only after GitHub confirms your token can read it.</li>
    </ul>
   </div>
  </div></section>
@@ -295,8 +294,7 @@ scoop install c4mp</code></pre></div></div>
   <p class="lede">What we plan next. Order and timing can change.</p>
   <div class="road">
    <div class="panel now"><span class="tag">In progress</span><h3>Working on now</h3><ul class="list">
-    <li>Report a bug from the app: a prefilled GitHub issue, nothing is sent by itself.<small>Built, in review.</small></li>
-    <li>Shell scripts as a language pack.<small>First part built, in review.</small></li>
+    <li>Shell scripts as a language pack.<small>First part shipped in 0.15.0; calls between functions are next.</small></li>
     <li>Speed: faster scan and a faster map for big repos.<small>Some gains shipped; more being measured.</small></li>
     <li>Language packs: each language as an add-on you can install.<small>Mostly done; publishing the packs is next.</small></li>
     <li>A move command: move a file and fix imports and plan links.<small>Design written.</small></li>
@@ -304,7 +302,6 @@ scoop install c4mp</code></pre></div></div>
    <div class="panel"><span class="tag">Next</span><h3>Next</h3><ul class="list">
     <li>The VS Code extension on Open VSX, for Cursor, Windsurf and VSCodium.</li>
     <li>A Deployment view: your servers and databases, and which container runs where.<small>Design written.</small></li>
-    <li>A Release view: past and planned releases, read from your changelog and release board.</li>
     <li>Terraform (HCL) files as a language pack.</li>
     <li>C4MP Lite with a full code scan in the browser.</li>
    </ul></div>
@@ -323,6 +320,14 @@ scoop install c4mp</code></pre></div></div>
   <h2>Releases</h2>
   <p class="lede">What each version added. Newest first.</p>
   <div class="panel rel"><div class="rel-scroll" tabindex="0" role="region" aria-label="Release history">
+   <article><div><h3>0.15.0</h3><span class="tag">2026-12-27</span></div><ul class="list">
+    <li>Releases view: released, planned, and ready but not released. Also <code>c4mp release list</code> and <code>show</code>.</li>
+    <li><code>c4mp bug-report</code>: a report that you read before you share it.</li>
+    <li>Shell scripts, part 1, as a language add-on.</li>
+    <li>C4MP Lite saves no tokens. A token stays only while the page is open.</li>
+    <li>C4MP Lite: pick a repo from one list, or search GitHub.</li>
+    <li>Fix: C4MP Lite shows a saved private plan only after GitHub confirms your token can read the repo.</li>
+   </ul></article>
    <article><div><h3>0.14.0</h3><span class="tag">2026-12-26</span></div><ul class="list">
     <li>Find every use of a name, and rename it safely.</li>
     <li>Rename and search also work for CSS classes, ids and data- attributes.</li>
@@ -446,7 +451,7 @@ scoop install c4mp</code></pre></div></div>
   <div class="links"><a class="b b2" href="docs/">Docs and FAQ</a><a class="b b2" href="https://github.com/tgsoon2002/c4mp">Source code</a><a class="b b2" href="https://github.com/tgsoon2002/c4mp-releases/releases">Releases and downloads</a></div>
  </div></section>
 </main>
-<footer><span>C4MP 0.14.0</span><span><a href="docs/">Docs</a> · <a href="lite/">Lite</a> · <a href="learn/">Learn</a></span><span>Your crew, your map, your plan, in one camp.</span></footer>
+<footer><span>C4MP 0.15.0</span><span><a href="docs/">Docs</a> · <a href="lite/">Lite</a> · <a href="learn/">Learn</a></span><span>Your crew, your map, your plan, in one camp.</span></footer>
 
 <script>
 {

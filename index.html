@@ -6,6 +6,9 @@
 <title>C4MP: a C4 architecture map of your code</title>
 <meta name="description" content="C4MP is a free, open-source C4 architecture map of your code. See where the code drifts from your plan, and give your AI agent the same map and task board.">
 <link rel="canonical" href="https://tgsoon2002.github.io/c4mp/">
+<link rel="alternate" hreflang="en" href="https://tgsoon2002.github.io/c4mp/">
+<link rel="alternate" hreflang="vi" href="https://tgsoon2002.github.io/c4mp/vi/">
+<link rel="alternate" hreflang="x-default" href="https://tgsoon2002.github.io/c4mp/">
 <meta name="google-site-verification" content="J4CR8jFrn8YQgKGpPxLs23aJ9rfVYdPMD_ceEvGnNg0" />
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#05070d">
@@ -23,6 +26,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
 <script>document.documentElement.classList.remove('nojs')</script>
+<script>try{if(localStorage.getItem('c4mp-lang')==='vi')location.replace('vi/'+location.hash)}catch(e){}</script>
 <style>
 :root{color-scheme:dark;--bg:#05070d;--deep:#070a12;--ink:#e8f3ef;--mute:#9fb3ad;--soft:#c5d6d0;--line:rgba(143,217,194,.18);--mint:#8FD9C2;--ember:#E98B4B;--rx:0deg;--ry:0deg}
 *{box-sizing:border-box;min-width:0}
@@ -52,6 +56,13 @@ p code,li code{background:#132028;padding:1px 6px;border-radius:4px;overflow-wra
 .b:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ember);outline-offset:3px}
 .note{font-size:15px;color:var(--mute);margin:12px 0 0}
 .note a{color:var(--mint)}
+
+/* language */
+.lang{position:absolute;top:16px;right:max(2vw,16px);z-index:4;display:flex;border:1px solid var(--line);border-radius:6px;background:rgba(7,11,20,.88);overflow:hidden}
+.lang a{display:flex;align-items:center;min-height:44px;padding:0 14px;color:var(--soft);text-decoration:none;font-size:14px}
+.lang a[aria-current]{background:var(--mint);color:#05070d;font-weight:600}
+.lang a:hover{text-decoration:underline}
+.lang a:focus-visible{outline-offset:-3px}
 
 /* hero */
 .hero{position:relative;z-index:1;min-height:100svh;display:grid;align-items:center;padding:10vh max(6vw,16px) 12vh;padding-right:max(6vw,72px);perspective:1200px}
@@ -174,6 +185,9 @@ body.still .cut{animation:none}
 </head>
 <body>
 <a class="skip" href="#get">Skip to what you get</a>
+<!-- lang:start -->
+<nav class="lang" aria-label="Language"><a href="./" hreflang="en" lang="en" data-lang="en" aria-current="true">English</a><a href="vi/" hreflang="vi" lang="vi" data-lang="vi">Tiếng Việt</a></nav>
+<!-- lang:end -->
 <canvas id="sky" aria-hidden="true"></canvas>
 <div class="vignette"></div>
 
@@ -266,7 +280,7 @@ body.still .cut{animation:none}
 scoop install c4mp</code></pre></div></div>
   </div>
   <p class="after">Then, in your project folder, run <code>c4mp init</code> and <code>c4mp serve</code>: the live map opens in your browser.</p>
-  <p class="note">C4MP reads TypeScript, JavaScript, Python, Rust, C#, PHP, C++ and Swift. Go, Java and Ruby need a language pack: see <a href="https://github.com/tgsoon2002/c4mp#languages">Languages</a>.</p>
+  <p class="note">C4MP reads TypeScript, JavaScript, Python, Rust, C#, PHP, C++ and Swift. Go, Java, Ruby, C and Shell need a language pack: see <a href="https://github.com/tgsoon2002/c4mp#languages">Languages</a>.</p>
  </div></section>
 
  <section class="band"><div class="wrap cols" style="margin-top:0">
@@ -456,6 +470,9 @@ scoop install c4mp</code></pre></div></div>
 <script>
 {
 const $=id=>document.getElementById(id);
+
+/* language: keep the visitor's choice */
+document.querySelectorAll('[data-lang]').forEach(a=>['click','auxclick'].forEach(t=>a.addEventListener(t,()=>{try{localStorage.setItem('c4mp-lang',a.dataset.lang)}catch(e){}})));
 
 /* copy buttons */
 document.querySelectorAll('.code').forEach(box=>{const b=document.createElement('button');b.type='button';b.className='copy';b.textContent='Copy';box.appendChild(b);

@@ -1,0 +1,618 @@
+<!doctype html>
+<!-- Made from ../index.html by tools/build-vi.mjs. Do not edit here. -->
+<html lang="vi" class="nojs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C4MP: bản đồ kiến trúc C4 cho code của bạn</title>
+<meta name="description" content="C4MP là bản đồ kiến trúc C4 miễn phí, mã nguồn mở cho code của bạn. Xem code lệch khỏi kế hoạch ở đâu, và đưa cho AI agent cùng bản đồ và board đó.">
+<link rel="canonical" href="https://tgsoon2002.github.io/c4mp/vi/">
+<link rel="alternate" hreflang="en" href="https://tgsoon2002.github.io/c4mp/">
+<link rel="alternate" hreflang="vi" href="https://tgsoon2002.github.io/c4mp/vi/">
+<link rel="alternate" hreflang="x-default" href="https://tgsoon2002.github.io/c4mp/">
+<meta name="google-site-verification" content="J4CR8jFrn8YQgKGpPxLs23aJ9rfVYdPMD_ceEvGnNg0" />
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" href="../assets/favicon.ico">
+<meta property="og:type" content="website">
+<meta property="og:title" content="C4MP: bản đồ kiến trúc C4 cho code của bạn">
+<meta property="og:url" content="https://tgsoon2002.github.io/c4mp/vi/">
+<meta property="og:locale" content="vi_VN">
+<meta property="og:site_name" content="C4MP">
+<meta property="og:description" content="Đồng đội, bản đồ, kế hoạch: cùng chung một trại. Miễn phí và mã nguồn mở.">
+<meta property="og:image" content="https://tgsoon2002.github.io/c4mp/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://tgsoon2002.github.io/c4mp/assets/social-preview.png">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"C4MP","description":"C4MP is a free, open-source C4 architecture map of your code. See where the code drifts from your plan, and give your AI agent the same map and task board.","url":"https://tgsoon2002.github.io/c4mp/","image":"https://tgsoon2002.github.io/c4mp/assets/social-preview.png","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux, Windows","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://www.apache.org/licenses/LICENSE-2.0","author":{"@type":"Organization","name":"C4MP","url":"https://github.com/tgsoon2002/c4mp"},"sameAs":["https://github.com/tgsoon2002/c4mp","https://marketplace.visualstudio.com/items?itemName=tgsoon2002.c4mp"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<script>document.documentElement.classList.remove('nojs')</script>
+<style>
+:root{color-scheme:dark;--bg:#05070d;--deep:#070a12;--ink:#e8f3ef;--mute:#9fb3ad;--soft:#c5d6d0;--line:rgba(143,217,194,.18);--mint:#8FD9C2;--ember:#E98B4B;--rx:0deg;--ry:0deg}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.015em;margin:0}
+a{color:var(--mint)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em}
+p code,li code{background:#132028;padding:1px 6px;border-radius:4px;overflow-wrap:anywhere}
+.skip{position:absolute;left:16px;top:-60px;z-index:9;background:var(--mint);color:#05070d;padding:10px 14px;border-radius:6px;font-weight:600}
+.skip:focus{top:16px}
+#sky{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block}
+.vignette{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 50%,transparent 55%,rgba(0,0,0,.55))}
+
+/* HUD panel */
+.panel{position:relative;background:rgba(7,11,20,.82);border:1px solid var(--line);border-radius:6px;padding:clamp(20px,3vw,32px);box-shadow:0 30px 80px -30px rgba(0,0,0,.8)}
+.panel::before,.panel::after{content:"";position:absolute;width:16px;height:16px;border:2px solid var(--mint);pointer-events:none}
+.panel::before{top:-1px;left:-1px;border-right:0;border-bottom:0}
+.panel::after{bottom:-1px;right:-1px;border-left:0;border-top:0}
+.status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);margin-bottom:14px}
+.status i{width:7px;height:7px;border-radius:50%;background:var(--ember);box-shadow:0 0 10px var(--ember);flex:none}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+.b{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:6px;text-decoration:none;font:700 16px "Space Grotesk",system-ui,sans-serif}
+.b1{background:var(--mint);color:#05070d;box-shadow:inset 0 -3px 0 var(--ember)}
+.b2{border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--ink)}
+.b:hover{filter:brightness(1.08)}
+.b:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ember);outline-offset:3px}
+.note{font-size:15px;color:var(--mute);margin:12px 0 0}
+.note a{color:var(--mint)}
+
+/* language */
+.lang{position:absolute;top:16px;right:max(2vw,16px);z-index:4;display:flex;border:1px solid var(--line);border-radius:6px;background:rgba(7,11,20,.88);overflow:hidden}
+.lang a{display:flex;align-items:center;min-height:44px;padding:0 14px;color:var(--soft);text-decoration:none;font-size:14px}
+.lang a[aria-current]{background:var(--mint);color:#05070d;font-weight:600}
+.lang a:hover{text-decoration:underline}
+.lang a:focus-visible{outline-offset:-3px}
+
+/* hero */
+.hero{position:relative;z-index:1;min-height:100svh;display:grid;align-items:center;padding:10vh max(6vw,16px) 12vh;padding-right:max(6vw,72px);perspective:1200px}
+.hero .panel{position:relative;z-index:2;max-width:520px;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform 1.4s cubic-bezier(.2,.7,.2,1)}
+/* floating product cut-outs */
+.cloud{position:absolute;z-index:1;right:max(5vw,70px);top:9vh;width:min(50vw,760px);height:68vh;perspective:1100px;pointer-events:none}
+.cloud .rig{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform 1.6s cubic-bezier(.2,.7,.2,1)}
+.cut{position:absolute;left:var(--x);top:var(--y);width:calc(var(--w)*1px*var(--s,1));height:auto;border-radius:8px;transform:translateZ(calc(var(--z)*1px));box-shadow:0 0 0 1px rgba(143,217,194,.22),0 24px 50px -12px rgba(0,0,0,.85),0 0 40px -10px rgba(143,217,194,.25);animation:bob var(--d,12s) ease-in-out infinite;animation-delay:var(--dl,0s)}
+.cut.back{opacity:.8}
+@keyframes bob{50%{translate:0 -10px;rotate:.6deg}}
+@media(max-width:1100px){.cloud{--s:.75;width:56vw;right:40px}}
+@media(max-width:700px){.hero{align-items:end;padding-top:46svh;padding-bottom:10svh}.cloud{--s:.56;left:8px;right:8px;top:5svh;width:auto;height:40svh}.cut.d{display:none}.hero .panel{background:rgba(7,11,20,.7)}}
+.logo img{height:44px;width:auto;display:block;margin-bottom:18px}
+.hero h1{font-size:clamp(32px,4.6vw,50px);line-height:1.06}
+.hero p.about{color:var(--soft);font-size:19px;margin:12px 0 0}
+.cue{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);font-size:14px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:6px}
+.cue span{width:1px;height:36px;background:linear-gradient(var(--ember),transparent)}
+@media(max-width:700px){.cue{left:auto;right:16px;transform:none;align-items:flex-end}}
+
+/* story */
+.story{position:relative;z-index:1;height:800svh}
+.pin{position:sticky;top:0;height:100svh;perspective:1200px;overflow:hidden}
+.ch{position:absolute;left:50%;translate:-50% 0;bottom:10svh;width:min(780px,calc(100% - 32px - 56px));opacity:0;pointer-events:none;transform:translate3d(0,26px,-160px) rotateX(var(--rx)) rotateY(var(--ry));transition:opacity .9s ease,transform 1.4s cubic-bezier(.2,.7,.2,1)}
+.ch.on{opacity:1;pointer-events:auto;transform:translate3d(0,0,0) rotateX(var(--rx)) rotateY(var(--ry))}
+.ch h2{font-size:clamp(25px,3.4vw,36px);line-height:1.1}
+.ch p{color:var(--soft);margin:12px 0 0}
+.ch .n{font-size:14px;color:var(--mint);margin-bottom:6px}
+.ch .n b{color:var(--ember);font-weight:600}
+.shot{display:block;width:100%;height:auto;max-height:34svh;object-fit:contain;object-position:left;margin-top:16px;border-radius:6px;border:1px solid var(--line)}
+.ch .shot{object-position:center;max-height:40svh;background:#000}
+.ch .shots{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:16px}.ch .shots .shot{margin-top:0}
+@media(max-width:700px){.ch{left:16px;translate:none;width:calc(100% - 32px - 48px);bottom:6svh;padding:18px}.ch p{font-size:16px}.shot{max-height:26svh}}
+.nojs .story{height:auto}
+.nojs .pin{position:static;height:auto;overflow:visible;padding:0 max(6vw,16px)}
+.nojs .ch{position:relative;left:auto;bottom:auto;translate:none;width:auto;max-width:780px;margin:0 auto 32px;opacity:1;pointer-events:auto;transform:none}
+.nojs #rail,.nojs #motion,.nojs .cue{display:none}
+
+/* rail */
+#rail{position:fixed;right:max(2vw,10px);top:50%;transform:translateY(-50%);z-index:3;display:flex;flex-direction:column;gap:2px;transition:opacity .6s}
+#rail .track{position:absolute;right:21px;top:22px;bottom:22px;width:1px;background:var(--line)}
+#rail .fill{position:absolute;inset:0;background:var(--mint);transform-origin:top;transform:scaleY(0)}
+#rail button{position:relative;display:flex;align-items:center;justify-content:flex-end;gap:10px;min-height:44px;min-width:44px;background:none;border:0;color:var(--mute);font:13px system-ui,sans-serif;cursor:pointer;padding:0 14px 0 0}
+#rail button i{width:9px;height:9px;border-radius:50%;background:#16232a;border:1px solid var(--line);flex:none}
+#rail button[aria-current=step]{color:var(--ink)}
+#rail button[aria-current=step] i{background:var(--mint);border-color:var(--mint);box-shadow:0 0 12px var(--mint)}
+#rail span{opacity:0;transition:opacity .4s}
+#rail:hover span,#rail button[aria-current=step] span{opacity:1}
+@media(max-width:700px){#rail span{display:none}}
+body.past #rail{opacity:0;pointer-events:none}
+#motion{position:fixed;left:16px;bottom:16px;z-index:3;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:rgba(7,11,20,.88);color:var(--ink);font:14px system-ui,sans-serif;cursor:pointer;transition:opacity .6s}
+body.past #motion{opacity:0;pointer-events:none}
+
+/* content below the story */
+.rest{position:relative;z-index:2;background:linear-gradient(180deg,rgba(7,10,18,.6),var(--deep) 220px);border-top:1px solid var(--line)}
+.band{padding-block:clamp(40px,6vw,84px);padding-inline:max(5vw,16px)}
+.band+.band{padding-top:0}
+.wrap{max-width:1120px;margin:0 auto}
+.rest h2{font-size:clamp(26px,3.4vw,38px);line-height:1.1;margin-bottom:10px}
+.rest h3{font-size:19px;margin:0 0 6px}
+.lede{font-size:18px;max-width:64ch;color:var(--soft);margin:0}
+
+.bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin-top:26px}
+.bento .panel{padding:20px;display:flex;flex-direction:column;gap:12px}
+.bento p{margin:0;color:var(--soft);font-size:16px}
+.bento img,.bento video{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--line);margin-top:auto}
+.t-map{grid-column:span 3;grid-row:span 2}.t-board{grid-column:span 3}.t-sim{grid-column:span 3}.t-io{grid-column:span 6}.t-ai{grid-column:span 6}
+.t-map img{aspect-ratio:723/700;object-fit:cover;object-position:top}
+.t-board img+img{margin-top:0}
+.strip{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:18px 2px 22px;margin-top:8px;scrollbar-color:rgba(143,217,194,.4) transparent}
+.strip figure{flex:0 0 min(78vw,720px);margin:0;scroll-snap-align:start}
+.strip img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--line);box-shadow:0 30px 60px -30px rgba(0,0,0,.9),0 0 50px -20px rgba(143,217,194,.3)}
+.strip figcaption{font-size:15px;color:var(--mute);margin-top:10px}
+.t-io .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:auto}
+.t-io .pair img{margin:0}
+.bento .t-ai{flex-direction:row;align-items:center;gap:24px}
+.works{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-top:16px;font-size:13px;color:var(--soft)}.works img{width:22px;height:22px;opacity:.92}.chips{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}.chips li{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03);font-size:14px}.chips img{width:20px;height:20px;border:0;border-radius:0;margin:0}.t-ai .lg{margin:10px 0 0;font-size:13px;color:var(--soft)}.bento .t-ai{align-items:flex-start}
+@media(max-width:700px){.bento .t-ai .dot{display:none}.works{gap:8px 10px}.works img{width:20px;height:20px}}
+.t-ai .dot{flex:none;width:64px;height:64px;border-radius:50%;border:1px dashed var(--mint);display:grid;place-items:center}
+.t-ai .dot i{width:12px;height:12px;border-radius:50%;background:var(--mint);box-shadow:0 0 14px var(--mint)}
+@media(max-width:900px){.t-map,.t-board,.t-sim,.t-io{grid-column:span 6;grid-row:auto}}
+
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:22px}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+.cmd .lab{font-size:15px;color:var(--mute);margin:0 0 8px}
+.code{position:relative}
+pre{margin:0;background:#0b141b;border:1px solid var(--line);border-radius:6px;padding:14px 76px 14px 14px;overflow-x:auto;font-size:14px;line-height:1.55}
+.copy{position:absolute;top:7px;right:7px;min-height:32px;padding:0 10px;border-radius:5px;border:1px solid var(--line);background:#12202a;color:var(--ink);font:13px system-ui,sans-serif;cursor:pointer}
+.copy:hover{border-color:var(--mint)}
+.after{margin-top:20px;color:var(--soft)}
+
+.list{padding-left:20px;margin:12px 0 0}
+.list li{margin-bottom:8px;color:var(--soft)}
+.list li::marker{color:var(--ember)}
+.road{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:22px}
+@media(max-width:900px){.road{grid-template-columns:minmax(0,1fr)}}
+.road .list li small{display:block;font-size:13px;color:var(--mute)}
+.road .panel{padding:22px}
+.road .tag,.rel .tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:4px;margin-bottom:10px;border:1px solid var(--line);color:var(--mute)}
+.road .now .tag{border-color:var(--ember);color:var(--ember)}
+.road .list,.rel .list{margin-top:4px}
+.road .list li,.rel .list li{font-size:16px}
+.panel.rel{padding:0;margin-top:22px}
+.rel-scroll{max-height:560px;overflow-y:auto;padding:0 22px;scrollbar-color:rgba(143,217,194,.4) transparent}
+.rel article{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 16px;padding:20px 0}
+.rel article+article{border-top:1px solid var(--line)}
+.rel article:first-child .tag{border-color:var(--ember);color:var(--ember)}
+.rel .tag{margin:0}
+.rel .list{margin:0;overflow-wrap:anywhere}
+.rel .list li:last-child{margin-bottom:0}
+@media(max-width:700px){.rel-scroll{padding:0 16px}.rel article{grid-template-columns:minmax(0,1fr);gap:10px}}
+.rel-more{margin:16px 0 0}
+
+.links{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+footer{position:relative;z-index:2;background:var(--deep);border-top:1px solid var(--line);padding:22px max(5vw,16px);color:var(--mute);font-size:14px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+@media(prefers-reduced-motion:reduce){.cut{animation:none}.ch,.hero .panel,.cloud .rig{transition:opacity .3s}}
+body.still .cut{animation:none}
+</style>
+<style>[hidden]{display:none!important}</style>
+</head>
+<body>
+<a class="skip" href="#get">Chuyển đến phần C4MP có gì</a>
+<!-- lang:start -->
+<nav class="lang" aria-label="Ngôn ngữ"><a href="../" hreflang="en" lang="en" data-lang="en">English</a><a href="./" hreflang="vi" lang="vi" data-lang="vi" aria-current="true">Tiếng Việt</a></nav>
+<!-- lang:end -->
+<canvas id="sky" aria-hidden="true"></canvas>
+<div class="vignette"></div>
+
+<nav id="rail" aria-label="Các chương">
+ <div class="track"><div class="fill" id="fill"></div></div>
+ <button type="button" data-i="0" aria-current="step"><span>Trại</span><i></i></button>
+ <!-- rail:start · generated from story/chapters.json by tools/build-story.mjs -->
+ <button type="button" data-i="1"><span>Phóng to</span><i></i></button>
+ <button type="button" data-i="2"><span>Độ lệch</span><i></i></button>
+ <button type="button" data-i="3"><span>Mô phỏng</span><i></i></button>
+ <button type="button" data-i="4"><span>Agent</span><i></i></button>
+ <button type="button" data-i="5"><span>Vào/ra</span><i></i></button>
+ <button type="button" data-i="6"><span>Lite</span><i></i></button>
+ <button type="button" data-i="7"><span>Xem thử</span><i></i></button>
+ <!-- rail:end -->
+</nav>
+<button id="motion" type="button">Tắt chuyển động</button>
+
+<header class="hero">
+ <div class="panel">
+  <a class="logo" href="./"><img src="../assets/c4mp-logo-dark@2x.png" alt="Logo C4MP" width="744" height="256"></a>
+  <div class="status"><i></i>Mới: C4MP Lite</div>
+  <h1>Đồng đội, bản đồ, kế hoạch: cùng chung một trại.</h1>
+  <p class="about">C4MP là bản đồ kiến trúc C4 miễn phí cho code của bạn. Xem code đang lệch khỏi kế hoạch ở đâu.</p>
+  <div class="btns"><a class="b b1" href="../demo/">Xem demo</a><a class="b b2" href="../lite/">Mở C4MP Lite</a></div>
+  <p class="note" data-until="2026-12-25T20:00:00+07:00">Bài mới trong <a href="../learn/" hreflang="en">mục Learn</a>: <a href="../learn/vscode/" hreflang="en">VS Code thật ra chạy thế nào</a>, đọc từ chính code của nó (tiếng Anh).</p>
+  <p class="note" data-release="2026-12-25T20:00:00+07:00" data-until="2026-12-27T20:00:00+07:00" hidden>Bài mới trong <a href="../learn/" hreflang="en">mục Learn</a>: <a href="../learn/temporal/" hreflang="en">Temporal thật ra chạy thế nào</a>, đọc từ chính code của nó (tiếng Anh).</p>
+  <p class="note" data-release="2026-12-27T20:00:00+07:00" hidden>Bài mới trong <a href="../learn/" hreflang="en">mục Learn</a>: <a href="../learn/sqlite/" hreflang="en">SQLite thật ra chạy thế nào</a>, đọc từ chính code của nó (tiếng Anh).</p>
+ </div>
+ <div class="cloud" id="cloud" aria-hidden="true"><div class="rig">
+  <img class="cut back" src="../assets/cut/api.png" alt="" style="--x:16%;--y:6%;--w:430;--z:-60;--d:16s">
+  <img class="cut d" src="../assets/cut/plan.png" alt="" style="--x:58%;--y:30%;--w:290;--z:20;--d:13s;--dl:-3s">
+  <img class="cut" src="../assets/cut/sim-step.png" alt="" style="--x:36%;--y:58%;--w:400;--z:70;--d:14s;--dl:-6s">
+  <img class="cut" src="../assets/cut/card-b2.png" alt="" style="--x:0%;--y:44%;--w:213;--z:110;--d:11s;--dl:-2s">
+  <img class="cut" src="../assets/cut/card-b3.png" alt="" style="--x:72%;--y:0%;--w:199;--z:60;--d:12s;--dl:-5s">
+  <img class="cut d" src="../assets/cut/stats.png" alt="" style="--x:4%;--y:80%;--w:257;--z:30;--d:15s;--dl:-8s">
+  <img class="cut" src="../assets/cut/node-api.png" alt="" style="--x:3%;--y:14%;--w:126;--z:150;--d:10s;--dl:-1s">
+  <img class="cut" src="../assets/cut/node-db.png" alt="" style="--x:80%;--y:64%;--w:126;--z:130;--d:12s;--dl:-7s">
+  <img class="cut d" src="../assets/cut/sim-table.png" alt="" style="--x:52%;--y:-6%;--w:116;--z:140;--d:11s;--dl:-4s">
+ </div></div>
+ <div class="cue" aria-hidden="true">Cuộn xuống để cất cánh<span></span></div>
+</header>
+
+<section class="story" id="story" aria-label="Giới thiệu nhanh về C4MP">
+ <div class="pin">
+  <!-- story:start · generated from story/chapters.json by tools/build-story.mjs, edit there -->
+  <article class="ch panel"><div class="n">1/7 · Bản đồ</div><h2>Phóng to từ toàn hệ thống xuống tận từng hàm.</h2><p>Đi từng lớp một, lúc nào bạn cũng biết mình đang ở đâu.</p><img class="shot" src="../assets/shots/architecture.webp" srcset="../assets/shots/architecture-800.webp 800w, ../assets/shots/architecture.webp 1389w" sizes="(max-width: 700px) 90vw, 780px" alt="Bản đồ C4MP của toàn bộ hệ thống cửa hàng: người dùng, container và dịch vụ bên ngoài" width="1389" height="868" loading="lazy"></article>
+  <article class="ch panel"><div class="n">2/7 · Kế hoạch</div><h2>Xem code lệch khỏi kế hoạch ở đâu.</h2><p>Mỗi task, mỗi bug đều gắn với phần kế hoạch mà nó thay đổi.</p><img class="shot" src="../assets/shots/zoom-api.webp" srcset="../assets/shots/zoom-api-800.webp 800w, ../assets/shots/zoom-api.webp 1389w" sizes="(max-width: 700px) 90vw, 780px" alt="Phóng to phần API trên bản đồ, có phần kế hoạch của nó bên cạnh" width="1389" height="868" loading="lazy"></article>
+  <article class="ch panel"><div class="n">3/7 · Mô phỏng</div><h2>Đi qua một luồng xử lý, từng bước một.</h2><p>Theo một request chạy trên bản đồ, qua từng chặng.</p><video class="shot vid" src="../assets/video/sim-dark-small.mp4" poster="../assets/video/sim-dark-small-poster.webp" width="560" height="314" muted loop playsinline preload="none" controls aria-label="Một mô phỏng đi trên bản đồ, từng lời gọi một"></video></article>
+  <article class="ch panel"><div class="n">4/7 · Cho cả AI agent</div><h2>Đưa cho AI agent cùng tấm bản đồ đó.</h2><p>Qua MCP, agent đọc kế hoạch và board giống hệt bạn.</p><div class="works"><span>Dùng được với</span><img src="../assets/logos/claudecode.svg" alt="Claude Code" title="Claude Code" width="22" height="22" loading="lazy"><img src="../assets/logos/codex.svg" alt="Codex" title="Codex" width="22" height="22" loading="lazy"><img src="../assets/logos/cursor.svg" alt="Cursor" title="Cursor" width="22" height="22" loading="lazy"><img src="../assets/logos/windsurf.svg" alt="Windsurf" title="Windsurf" width="22" height="22" loading="lazy"><img src="../assets/logos/githubcopilot.svg" alt="GitHub Copilot" title="GitHub Copilot" width="22" height="22" loading="lazy"><img src="../assets/logos/geminicli.svg" alt="Gemini CLI" title="Gemini CLI" width="22" height="22" loading="lazy"><img src="../assets/logos/cline.svg" alt="Cline" title="Cline" width="22" height="22" loading="lazy"><span>và nhiều nữa</span></div><img class="shot" src="../assets/shots/kanban.webp" srcset="../assets/shots/kanban-800.webp 800w, ../assets/shots/kanban.webp 1389w" sizes="(max-width: 700px) 90vw, 780px" alt="Bản đồ với board Kanban bên dưới, đúng kế hoạch và board mà agent đọc" width="1389" height="868" loading="lazy"></article>
+  <article class="ch panel"><div class="n">5/7 · Đầu vào, đầu ra và lưu trữ</div><h2>Thấy rõ cái gì đi vào, cái gì đi ra, cái gì được lưu lại.</h2><p>Một bên là màn hình, lệnh, route và tool. Bên kia là bảng và trường dữ liệu, được đối chiếu với kế hoạch của bạn.</p><div class="shots"><img class="shot" src="../assets/shots/io.webp" srcset="../assets/shots/io-800.webp 800w, ../assets/shots/io.webp 1280w" sizes="(max-width: 700px) 45vw, 380px" alt="Màn hình vào/ra: các màn hình của web app, route của API và lệnh của worker, kèm đầu vào" width="1280" height="720" loading="lazy"><img class="shot" src="../assets/shots/storage.webp" srcset="../assets/shots/storage-800.webp 800w, ../assets/shots/storage.webp 1280w" sizes="(max-width: 700px) 45vw, 380px" alt="Màn hình lưu trữ: các bảng, trường và liên kết trong database của cửa hàng" width="1280" height="720" loading="lazy"></div><div class="btns"><a class="b b1" href="../demo/#io">Mở màn hình vào/ra</a><a class="b b2" href="../demo/#storage">Mở màn hình lưu trữ</a></div></article>
+  <article class="ch panel" id="lite"><div class="n">6/7 · <b>Mới</b></div><h2>Mở dự án của chính bạn ngay trên trình duyệt.</h2><p>Repo GitHub nào có thư mục <code>.c4mp</code> cũng mở được. Không cần cài gì, và C4MP Lite chỉ đọc. Giao diện bằng tiếng Anh.</p><img class="shot" src="../assets/shots/lite.webp" srcset="../assets/shots/lite-800.webp 800w, ../assets/shots/lite.webp 1280w" sizes="(max-width: 700px) 90vw, 780px" alt="C4MP Lite hiện bản đồ của repo cửa hàng ví dụ" width="1280" height="723" loading="lazy"><div class="btns"><a class="b b1" href="../lite/">Mở C4MP Lite</a><a class="b b2" href="../lite/#gh=tgsoon2002/c4mp-shop-demo">Mở repo ví dụ</a></div><p class="note">Repo công khai thì không cần đăng nhập. Không có gì được gửi cho chúng tôi.</p></article>
+  <article class="ch panel"><div class="n">7/7 · Xem thử</div><h2>Giờ thì xem bản thật nhé.</h2><video class="shot vid" src="../assets/video/hero-dark.mp4" poster="../assets/video/hero-dark-poster.webp" width="720" height="404" muted loop playsinline preload="none" controls aria-label="Giới thiệu nhanh bản đồ, board và các màn hình của C4MP"></video><div class="btns"><a class="b b1" href="../demo/">Xem demo</a><a class="b b2" href="#install">Cài C4MP</a></div></article>
+  <!-- story:end -->
+ </div>
+</section>
+
+<main class="rest" id="rest">
+ <section class="band" id="get"><div class="wrap">
+  <h2>C4MP có gì</h2>
+  <div class="bento">
+   <div class="panel t-map"><h3>Bản đồ</h3><p>Từ toàn hệ thống xuống tận từng hàm.</p><img src="../assets/shots/map-tile.webp" alt="Bản đồ C4MP của cửa hàng demo" width="723" height="824" loading="lazy"></div>
+   <div class="panel t-board"><h3>Board</h3><p>Task, tính năng và bug, gắn với kế hoạch.</p><img src="../assets/shots/kanban-tile.webp" alt="Board C4MP ở dạng Kanban" width="723" height="320" loading="lazy"><img src="../assets/shots/dashboard-tile.webp" alt="Dashboard của board, đếm theo trạng thái" width="723" height="338" loading="lazy"></div>
+   <div class="panel t-sim"><h3>Mô phỏng</h3><p>Đi qua một luồng xử lý, từng bước một.</p><video class="vid" src="../assets/video/sim-dark-small.mp4" poster="../assets/video/sim-dark-small-poster.webp" width="560" height="314" muted loop playsinline preload="none" controls aria-label="Một mô phỏng đi trên bản đồ"></video></div>
+   <div class="panel t-io"><h3>Đầu vào, đầu ra và lưu trữ</h3><p>Cái gì đi vào, cái gì đi ra, cái gì được lưu lại.</p><div class="pair"><img src="../assets/shots/io.webp" alt="Màn hình vào/ra" width="1280" height="720" loading="lazy"><img src="../assets/shots/storage.webp" alt="Màn hình lưu trữ" width="1280" height="720" loading="lazy"></div></div>
+   <div class="panel t-ai"><div class="dot" aria-hidden="true"><i></i></div><div class="ai-txt"><h3>Cho cả AI agent</h3><p>Cùng bản đồ, cùng kế hoạch, qua MCP. Agent nào hỗ trợ MCP cũng dùng được.</p><p class="lg">Agent</p><ul class="chips"><li><img src="../assets/logos/claudecode.svg" alt="" width="20" height="20" loading="lazy">Claude Code</li><li><img src="../assets/logos/codex.svg" alt="" width="20" height="20" loading="lazy">Codex</li><li><img src="../assets/logos/cursor.svg" alt="" width="20" height="20" loading="lazy">Cursor</li><li><img src="../assets/logos/windsurf.svg" alt="" width="20" height="20" loading="lazy">Windsurf</li><li><img src="../assets/logos/githubcopilot.svg" alt="" width="20" height="20" loading="lazy">GitHub Copilot</li><li><img src="../assets/logos/geminicli.svg" alt="" width="20" height="20" loading="lazy">Gemini CLI</li><li><img src="../assets/logos/cline.svg" alt="" width="20" height="20" loading="lazy">Cline</li></ul><p class="lg">Model chạy trên máy hoặc trên cloud, thông qua agent của bạn</p><ul class="chips"><li><img src="../assets/logos/ollama.svg" alt="" width="20" height="20" loading="lazy">Ollama</li><li><img src="../assets/logos/lmstudio.svg" alt="" width="20" height="20" loading="lazy">LM Studio</li><li><img src="../assets/logos/deepseek.svg" alt="" width="20" height="20" loading="lazy">DeepSeek</li><li><img src="../assets/logos/qwen.svg" alt="" width="20" height="20" loading="lazy">Qwen</li></ul></div></div>
+  </div>
+ </div></section>
+
+ <section class="band" id="screens"><div class="wrap">
+  <h2>Xem kỹ hơn</h2>
+  <div class="strip" tabindex="0" aria-label="Ảnh chụp màn hình C4MP, cuộn ngang để xem">
+   <figure><img src="../assets/shots/architecture.webp" srcset="../assets/shots/architecture-800.webp 800w, ../assets/shots/architecture.webp 1389w" sizes="(max-width: 923px) 78vw, 720px" alt="Toàn hệ thống trên bản đồ" width="1389" height="868" loading="lazy"><figcaption>Toàn hệ thống</figcaption></figure>
+   <figure><img src="../assets/shots/zoom-api.webp" srcset="../assets/shots/zoom-api-800.webp 800w, ../assets/shots/zoom-api.webp 1389w" sizes="(max-width: 923px) 78vw, 720px" alt="Phóng to phần API, kèm phần kế hoạch của nó" width="1389" height="868" loading="lazy"><figcaption>Phóng to, có kế hoạch ngay bên cạnh</figcaption></figure>
+   <figure><img src="../assets/shots/kanban.webp" srcset="../assets/shots/kanban-800.webp 800w, ../assets/shots/kanban.webp 1389w" sizes="(max-width: 923px) 78vw, 720px" alt="Bản đồ với board Kanban bên dưới" width="1389" height="868" loading="lazy"><figcaption>Bản đồ và board cùng lúc</figcaption></figure>
+   <figure><img src="../assets/shots/dashboard.webp" srcset="../assets/shots/dashboard-800.webp 800w, ../assets/shots/dashboard.webp 1389w" sizes="(max-width: 923px) 78vw, 720px" alt="Dashboard của board" width="1389" height="868" loading="lazy"><figcaption>Dashboard của sprint</figcaption></figure>
+   <figure><img src="../assets/shots/io.webp" srcset="../assets/shots/io-800.webp 800w, ../assets/shots/io.webp 1280w" sizes="(max-width: 923px) 78vw, 720px" alt="Màn hình vào/ra: màn hình, route và lệnh" width="1280" height="720" loading="lazy"><figcaption>Màn hình vào/ra</figcaption></figure>
+   <figure><img src="../assets/shots/storage.webp" srcset="../assets/shots/storage-800.webp 800w, ../assets/shots/storage.webp 1280w" sizes="(max-width: 923px) 78vw, 720px" alt="Màn hình lưu trữ" width="1280" height="720" loading="lazy"><figcaption>Màn hình lưu trữ</figcaption></figure>
+   <figure><img src="../assets/shots/lite.webp" srcset="../assets/shots/lite-800.webp 800w, ../assets/shots/lite.webp 1280w" sizes="(max-width: 923px) 78vw, 720px" alt="C4MP Lite trên trình duyệt" width="1280" height="723" loading="lazy"><figcaption>C4MP Lite</figcaption></figure>
+  </div>
+ </div></section>
+
+ <section class="band" id="install"><div class="wrap">
+  <h2>Cài đặt</h2>
+  <div class="cols">
+   <div class="cmd"><p class="lab">macOS hoặc Linux, bằng Homebrew:</p><div class="code"><pre><code>brew install tgsoon2002/c4mp/c4mp</code></pre></div></div>
+   <div class="cmd"><p class="lab">macOS hoặc Linux, bằng script cài đặt:</p><div class="code"><pre><code>curl -fsSL https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.sh | sh</code></pre></div></div>
+   <div class="cmd"><p class="lab">Windows, trong PowerShell:</p><div class="code"><pre><code>irm https://github.com/tgsoon2002/c4mp-releases/releases/latest/download/install.ps1 | iex</code></pre></div></div>
+   <div class="cmd"><p class="lab">Windows, bằng Scoop:</p><div class="code"><pre><code>scoop bucket add c4mp https://github.com/tgsoon2002/scoop-c4mp
+scoop install c4mp</code></pre></div></div>
+  </div>
+  <p class="after">Sau đó, trong thư mục dự án, chạy <code>c4mp init</code> rồi <code>c4mp serve</code>: bản đồ sẽ mở trên trình duyệt và tự cập nhật.</p>
+  <p class="note">C4MP đọc được TypeScript, JavaScript, Python, Rust, C#, PHP, C++ và Swift. Go, Java, Ruby, C và Shell cần thêm gói ngôn ngữ: xem mục <a href="https://github.com/tgsoon2002/c4mp#languages" hreflang="en">Ngôn ngữ lập trình</a> (tiếng Anh).</p>
+ </div></section>
+
+ <section class="band"><div class="wrap cols" style="margin-top:0">
+  <div class="panel">
+   <h2>Extension cho VS Code</h2>
+   <p class="lede" style="font-size:17px">Kế hoạch, board và bản đồ ngay trong VS Code, kết quả đối chiếu kế hoạch hiện trong danh sách Problems. Cần cài chương trình <code>c4mp</code> ở trên trước.</p>
+   <p class="after">Tải từ <a href="https://marketplace.visualstudio.com/items?itemName=tgsoon2002.c4mp">Visual Studio Marketplace</a>, hoặc chạy:</p>
+   <div class="code" style="margin-top:12px"><pre><code>code --install-extension tgsoon2002.c4mp</code></pre></div>
+  </div>
+  <div class="panel">
+   <h2>Có gì mới trong 0.15.0</h2>
+   <p class="note" style="margin-top:0">So với 0.14.0:</p>
+   <ul class="list">
+    <li>Màn hình Releases: cái gì đã phát hành, cái gì đang lên kế hoạch, cái gì đã xong nhưng chưa phát hành.</li>
+    <li><code>c4mp bug-report</code> tạo báo cáo lỗi để bạn đọc trước khi chia sẻ. C4MP không tự gửi gì cả.</li>
+    <li>Shell script, phần 1: hàm, biến ở cấp ngoài cùng và lệnh <code>source</code>, dưới dạng gói ngôn ngữ.</li>
+    <li>C4MP Lite không lưu token nào, và bạn chọn repo từ một danh sách duy nhất.</li>
+    <li>Sửa lỗi C4MP Lite: bản lưu của repo riêng tư giờ chỉ hiện sau khi GitHub xác nhận token của bạn đọc được repo đó.</li>
+   </ul>
+  </div>
+ </div></section>
+
+ <section class="band" id="roadmap"><div class="wrap">
+  <h2>Lộ trình</h2>
+  <p class="lede">Những việc chúng tôi dự định làm tiếp. Thứ tự và thời gian có thể thay đổi.</p>
+  <div class="road">
+   <div class="panel now"><span class="tag">Đang tiến hành</span><h3>Đang làm</h3><ul class="list">
+    <li>Gói ngôn ngữ cho Shell script.<small>Phần đầu đã có trong 0.15.0; tiếp theo là lời gọi giữa các hàm.</small></li>
+    <li>Tốc độ: quét nhanh hơn và bản đồ mượt hơn với repo lớn.<small>Một phần đã phát hành; phần còn lại đang đo.</small></li>
+    <li>Gói ngôn ngữ: mỗi ngôn ngữ là một gói cài thêm.<small>Gần xong; tiếp theo là phát hành các gói.</small></li>
+    <li>Lệnh move: chuyển file, tự sửa import và liên kết trong kế hoạch.<small>Đã có bản thiết kế.</small></li>
+   </ul></div>
+   <div class="panel"><span class="tag">Tiếp theo</span><h3>Tiếp theo</h3><ul class="list">
+    <li>Đưa extension VS Code lên Open VSX, cho Cursor, Windsurf và VSCodium.</li>
+    <li>Màn hình Deployment: server, database của bạn, và container nào chạy ở đâu.<small>Đã có bản thiết kế.</small></li>
+    <li>Gói ngôn ngữ cho file Terraform (HCL).</li>
+    <li>C4MP Lite quét toàn bộ code ngay trên trình duyệt.</li>
+   </ul></div>
+   <div class="panel"><span class="tag">Sau này</span><h3>Sau này</h3><ul class="list">
+    <li>Bản hosted dành cho nhóm.</li>
+    <li>Nối bản đồ giữa các repo: trỏ tới C4MP của nhóm khác và kiểm tra xem các route bạn gọi có còn không.</li>
+    <li>Plug-in cho các công cụ mà nhóm đang dùng, như Jira.</li>
+    <li>Luồng task: mỗi task có một tuyến đường trên bản đồ.</li>
+    <li>Phần lõi nhanh hơn bằng WebAssembly hoặc Rust: đang nghiên cứu.</li>
+    <li>Thêm nhiều màn hình khác.</li>
+   </ul></div>
+  </div>
+ </div></section>
+
+ <section class="band" id="releases"><div class="wrap">
+  <h2>Các bản phát hành</h2>
+  <p class="lede">Mỗi phiên bản có thêm gì. Mới nhất ở trên.</p>
+  <div class="panel rel"><div class="rel-scroll" tabindex="0" role="region" aria-label="Lịch sử phát hành">
+   <article><div><h3>0.15.0</h3><span class="tag">2026-12-27</span></div><ul class="list">
+    <li>Màn hình Releases: đã phát hành, đang lên kế hoạch, và đã xong nhưng chưa phát hành. Có cả <code>c4mp release list</code> và <code>show</code>.</li>
+    <li><code>c4mp bug-report</code>: báo cáo lỗi để bạn đọc trước khi chia sẻ.</li>
+    <li>Shell script, phần 1, dưới dạng gói ngôn ngữ.</li>
+    <li>C4MP Lite không lưu token. Token chỉ tồn tại khi trang còn mở.</li>
+    <li>C4MP Lite: chọn repo từ một danh sách, hoặc tìm trên GitHub.</li>
+    <li>Sửa lỗi: C4MP Lite chỉ hiện kế hoạch riêng tư đã lưu sau khi GitHub xác nhận token của bạn đọc được repo.</li>
+   </ul></article>
+   <article><div><h3>0.14.0</h3><span class="tag">2026-12-26</span></div><ul class="list">
+    <li>Tìm mọi chỗ dùng một tên, và đổi tên an toàn.</li>
+    <li>Đổi tên và tìm kiếm dùng được cho cả class, id trong CSS và thuộc tính data-.</li>
+    <li>Tìm nguyên từ và thay văn bản trên nhiều file.</li>
+    <li><code>c4mp update</code>: kiểm tra phiên bản mới và cập nhật.</li>
+    <li>Ngôn ngữ C: đọc file <code>.c</code> và <code>.h</code>, dưới dạng gói ngôn ngữ.</li>
+    <li>C4MP Lite: bố cục mới cho điện thoại và máy tính, thêm danh sách branch.</li>
+    <li>Phát hiện hai mục trùng id trên board sau khi merge, và một lệnh để đánh số lại.</li>
+   </ul></article>
+   <article><div><h3>0.13.0</h3><span class="tag">2026-12-16</span></div><ul class="list">
+    <li>Sửa nhiều mục trong kế hoạch hoặc board từ một file, chỉ trong một bước.</li>
+    <li>Gợi ý liên kết cho các phần của kế hoạch, và kiểm tra liên kết có thể đã cũ.</li>
+    <li>Đã lần theo được lời gọi hàm trong C++ và Swift.</li>
+    <li>Extension VS Code và trang live: thêm cài đặt và sửa nhiều lỗi.</li>
+    <li>Nhanh và an toàn hơn với repo lớn và khi nhiều lệnh cùng ghi một lúc.</li>
+   </ul></article>
+   <article><div><h3>0.12.0</h3><span class="tag">2026-12-08</span></div><ul class="list">
+    <li>Đã build nhưng không phát hành. Các thay đổi này ra cùng 0.13.0.</li>
+    <li>Extension VS Code: bản đồ, board và các lỗi kế hoạch ngay trong editor.</li>
+    <li>Đổi tên một hàm và mọi lời gọi tới nó bằng <code>c4mp edit rename</code>.</li>
+    <li>Gói ngôn ngữ, có thêm gói cho Go, Java và Ruby.</li>
+    <li>Xuất bản đồ, kế hoạch hoặc board ra file.</li>
+   </ul></article>
+   <article><div><h3>0.11.0</h3><span class="tag">2026-11-26</span></div><ul class="list">
+    <li>Sản phẩm đổi tên thành C4MP (trước là C4PM).</li>
+    <li>Giấy phép chuyển sang Apache-2.0.</li>
+    <li><code>c4mp migrate</code> chuyển thư mục dự án cũ sang tên mới.</li>
+   </ul></article>
+   <article><div><h3>0.10.1</h3><span class="tag">2026-11-25</span></div><ul class="list">
+    <li>Hiện lại link của trang live. Lệnh cài đặt giờ tìm được các bản cũ của chương trình. Sửa lỗi cài đặt.</li>
+   </ul></article>
+   <article><div><h3>0.10.0</h3><span class="tag">2026-11-25</span></div><ul class="list">
+    <li>Bản đồ live trên trình duyệt, tự tải lại khi kế hoạch, board hoặc code thay đổi.</li>
+    <li>Sửa bố cục và board ngay trên trang đó.</li>
+    <li>Tải một bản của trang, kèm hoặc không kèm source code.</li>
+    <li>Đọc file JSON, Markdown và file kế hoạch theo từng mục.</li>
+   </ul></article>
+   <article><div><h3>0.9.1</h3><span class="tag">2026-11-19</span></div><ul class="list">
+    <li>Bản tải cho macOS (Apple Silicon và Intel) và Linux, kèm checksum.</li>
+    <li>Script cài đặt một dòng.</li>
+    <li>Mũi tên giữa các file trong một ô trên bản đồ.</li>
+   </ul></article>
+   <article><div><h3>0.9.0</h3><span class="tag">2026-11-18</span></div><ul class="list">
+    <li>Mô phỏng: chạy từng bước một luồng trên bản đồ, kèm sequence diagram.</li>
+    <li>Cấp system context, có người dùng và các hệ thống bên ngoài.</li>
+    <li>Di chuyển, đổi kích thước khung trên bản đồ, và tự động sắp xếp.</li>
+    <li>Kiểm tra code đi ngược thứ tự các lớp của bạn.</li>
+    <li>Bản đồ giữ nguyên góc nhìn khi bạn tải lại trang.</li>
+   </ul></article>
+   <article><div><h3>0.8.2</h3><span class="tag">2026-11-10</span></div><ul class="list">
+    <li>Truy vấn nhanh hơn nhiều khi repo không thay đổi.</li>
+    <li>Sửa hàm, class hoặc test theo tên.</li>
+   </ul></article>
+   <article><div><h3>0.8.1</h3><span class="tag">2026-11-10</span></div><ul class="list">
+    <li>Sửa lỗi: người dùng và hệ thống bên ngoài được vẽ đúng chỗ trên bản đồ.</li>
+   </ul></article>
+   <article><div><h3>0.8.0</h3><span class="tag">2026-11-09</span></div><ul class="list">
+    <li>Màn hình lưu trữ: kho dữ liệu, bản ghi và trường.</li>
+    <li>Wireframe cho các màn hình trong phần vào/ra.</li>
+    <li>Git hook tốn ít bộ nhớ và thời gian hơn nhiều.</li>
+   </ul></article>
+   <article><div><h3>0.7.1</h3><span class="tag">2026-11-06</span></div><ul class="list">
+    <li>Test được gắn với phần kế hoạch mà nó kiểm tra.</li>
+    <li>Di chuyển hoặc đổi tên một phần kế hoạch cùng mọi chỗ tham chiếu tới nó.</li>
+    <li>Nhóm component theo lớp trên bản đồ.</li>
+   </ul></article>
+   <article><div><h3>0.7.0</h3><span class="tag">2026-11-02</span></div><ul class="list">
+    <li>Lệnh, route API và tool MCP trong phần vào/ra.</li>
+    <li>Đọc bảng database từ file migration SQL.</li>
+   </ul></article>
+   <article><div><h3>0.6.0</h3><span class="tag">2026-11-01</span></div><ul class="list">
+    <li>Phần vào/ra: màn hình, các thành phần và cách di chuyển giữa chúng.</li>
+    <li>Kho dữ liệu, bản ghi và trường trong kế hoạch.</li>
+    <li>Cửa sổ cài đặt và các thanh bên đổi được kích thước.</li>
+   </ul></article>
+   <article><div><h3>0.5.3</h3><span class="tag">2026-10-25</span></div><ul class="list">
+    <li>Lệnh cài và gỡ cài đặt. Chuẩn viết kế hoạch thành văn bản.</li>
+   </ul></article>
+   <article><div><h3>0.5.2</h3><span class="tag">2026-10-25</span></div><ul class="list">
+    <li>Chương trình một file, không cần Node.</li>
+    <li>Đọc Rust, C#, PHP và C++.</li>
+    <li>Xem một hàm gọi những gì và ai gọi nó. Tìm kiếm văn bản.</li>
+    <li>Dashboard cho board.</li>
+   </ul></article>
+   <article><div><h3>0.5.1</h3><span class="tag">2026-10-24</span></div><ul class="list">
+    <li>Mục trên board có mô tả, tài liệu và kích cỡ. Loại mới: quyết định và câu hỏi.</li>
+   </ul></article>
+   <article><div><h3>0.5.0</h3><span class="tag">2026-10-23</span></div><ul class="list">
+    <li>Công cụ cho AI agent, qua dòng lệnh và MCP.</li>
+    <li>Board task gắn với kế hoạch, dạng Kanban hoặc danh sách.</li>
+    <li>Lệnh để sửa kế hoạch và board.</li>
+   </ul></article>
+   <article><div><h3>0.4.0</h3><span class="tag">2026-10-17</span></div><ul class="list">
+    <li>Mỗi ô trên bản đồ cho biết nó đến từ đâu.</li>
+    <li>Bố cục cây mới và hướng dẫn có sẵn trong chương trình.</li>
+   </ul></article>
+   <article><div><h3>0.3.0</h3><span class="tag">2026-10-12</span></div><ul class="list">
+    <li>Thanh bên: cây có tab file, và chi tiết của ô đang chọn.</li>
+    <li>Bố cục cho màn hình hẹp.</li>
+   </ul></article>
+   <article><div><h3>0.2.0</h3><span class="tag">2026-10-11</span></div><ul class="list">
+    <li>Quét code TypeScript, JavaScript và Python, và so sánh hai lần quét.</li>
+    <li>Đối chiếu file kế hoạch với code.</li>
+    <li>Trang bản đồ phóng to thu nhỏ được. Lịch sử theo từng git commit.</li>
+   </ul></article>
+   <article><div><h3>0.1.0</h3><span class="tag">2026-09-29</span></div><ul class="list">
+    <li>Bắt đầu dự án. Không phát hành.</li>
+   </ul></article>
+  </div></div>
+  <p class="rel-more"><a href="https://github.com/tgsoon2002/c4mp/blob/main/CHANGELOG.md">Toàn bộ changelog (tiếng Anh)</a></p>
+ </div></section>
+
+ <section class="band"><div class="wrap">
+  <h2>Góp sức cho C4MP</h2>
+  <p class="lede">C4MP là mã nguồn mở, và có hai phần rất hợp để bắt đầu:</p>
+  <div class="cols">
+   <div class="panel"><h3>Ngôn ngữ lập trình</h3><p class="note">Thêm ngôn ngữ của bạn thành một gói, không cần sửa phần lõi. Xem <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-language" hreflang="en">cách thêm ngôn ngữ</a> (tiếng Anh).</p></div>
+   <div class="panel"><h3>Bộ màu</h3><p class="note">Tạo bộ màu của riêng bạn rồi chia sẻ. Xem <a href="https://github.com/tgsoon2002/c4mp/blob/main/CONTRIBUTING.md#adding-a-color-theme" hreflang="en">cách thêm bộ màu</a> (tiếng Anh).</p></div>
+  </div>
+  <p class="after">Dùng thử C4MP mà bị kẹt, hay có ý tưởng? <a href="https://discord.gg/2RhSgNN5s">Hỏi trên Discord của C4MP</a>. Nếu gặp bug, hãy <a href="https://github.com/tgsoon2002/c4mp/issues">mở issue</a>.</p>
+  <div class="links"><a class="b b1" href="https://discord.gg/2RhSgNN5s">Vào Discord</a><a class="b b2" href="../docs/">Tài liệu và hỏi đáp (tiếng Anh)</a><a class="b b2" href="https://github.com/tgsoon2002/c4mp">Source code</a><a class="b b2" href="https://github.com/tgsoon2002/c4mp-releases/releases">Bản phát hành và tải về</a></div>
+ </div></section>
+</main>
+<footer><span>C4MP 0.15.0</span><span><a href="../docs/">Tài liệu (tiếng Anh)</a> · <a href="../lite/">Lite</a> · <a href="../learn/">Learn (tiếng Anh)</a> · <a href="https://discord.gg/2RhSgNN5s">Discord</a></span><span>Đồng đội, bản đồ, kế hoạch: cùng chung một trại.</span></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+
+/* language: keep the visitor's choice */
+document.querySelectorAll('[data-lang]').forEach(a=>['click','auxclick'].forEach(t=>a.addEventListener(t,()=>{try{localStorage.setItem('c4mp-lang',a.dataset.lang)}catch(e){}})));
+
+/* copy buttons */
+document.querySelectorAll('.code').forEach(box=>{const b=document.createElement('button');b.type='button';b.className='copy';b.textContent='Sao chép';box.appendChild(b);
+ b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(box.querySelector('code').textContent);b.textContent='Đã chép'}catch(e){b.textContent='Hãy tự chọn'}setTimeout(()=>b.textContent='Sao chép',1800)})});
+
+/* ---------- sky ---------- */
+const cv=$('sky'),ctx=cv.getContext('2d');
+const mq=matchMedia('(prefers-reduced-motion: reduce)');
+let still=mq.matches,user=false;
+let W=0,H=0;
+const size=()=>{const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=Math.round(W*d);cv.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0)};
+size();addEventListener('resize',size);
+
+let sd=11;const r=()=>(sd=sd*16807%2147483647)/2147483647;
+const g=()=>{const u=r()||1e-6,v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(6.283*v)};
+const DEPTH=3600,small=W<700;
+const C=[];for(let i=0;i<10;i++)C.push({x:(r()-.5)*1300,y:(r()-.5)*700,z:500+i*330+r()*120});
+const P=[];
+C.forEach((c,ci)=>{const n=small?12:24;for(let k=0;k<n;k++)P.push({x:c.x+g()*110,y:c.y+g()*90,z:c.z+g()*90,c:ci,w:r()*6.283})});
+const loose=small?50:90;for(let k=0;k<loose;k++)P.push({x:(r()-.5)*2400,y:(r()-.5)*1500,z:200+r()*DEPTH,c:-1,w:r()*6.283});
+const E=[],adj=P.map(()=>[]),deg=P.map(()=>0);
+for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const a=P[i],b=P[j];const d=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);if(d<(a.c===b.c&&a.c>=0?150:200)&&deg[i]<4&&deg[j]<4){E.push([i,j]);adj[i].push(E.length-1);adj[j].push(E.length-1);deg[i]++;deg[j]++}}
+const S=P.map(()=>({v:0}));
+
+const story=$('story'),rest=$('rest'),fill=$('fill'),mb=$('motion'),cloud=$('cloud');
+const chs=[...document.querySelectorAll('.ch')],rail=[...document.querySelectorAll('#rail button')];
+let gnd=1,cam=300,camX=0,camY=0,act=0,t=0,prev=performance.now(),driftC=-1,pulses=[];
+const NC=chs.length,fx=new Array(NC+1).fill(0);fx[0]=1;
+story.style.height=(NC+1)*100+'svh';
+
+const measure=()=>{const y=scrollY,top=story.offsetTop,len=Math.max(story.offsetHeight-H,1);const all=Math.min(Math.max(y/(top+len),0),1);let a=0;if(y>=top-H*.3){const p=Math.min(Math.max((y-top)/len,0),.9999);a=1+Math.floor(p*NC)}return{all,a,y}};
+const setAct=()=>{chs.forEach((c,i)=>{const on=i+1===act;c.classList.toggle('on',on);c.toggleAttribute('inert',!on)});rail.forEach((b,i)=>b.setAttribute('aria-current',i===act?'step':'false'))};
+rail.forEach((b,i)=>b.addEventListener('click',()=>{const len=story.offsetHeight-H;const top=i===0?0:story.offsetTop+((i-1)/NC+.1)*len;scrollTo({top,behavior:still?'auto':'smooth'})}));
+const setStill=v=>{still=v;document.body.classList.toggle('still',v);mb.textContent=v?'Bật chuyển động':'Tắt chuyển động';if(v)document.documentElement.style.setProperty('--rx','0deg'),document.documentElement.style.setProperty('--ry','0deg')};
+setStill(still);
+mb.addEventListener('click',()=>{user=true;setStill(!still)});
+mq.addEventListener('change',e=>{if(!user)setStill(e.matches)});
+addEventListener('pointermove',e=>{if(still||e.pointerType!=='mouse')return;const s=document.documentElement.style;s.setProperty('--rx',((e.clientY/H-.5)*-4).toFixed(2)+'deg');s.setProperty('--ry',((e.clientX/W-.5)*6).toFixed(2)+'deg')});
+
+const visEdge=()=>{for(let k=0;k<30;k++){const e=(r()*E.length)|0;if(S[E[e][0]].v&&S[E[e][1]].v)return e}return (r()*E.length)|0};
+const MINT='143,217,194',EMB='233,139,75';
+
+const draw=dt=>{
+ ctx.clearRect(0,0,W,H);
+ const f=Math.min(W,H)*.95;
+ if(fx[2]>.01&&driftC<0){let best=1e9;C.forEach((c,i)=>{const d=Math.abs(c.z-(cam+700));if(d<best){best=d;driftC=i}})}
+ if(fx[2]<=.01)driftC=-1;
+ for(let i=0;i<P.length;i++){const p=P[i],s=S[i];let x=p.x,y=p.y,z=p.z;
+  if(p.c>=0){const c=C[p.c];const k=1+.6*Math.min(Math.max(1-(c.z-cam)/1200,0),1);x=c.x+(x-c.x)*k;y=c.y+(y-c.y)*k;z=c.z+(z-c.z)*k;if(p.c===driftC){x+=150*fx[2];y-=50*fx[2]}}
+  if(!still){x+=Math.sin(t*.00035+p.w)*9;y+=Math.cos(t*.0003+p.w*1.3)*7}
+  const dz=z-cam;
+  if(dz<60||dz>2600){s.v=0;continue}
+  const q=f/dz;s.x=W/2+(x-camX)*q;s.y=H/2+(y-camY)*q;s.r=Math.min(Math.max(.6,1.9*q),4);
+  s.a=Math.min((dz-60)/260,1)*Math.min((2600-dz)/1100,1);s.v=s.a>.01;s.d=p.c===driftC}
+ const dim=(1-.45*Math.max(fx[NC],fx[NC-1]*.6))*(1-.45*gnd);
+ ctx.lineWidth=1;
+ for(const [i,j] of E){const a=S[i],b=S[j];if(!a.v||!b.v)continue;const al=Math.min(a.a,b.a)*.3*dim;
+  ctx.strokeStyle=(a.d&&b.d)?`rgba(${EMB},${Math.min(al*2.4,1)})`:`rgba(150,180,235,${al})`;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+ for(const s of S){if(!s.v)continue;ctx.fillStyle=s.d?`rgba(245,165,115,${s.a})`:`rgba(225,236,255,${s.a*dim})`;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,6.283);ctx.fill()}
+ if(fx[3]>.02){
+  while(pulses.length<7){const e=visEdge();pulses.push({e,d:r()<.5,t:r()*.5})}
+  for(const u of pulses){
+   if(!still)u.t+=dt*.0005;
+   if(u.t>=1){const [a,b]=E[u.e];const end=u.d?a:b;const nx=adj[end].filter(k=>k!==u.e);if(nx.length){u.e=nx[(r()*nx.length)|0];u.d=E[u.e][1]===end;u.t=0}else{u.e=visEdge();u.t=0}}
+   const [a,b]=E[u.e];const A=S[u.d?b:a],B=S[u.d?a:b];if(!A.v||!B.v)continue;
+   const px=A.x+(B.x-A.x)*u.t,py=A.y+(B.y-A.y)*u.t;
+   ctx.strokeStyle=`rgba(${MINT},${.7*fx[3]})`;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(px,py);ctx.stroke();
+   ctx.fillStyle=`rgba(${MINT},${fx[3]})`;ctx.beginPath();ctx.arc(px,py,3.2,0,6.283);ctx.fill()}
+  ctx.lineWidth=1}
+ else pulses=[];
+ if(fx[4]>.02){const ax=W*.62,ay=H*.24;
+  ctx.setLineDash([4,7]);ctx.lineDashOffset=still?0:-t*.01;ctx.strokeStyle=`rgba(${MINT},${.5*fx[4]})`;
+  C.map(c=>{const dz=c.z-cam;if(dz<150||dz>2300)return null;const q=f/dz;return{x:W/2+(c.x-camX)*q,y:H/2+(c.y-camY)*q}}).filter(Boolean).slice(0,6).forEach(v=>{ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(v.x,v.y);ctx.stroke()});
+  ctx.setLineDash([]);ctx.fillStyle=`rgba(${MINT},${fx[4]})`;ctx.beginPath();ctx.arc(ax,ay,6,0,6.283);ctx.fill();
+  ctx.strokeStyle=`rgba(${MINT},${.35*fx[4]})`;ctx.beginPath();ctx.arc(ax,ay,15+(still?0:Math.sin(t*.0015)*3),0,6.283);ctx.stroke()}
+};
+
+/* ---------- base camp (top of page) ---------- */
+const embers=[];let emT=0;
+const tent=(x,y,h,side)=>{const w=h*.62;ctx.fillStyle='#0b1120';ctx.beginPath();ctx.moveTo(x-w,y);ctx.lineTo(x,y-h);ctx.lineTo(x+w,y);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#04060b';ctx.beginPath();ctx.moveTo(x-h*.14,y);ctx.lineTo(x,y-h*.42);ctx.lineTo(x+h*.14,y);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='rgba(255,165,95,.45)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x+w*side,y);ctx.stroke()};
+const camp=(dt,y,g)=>{
+ const mob=W<700,k=mob?.8:1;
+ const hz=H*(mob?.86:.8)+y*1.05;
+ const fxp=mob?W*.5:W*.72,fyp=hz+16*k;
+ const fl=still?1:.9+.06*Math.sin(t*.011)+.04*Math.sin(t*.037+1);
+ ctx.save();
+ let gr=ctx.createRadialGradient(fxp,fyp,0,fxp,fyp,Math.max(W,H)*.65);
+ gr.addColorStop(0,`rgba(255,135,70,${.2*g*fl})`);gr.addColorStop(1,'rgba(255,135,70,0)');ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#0a0f1c';ctx.beginPath();ctx.moveTo(0,H+20);for(let x=0;x<=W+20;x+=20)ctx.lineTo(x,hz-16-Math.sin(x*.004+1)*20-Math.sin(x*.011)*8);ctx.lineTo(W,H+20);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#06090f';ctx.beginPath();ctx.moveTo(0,H+20);for(let x=0;x<=W+20;x+=20)ctx.lineTo(x,hz+Math.sin(x*.006)*5);ctx.lineTo(W,H+20);ctx.closePath();ctx.fill();
+ gr=ctx.createRadialGradient(fxp,fyp,0,fxp,fyp,230*k);gr.addColorStop(0,`rgba(255,150,80,${.3*fl})`);gr.addColorStop(1,'rgba(255,150,80,0)');ctx.fillStyle=gr;ctx.beginPath();ctx.ellipse(fxp,fyp,230*k,60*k,0,0,6.283);ctx.fill();
+ tent(fxp-150*k,fyp+6*k,74*k,1);tent(fxp+175*k,fyp+12*k,56*k,-1);
+ ctx.strokeStyle='#2a1a12';ctx.lineWidth=6*k;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(fxp-22*k,fyp+6*k);ctx.lineTo(fxp+22*k,fyp-2*k);ctx.moveTo(fxp-20*k,fyp-2*k);ctx.lineTo(fxp+22*k,fyp+6*k);ctx.stroke();ctx.lineCap='butt';
+ ctx.globalCompositeOperation='lighter';
+ [[74,24,'255,85,40',.75],[54,17,'255,150,55',.8],[32,9,'255,230,165',.9]].forEach(([h,w,c,a],i)=>{
+  const sw=still?0:Math.sin(t*.004+i*1.7)*4*k,hh=h*k*(still?1:fl+.05*Math.sin(t*.009+i)),ww=w*k,bx=fxp,by=fyp-2*k;
+  ctx.fillStyle=`rgba(${c},${a})`;ctx.beginPath();ctx.moveTo(bx-ww,by);ctx.quadraticCurveTo(bx-ww*1.15,by-hh*.5,bx+sw,by-hh);ctx.quadraticCurveTo(bx+ww*1.15,by-hh*.5,bx+ww,by);ctx.closePath();ctx.fill()});
+ if(!still){emT+=dt;while(emT>110){emT-=110;if(embers.length<70)embers.push({x:fxp+(Math.random()-.5)*24*k,y:fyp-26*k,vy:.03+Math.random()*.045,life:0,max:3200+Math.random()*3800,w:Math.random()*6.283,s:.8+Math.random()*1.4})}}
+ const lift=still?0:Math.min(Math.max(y-camp.lastY,0),80)*.6;camp.lastY=y;
+ const list=still?[0,1,2,3,4,5,6,7,8].map(i=>({x:fxp+Math.sin(i*2.3)*28*k,y:fyp-60*k-i*34*k,life:i/9,max:1,s:1.2,w:0})):embers;
+ for(let i=list.length-1;i>=0;i--){const e=list[i];
+  if(!still){e.life+=dt/e.max;e.y-=e.vy*dt+lift;e.x+=Math.sin(t*.0016+e.w)*.025*dt;if(e.life>=1||e.y<-20){embers.splice(i,1);continue}}
+  const u=Math.min(e.life*1.3,1),cr=Math.round(255-30*u),cg=Math.round(160+76*u),cb=Math.round(80+175*u);
+  const al=(u<.85?1:(1-e.life)/.15*.9+.1)*(1-e.life*.55);
+  ctx.fillStyle=`rgba(${cr},${cg},${cb},${Math.max(al,0)*.9})`;ctx.beginPath();ctx.arc(e.x,e.y,e.s*(1-u*.35),0,6.283);ctx.fill()}
+ ctx.restore()};
+camp.lastY=0;
+
+const frame=now=>{
+ const dt=Math.min(now-prev,50);prev=now;
+ const m=measure();
+ if(m.a!==act){act=m.a;setAct()}
+ fill.style.transform=`scaleY(${m.all})`;
+ document.body.classList.toggle('past',m.y>rest.offsetTop-H*.5);
+ const target=300+m.all*(DEPTH-1000);
+ if(still){cam=400}else{cam+=(target-cam)*Math.min(dt*.0022,1);t+=dt}
+ camX=still?0:Math.sin(t*.00006)*70;camY=still?0:Math.cos(t*.00005)*40;
+ for(let i=0;i<fx.length;i++){const goal=i===act?1:0;fx[i]=still?goal:fx[i]+(goal-fx[i])*Math.min(dt*.0018,1)}
+ gnd=Math.min(Math.max(1-m.y/(H*.95),0),1);
+ if(m.y<H*1.3){cloud.style.translate=`0 ${(-m.y*.35).toFixed(1)}px`;cloud.style.opacity=Math.max(1-m.y/(H*.8),0).toFixed(3)}
+ if(m.y<rest.offsetTop+H){draw(dt);if(gnd>0||embers.length)camp(dt,m.y,gnd)}
+ requestAnimationFrame(frame);
+};
+setAct();
+requestAnimationFrame(frame);
+}
+
+/* videos: play only when seen, its chapter is showing and motion is on */
+(()=>{const vs=[...document.querySelectorAll('video.vid')];if(!vs.length)return;const seen=new Set();
+vs.forEach(v=>v.removeAttribute('controls'));
+const ok=v=>seen.has(v)&&!document.body.classList.contains('still')&&(!v.closest('.ch')||v.closest('.ch').classList.contains('on'));
+const sync=()=>vs.forEach(v=>{if(ok(v)){if(v.paused)v.play().catch(()=>{})}else if(!v.paused)v.pause()});
+const io=new IntersectionObserver(es=>{es.forEach(e=>e.isIntersecting?seen.add(e.target):seen.delete(e.target));sync()});
+vs.forEach(v=>io.observe(v));
+const mo=new MutationObserver(sync);mo.observe(document.body,{attributes:true,attributeFilter:['class']});
+document.querySelectorAll('.ch').forEach(c=>mo.observe(c,{attributes:true,attributeFilter:['class']}))})();
+</script>
+<script src="../learn/release.js"></script>
+</body>
+</html>
